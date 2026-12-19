@@ -122,7 +122,7 @@ func _check_strings() -> String:
 	for f in files:
 		source += FileAccess.get_file_as_string(f)
 	var used := {}
-	var re := RegEx.create_from_string("\\bt\\(\\s*\"([a-z][\\w.]*)\"")
+	var re := RegEx.create_from_string("\\bt\\(\\s*\"([a-z][\\w.]*\\w)\"")
 	for m in re.search_all(source):
 		used[m.get_string(1)] = true
 	for m in RegEx.create_from_string("\"(debug\\.[\\w.]+)\"").search_all(source):
@@ -153,8 +153,9 @@ func _check_no_engine_random() -> String:
 	var files: PackedStringArray = []
 	_gd_files("res://src/logic", files)
 	var re := RegEx.create_from_string("\\b(randf|randi|randf_range|randi_range|randomize|randfn|RandomNumberGenerator|shuffle|pick_random)\\b")
+	var comment := RegEx.create_from_string("#[^\\n]*")
 	for f in files:
-		var m := re.search(FileAccess.get_file_as_string(f))
+		var m := re.search(comment.sub(FileAccess.get_file_as_string(f), "", true))
 		_expect(m == null, "%s에서 엔진 난수 사용: %s" % [f, m.get_string(0) if m else ""])
 	return "%d개 파일" % files.size()
 

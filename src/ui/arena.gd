@@ -96,7 +96,7 @@ func _unit_screen(u: Battle.Unit) -> Vector2:
 func _draw() -> void:
 	var b: Dictionary = Data.balance()["battle"]
 	var deploy_on := run != null and run.phase == "deploy"
-	_draw_field(int(b["fieldW"]), int(b["fieldH"]), int(b["deployCols"]), deploy_on, 0.5 if dim else 1.0)
+	_draw_field(int(b["fieldW"]), int(b["fieldH"]), int(b["deployCols"]), deploy_on, 0.8 if dim else 1.0)
 	if run == null:
 		return
 

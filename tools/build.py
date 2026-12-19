@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""검증하고 내보낸다.
+
+  python tools/build.py                  현재 버전으로 검증 + 내보내기
+  python tools/build.py --bump "바뀐 것"   끝자리를 하나 올리고 CHANGELOG에 한 줄 남긴 뒤 같은 일
+  python tools/build.py --no-shots       스크린샷 검증을 건너뜀(화면을 띄울 수 없는 환경)
+
+순서: 이름·버전 맞춤 → 임포트 → 규칙 검증과 봇 → 스크린샷 검증 → 수치표 → 웹·윈도우 내보내기
+만드는 것
+  dist/[게임 이름] v.0.NN.exe        윈도우 실행 파일 하나
+  dist/[게임 이름] v.0.NN 웹.zip      웹판 묶음(GitHub Pages 등에 올릴 때)
+  dist/web/                         웹판 풀린 상태
+  design/수치표.md                   balance.json에서 뽑은 수치 표(손으로 고치지 않는다)
+"""
+import json
+import re
+import shutil
+import subprocess
+import sys
+from datetime import date
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+BOT_RUNS = "3000"
+SIZES = [("1280x720", "1280"), ("960x540", "960")]
+
+
+def load(name):
+    return json.loads((ROOT / "data" / f"{name}.json").read_text(encoding="utf-8"))
+
+
+def run(cmd, **kw):
+    print("$ " + " ".join(cmd))
+    result = subprocess.run(cmd, cwd=ROOT, **kw)
+    if result.returncode != 0:
+        sys.exit(f"실패: {cmd[0]} (종료 코드 {result.returncode})")
+
+
+def bump(message):
+    path = ROOT / "data/meta.json"
+    meta = json.loads(path.read_text(encoding="utf-8"))
+    major, minor = meta["version"].split(".")
+    if int(minor) >= 99:
+        sys.exit("끝자리가 99입니다. 가운데 자리를 올릴지 먼저 정하세요.")
+    meta["version"] = f"{major}.{int(minor) + 1:02d}"
+    path.write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    log = ROOT / "CHANGELOG.md"
+    lines = log.read_text(encoding="utf-8").splitlines()
+    lines.insert(2, f"- v.{meta['version']} ({date.today().isoformat()}): {message}")
+    log.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def sync_project(meta):
+    """게임 이름과 버전의 원본은 data/meta.json이다. project.godot에 옮겨 적는다."""
+    path = ROOT / "project.godot"
+    text = path.read_text(encoding="utf-8")
+    text = re.sub(r'^config/name=.*$', f'config/name="{meta["name"]}"', text, flags=re.M)
+    text = re.sub(r'^config/version=.*$', f'config/version="{meta["version"]}"', text, flags=re.M)
+    path.write_text(text, encoding="utf-8")
+
+
+def balance_table(balance, strings):
+    out = ["# 수치표", "", "> tools/build.py가 data/balance.json에서 자동으로 만든다. 이 파일을 직접 고치지 말 것.", ""]
+    if "_note" in balance:
+        out += [f"> {balance['_note']}", ""]
+    out += ["## 유닛", "", "| 유닛 | 역할 | 체력 | 공격 | 사거리 | 공격 간격(초) | 이동 속도 | 스킬까지 평타 수 | 스킬 배율 |", "|---|---|---|---|---|---|---|---|---|"]
+    for key, u in balance["units"].items():
+        out.append(
+            f"| {strings[f'unit.{key}.name']} | {strings['role.' + u['role']]} | {u['hp']} | {u['atk']} | {u['range']} "
+            f"| {u['atkCd']} | {u['move']} | {u['skill']['gauge']} | {u['skill']['mult']} |"
+        )
+    for section, title in (("battle", "전투"), ("run", "등반")):
+        out += ["", f"## {title}", "", "| 항목 | 값 |", "|---|---|"]
+        for k, v in balance[section].items():
+            out.append(f"| {k} | {json.dumps(v, ensure_ascii=False)} |")
+    return "\n".join(out) + "\n"
+
+
+def main():
+    args = sys.argv[1:]
+    if args[:1] == ["--bump"]:
+        if len(args) < 2:
+            sys.exit('사용법: python tools/build.py --bump "바뀐 것 한 줄"')
+        bump(args[1])
+    meta = load("meta")
+    sync_project(meta)
+    title = f"{meta['name']} v.{meta['version']}"
+
+    run(["godot", "--headless", "--path", ".", "--import"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    run(["godot", "--headless", "--path", ".", "--script", "res://test/verify.gd", "--", BOT_RUNS])
+
+    if "--no-shots" not in args:
+        shutil.rmtree(ROOT / "test/shots", ignore_errors=True)
+        for size, tag in SIZES:
+            run(["xvfb-run", "-a", "-s", f"-screen 0 {size}x24", "godot", "--path", ".", "--rendering-driver", "opengl3", "--audio-driver", "Dummy",
+                 "--resolution", size, "--script", "res://test/shot.gd", "--", "--seed=7", f"--tag={tag}"]
+                + (["--debug"] if tag == "960" else []), stderr=subprocess.DEVNULL)
+
+    (ROOT / "design").mkdir(exist_ok=True)
+    (ROOT / "design/수치표.md").write_text(balance_table(load("balance"), load("strings")), encoding="utf-8")
+
+    dist = ROOT / "dist"
+    shutil.rmtree(dist / "web", ignore_errors=True)
+    (dist / "web").mkdir(parents=True)
+    (dist / ".gdignore").touch()
+    run(["godot", "--headless", "--path", ".", "--export-release", "Web", "dist/web/index.html"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    run(["godot", "--headless", "--path", ".", "--export-release", "Windows", f"dist/{title}.exe"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    shutil.make_archive(str(dist / f"{title} 웹"), "zip", dist / "web")
+
+    for f in [dist / f"{title}.exe", dist / f"{title} 웹.zip", dist / "web/index.html"]:
+        if not f.exists():
+            sys.exit(f"내보내기 결과가 없음: {f.relative_to(ROOT)}")
+        print(f"만듦: {f.relative_to(ROOT)} ({f.stat().st_size:,} 바이트)")
+
+
+if __name__ == "__main__":
+    main()
