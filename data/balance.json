@@ -32,12 +32,12 @@
         2
       ],
       [
-        2,
-        4
-      ],
-      [
         1,
         1
+      ],
+      [
+        2,
+        4
       ]
     ],
     "lives": 3,
@@ -65,28 +65,72 @@
       }
     },
     "devil": {
-      "role": "mid",
+      "role": "ranged",
       "hp": 200,
       "atk": 16,
-      "range": 2.6,
-      "atkCd": 0.9,
-      "move": 2.2,
+      "range": 4.6,
+      "atkCd": 1.0,
+      "move": 1.9,
       "skill": {
         "gauge": 4,
         "mult": 2.0
       }
     },
     "skeleton": {
-      "role": "ranged",
+      "role": "mid",
       "hp": 150,
       "atk": 13,
-      "range": 4.6,
-      "atkCd": 1.0,
-      "move": 1.9,
+      "range": 2.6,
+      "atkCd": 0.9,
+      "move": 2.2,
       "skill": {
         "gauge": 3,
         "mult": 2.4
       }
     }
+  },
+  "pips": {
+    "_note": "주사위 눈 낙인(설계 문서 합성 절, 2026-12-20 확정). 효과 수치는 설계 문서의 초안 값.",
+    "1": {
+      "key": "vanguard",
+      "dmgTakenCut": 0.3,
+      "sec": 5
+    },
+    "2": {
+      "key": "double",
+      "chance": 0.25
+    },
+    "3": {
+      "key": "triangle",
+      "atkSpeed": 0.2,
+      "radius": 2,
+      "allies": 2
+    },
+    "4": {
+      "key": "sturdy",
+      "hp": 0.2
+    },
+    "5": {
+      "key": "gale",
+      "move": 0.3,
+      "respawnCut": 1
+    },
+    "6": {
+      "key": "ruin",
+      "skillDmg": 0.25
+    }
+  },
+  "combos": {
+    "_note": "출전 유닛마다 대표 눈 1개, 가장 높은 족보 하나가 전투 내내 켜진다.",
+    "pair": 1.5,
+    "triple": 2.0,
+    "yacht": 2.0,
+    "straightLen": 4,
+    "straightGaugeCut": 1
+  },
+  "yachtRolls": {
+    "wipe": 3,
+    "win": 2,
+    "lose": 1
   }
 }

@@ -6,17 +6,18 @@ extends RefCounted
 const Rng := preload("res://src/logic/rng.gd")
 const Battle := preload("res://src/logic/battle.gd")
 const Data := preload("res://src/data.gd")
+const Pips := preload("res://src/logic/pips.gd")
 
 var seed_value: int
 var floor_no := 1
 var gold := 0
 var lives := 0
 var last_gold := 0
-var choices: Array[String] = []  # 이번 층을 마치고 고를 수 있는 유닛(3택 1)
+var choices: Array[Dictionary] = []  # 이번 층을 마치고 고를 수 있는 유닛(3택 1) {type, pip}
 var phase := "deploy"
 var battle: Battle = null
 var enemies: Array[Dictionary] = []
-var roster: Array[Dictionary] = []  # {type, c, r}
+var roster: Array[Dictionary] = []  # {type, pip, c, r}
 var battle_ids: Array[int] = []  # 편성 순서 → 전투 유닛 id(출전하지 않았으면 -1)
 
 
@@ -24,9 +25,10 @@ func _init(run_seed: int) -> void:
 	seed_value = run_seed & Rng.MASK
 	var r: Dictionary = Data.balance()["run"]
 	lives = int(r["lives"])
+	var roll := Rng.new(Rng.mix(seed_value, 0x9195))
 	for i in r["startUnits"].size():
 		var cell: Array = r["startCells"][i]
-		roster.append({"type": r["startUnits"][i], "c": int(cell[0]), "r": int(cell[1])})
+		roster.append({"type": r["startUnits"][i], "pip": 1 + roll.int_below(6), "c": int(cell[0]), "r": int(cell[1])})
 	enemies = Battle.roll_enemies(_floor_seed(), floor_no)
 
 
@@ -96,7 +98,7 @@ func start_battle() -> bool:
 	for u in roster:
 		if u["c"] >= 0:
 			battle_ids.append(allies.size())
-			allies.append({"type": u["type"], "x": u["c"] + 0.5, "y": u["r"] + 0.5})
+			allies.append({"type": u["type"], "pip": u["pip"], "x": u["c"] + 0.5, "y": u["r"] + 0.5})
 		else:
 			battle_ids.append(-1)
 	battle = Battle.new(_floor_seed(), allies, enemies)
@@ -135,13 +137,30 @@ func tick() -> void:
 		var types: Array = Data.balance()["units"].keys()
 		var roll := Rng.new(Rng.mix(_floor_seed(), 0x91f7))
 		for i in int(r["rewardChoices"]):
-			choices.append(types[roll.int_below(types.size())])
+			choices.append({"type": types[roll.int_below(types.size())], "pip": 1 + roll.int_below(6)})
 	if lives <= 0:
 		phase = "over"
 	elif floor_no >= int(r["floors"]):
 		phase = "clear"
 	else:
 		phase = "won" if win else "lost"
+
+
+## 지금 출전한 유닛들의 편성 족보.
+func deploy_combo() -> Dictionary:
+	var pips: Array = []
+	for u in roster:
+		if u["c"] >= 0:
+			pips.append(u["pip"])
+	return Pips.combo(pips)
+
+
+## 이번 전투 결과로 정해지는 다음 요트 굴림 횟수.
+func yacht_rolls() -> int:
+	if battle == null or battle.result == "":
+		return 0
+	var key := "wipe" if battle.wipe else battle.result
+	return int(Data.balance()["yachtRolls"][key])
 
 
 func can_take() -> bool:
@@ -152,7 +171,7 @@ func can_take() -> bool:
 func pick_reward(i: int) -> bool:
 	if not phase in ["won", "lost"] or i < 0 or i >= choices.size() or not can_take():
 		return false
-	roster.append({"type": choices[i], "c": -1, "r": _free_bench_slot()})
+	roster.append({"type": choices[i]["type"], "pip": choices[i]["pip"], "c": -1, "r": _free_bench_slot()})
 	choices.clear()
 	return true
 

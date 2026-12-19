@@ -7,6 +7,7 @@ extends RefCounted
 
 const Rng := preload("res://src/logic/rng.gd")
 const Data := preload("res://src/data.gd")
+const Pips := preload("res://src/logic/pips.gd")
 
 
 class Unit:
@@ -31,6 +32,8 @@ class Unit:
 	var respawn := 0.0  # 부활까지 남은 초
 	var deaths := 0
 	var kills := 0
+	var pip := 0  # 주사위 눈(적은 0)
+	var fx := {}  # 눈 → 효과 배율(편성 족보까지 반영)
 
 
 var seed_value: int
@@ -42,6 +45,7 @@ var score: Array[int] = [0, 0]  # [아군 킬, 적 킬]
 var result := ""  # "" 진행 중, "win", "lose"
 var wipe := false  # 적을 전멸시켜 이겼는가
 var overtime := false  # 동점이라 다음 킬을 기다리는 중
+var combo := {"kind": "none", "p": 0, "q": 0}  # 아군 편성 족보
 
 
 ## 이 층의 적 구성을 시드로 정한다. 배치 화면에서 미리 보여 주는 데도 쓴다.
@@ -67,6 +71,10 @@ static func roll_enemies(floor_seed: int, floor_no: int) -> Array[Dictionary]:
 func _init(battle_seed: int, allies: Array, enemies: Array) -> void:
 	seed_value = battle_seed & Rng.MASK
 	rng = Rng.new(seed_value)
+	var pips: Array = []
+	for u: Dictionary in allies:
+		pips.append(int(u.get("pip", 0)))
+	combo = Pips.combo(pips)
 	for u: Dictionary in allies:
 		_spawn(0, u)
 	for u: Dictionary in enemies:
@@ -91,7 +99,30 @@ func _spawn(team: int, src: Dictionary) -> void:
 	u.move = d["move"]
 	u.gauge_max = int(d["skill"]["gauge"])
 	u.skill_mult = d["skill"]["mult"]
+	if team == 0:
+		u.pip = int(src.get("pip", 0))
+		u.fx = Pips.effects(u.pip, combo)
+		u.hp = roundi(u.hp * (1.0 + _pip(u, 4, "hp")))
+		u.max_hp = u.hp
+		u.move *= 1.0 + _pip(u, 5, "move")
+		if combo["kind"] == "straight":
+			u.gauge_max = maxi(1, u.gauge_max - int(Data.balance()["combos"]["straightGaugeCut"]))
 	units.append(u)
+
+
+## 눈 효과 값(배율 반영). 그 눈이 없으면 0.
+func _pip(u: Unit, pip: int, field: String) -> float:
+	if not u.fx.has(pip):
+		return 0.0
+	return float(Data.balance()["pips"][str(pip)][field]) * float(u.fx[pip])
+
+
+func _near_allies(u: Unit, radius: float) -> int:
+	var n := 0
+	for t in units:
+		if t != u and t.alive and t.team == u.team and (t.x - u.x) * (t.x - u.x) + (t.y - u.y) * (t.y - u.y) <= radius * radius:
+			n += 1
+	return n
 
 
 ## 부활하는 자리: 자기 진영 끝 줄, 처음 섰던 세로 위치.
@@ -137,7 +168,7 @@ func _kill(t: Unit, by: Unit) -> void:
 	t.hp = 0
 	t.alive = false
 	t.deaths += 1
-	t.respawn = float(b["respawnSec"]) + (float(b["enemyRespawnAddSec"]) * (t.deaths - 1) if t.team == 1 else 0.0)
+	t.respawn = float(b["respawnSec"]) + (float(b["enemyRespawnAddSec"]) * (t.deaths - 1) if t.team == 1 else 0.0) - _pip(t, 5, "respawnCut")
 	by.kills += 1
 	score[by.team] += 1
 	events.append({"type": "death", "id": t.id, "by": by.id})
@@ -186,14 +217,28 @@ func step() -> void:
 			_clamp_to_field(u)
 		elif u.cd <= 0.0:
 			var skill := u.gauge >= u.gauge_max
-			var variance := 1.0 + rng.in_range(-variance_max, variance_max)
-			var dmg := maxi(1, roundi(u.atk * variance * (u.skill_mult if skill else 1.0)))
+			var hits := 1
+			if not skill and u.fx.has(2) and rng.next() < _pip(u, 2, "chance"):
+				hits = 2
 			u.gauge = 0 if skill else u.gauge + 1
-			u.cd = u.atk_cd * cd_scale
-			t.hp -= dmg
-			events.append({"type": "hit", "from": u.id, "to": t.id, "dmg": dmg, "skill": skill})
-			if t.hp <= 0:
-				_kill(t, u)
+			var speed := 1.0
+			var tri: Dictionary = Data.balance()["pips"]["3"]
+			if u.fx.has(3) and _near_allies(u, float(tri["radius"])) >= int(tri["allies"]):
+				speed += _pip(u, 3, "atkSpeed")
+			u.cd = u.atk_cd * cd_scale / speed
+			for h in hits:
+				if not t.alive:
+					break
+				var variance := 1.0 + rng.in_range(-variance_max, variance_max)
+				var mult := u.skill_mult * (1.0 + _pip(u, 6, "skillDmg")) if skill else 1.0
+				var taken := 1.0
+				if t.fx.has(1) and tick <= int(Data.balance()["pips"]["1"]["sec"]) * int(b["tickRate"]):
+					taken -= _pip(t, 1, "dmgTakenCut")
+				var dmg := maxi(1, roundi(u.atk * variance * mult * taken))
+				t.hp -= dmg
+				events.append({"type": "hit", "from": u.id, "to": t.id, "dmg": dmg, "skill": skill})
+				if t.hp <= 0:
+					_kill(t, u)
 
 	# 겹친 유닛을 서로 밀어낸다.
 	var live: Array[Unit] = []

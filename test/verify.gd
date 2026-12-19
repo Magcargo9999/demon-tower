@@ -35,6 +35,7 @@ func _initialize() -> void:
 	_check("시드: 같은 시드는 같은 전투, 다른 시드는 다른 전투", _check_seed)
 	_check("배치: 구역 밖은 거절, 겹치면 자리 맞바꿈, 대기석과 출전 칸 수", _check_deploy)
 	_check("전투: 킬 점수, 부활, 승패 판정", _check_battle)
+	_check("주사위 눈: 편성 족보 판정과 효과", _check_pips)
 
 	var rep := {}
 	_check("봇 %d판: 막힘과 오류 없음" % runs, func() -> String:
@@ -133,6 +134,13 @@ func _check_strings() -> String:
 			used["unit.%s.%s" % [id, f]] = true
 	for r: String in ["melee", "mid", "ranged"]:
 		used["role." + r] = true
+	for p in range(1, 7):
+		used["pip.%d" % p] = true
+		used["pip.%d.desc" % p] = true
+	for k: String in ["none", "pair", "triple", "fullhouse", "straight", "yacht"]:
+		used["combo." + k] = true
+		if k != "none":
+			used["combo.%s.desc" % k] = true
 	for j: String in ["subj", "obj"]:
 		for e: String in ["c", "v"]:
 			used["josa.%s.%s" % [j, e]] = true
@@ -215,6 +223,29 @@ func _check_deploy() -> String:
 	for i in empty.roster.size():
 		empty.move_unit(i, -1, i)
 	_expect(not empty.start_battle(), "출전 유닛이 없는데 전투가 시작됨")
+	return ""
+
+
+func _check_pips() -> String:
+	var Pips := preload("res://src/logic/pips.gd")
+	var cases := [[[3, 5], "none"], [[4, 4, 2], "pair"], [[6, 6, 6], "triple"], [[2, 2, 2, 5, 5], "fullhouse"], [[1, 2, 3, 4], "straight"], [[3, 3, 3, 3, 3], "yacht"], [[1, 2, 3, 5, 6], "none"], [[], "none"]]
+	for c: Array in cases:
+		var got: String = Pips.combo(c[0])["kind"]
+		_expect(got == c[1], "%s의 족보가 %s가 아니라 %s" % [str(c[0]), c[1], got])
+	var pair := Pips.combo([4, 4, 2])
+	_expect(Pips.effects(4, pair).get(4, 0.0) > 1.0 and Pips.effects(2, pair).get(2, 0.0) == 1.0, "페어 효과가 해당 눈 유닛에만 걸리지 않음")
+	var fh := Pips.combo([2, 2, 2, 5, 5])
+	_expect(Pips.effects(1, fh).has(2) and Pips.effects(1, fh).has(5), "풀하우스 효과가 전원에게 가지 않음")
+	var run := Run.new(5)
+	for u in run.roster:
+		_expect(u["pip"] >= 1 and u["pip"] <= 6, "시작 유닛의 눈이 1~6이 아님")
+	for i in run.roster.size():
+		run.roster[i]["pip"] = 4
+	run.start_battle()
+	var bt := run.battle
+	_expect(bt.combo["kind"] == "triple", "출전 유닛 눈 4,4,4가 트리플로 켜지지 않음")
+	var base: int = int(Data.balance()["units"][bt.units[0].type]["hp"])
+	_expect(bt.units[0].max_hp > base, "견고(눈 4) 트리플인데 체력이 늘지 않음")
 	return ""
 
 

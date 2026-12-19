@@ -116,13 +116,13 @@ func _draw() -> void:
 				ghosts.append(u)
 			if d["fade"] <= 0.0:
 				continue
-			list.append({"type": u.type, "team": u.team, "pos": d["pos"], "hp": float(u.hp) / u.max_hp, "gauge": float(u.gauge) / u.gauge_max, "alpha": d["fade"], "flash": d["flash"] > 0.0, "selected": false})
+			list.append({"pip": u.pip, "type": u.type, "team": u.team, "pos": d["pos"], "hp": float(u.hp) / u.max_hp, "gauge": float(u.gauge) / u.gauge_max, "alpha": d["fade"], "flash": d["flash"] > 0.0, "selected": false})
 	else:
 		for i in run.roster.size():
 			var u := run.roster[i]
 			if u["c"] < 0 or i == drag_idx:
 				continue
-			list.append({"type": u["type"], "team": 0, "pos": Vector2(u["c"] + 0.5, u["r"] + 0.5), "hp": -1.0, "gauge": 0.0, "alpha": 1.0, "flash": false, "selected": i == selected})
+			list.append({"pip": u["pip"], "type": u["type"], "team": 0, "pos": Vector2(u["c"] + 0.5, u["r"] + 0.5), "hp": -1.0, "gauge": 0.0, "alpha": 1.0, "flash": false, "selected": i == selected})
 		for e in run.enemies:
 			list.append({"type": e["type"], "team": 1, "pos": Vector2(e["x"], e["y"]), "hp": -1.0, "gauge": 0.0, "alpha": 0.85, "flash": false, "selected": false})
 	list.sort_custom(func(p: Dictionary, q: Dictionary) -> bool: return p["pos"].x + p["pos"].y < q["pos"].x + q["pos"].y)
@@ -208,6 +208,8 @@ func _draw_unit(u: Dictionary) -> void:
 		draw_arc(mid, 18.0, 0.0, TAU, 32, _a(edge, alpha), 2.5, true)
 
 	_text_center(T.FONT_TITLE, mid, Data.t("unit.%s.mark" % u["type"]), 17, _a(T.INK if ally else T.BONE, alpha))
+	if u.get("pip", 0) > 0 and alpha > 0.5:
+		T.draw_pip(self, mid + Vector2(20, 14), u["pip"], 8.0)
 
 	if u["hp"] >= 0.0:
 		var bar := Rect2(mid + Vector2(-22, -34), Vector2(44, 4))

@@ -18,6 +18,7 @@ class Mark:
 	var role := "melee"
 	var text := ""
 	var enemy := false
+	var pip := 0
 
 	func _draw() -> void:
 		var c := size / 2.0
@@ -40,6 +41,8 @@ class Mark:
 		var fs := 17 if size.x >= 38 else 15
 		var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		draw_string(font, Vector2(c.x - w / 2.0, c.y + (font.get_ascent(fs) - font.get_descent(fs)) / 2.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, T.BONE if enemy else T.INK)
+		if pip > 0:
+			T.draw_pip(self, Vector2(size.x - 4, -4), pip, 9.0)
 
 
 var run: Run = null
@@ -264,7 +267,7 @@ func _build_game() -> void:
 	_info = Panel.new()
 	_info.add_theme_stylebox_override("panel", T.box(Color(T.INK_2, 0.92), T.STONE_2))
 	_info.position = Vector2(968, 86)
-	_info.size = Vector2(280, 176)
+	_info.size = Vector2(280, 272)
 	_info.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_game.add_child(_info)
 
@@ -358,7 +361,7 @@ func _clear(node: Node) -> void:
 
 
 ## 유닛 카드 한 장(대기석, 전투 중 상태 줄에서 같이 쓴다).
-func _unit_card(parent: Node, rect: Rect2, type: String, lit: bool) -> Panel:
+func _unit_card(parent: Node, rect: Rect2, type: String, lit: bool, pip: int = 0) -> Panel:
 	var card := Panel.new()
 	card.add_theme_stylebox_override("panel", T.box(T.INK_2, T.GOLD_BRIGHT if lit else T.STONE_2, 2 if lit else 1))
 	card.position = rect.position
@@ -371,6 +374,7 @@ func _unit_card(parent: Node, rect: Rect2, type: String, lit: bool) -> Panel:
 	mark.text = Data.t("unit.%s.mark" % type)
 	mark.position = Vector2(10, 16)
 	mark.size = Vector2(38, 38)
+	mark.pip = pip
 	mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(mark)
 	_label(card, Data.t("unit.%s.name" % type), T.FONT_TITLE, 15, T.BONE, Vector2(58, 10))
@@ -396,6 +400,8 @@ func _build_info() -> void:
 			mark.size = Vector2(34, 34)
 			mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			_info.add_child(mark)
+		_rect(_info, T.STONE_2, Vector2(14, 176), Vector2(252, 1))
+		_combo_lines(_info, run.deploy_combo(), Vector2(14, 184))
 	else:
 		_label(_info, Data.t("feed.title"), T.FONT_TITLE, 17, T.BONE, Vector2(14, 10))
 		if _feed.is_empty():
@@ -419,8 +425,9 @@ func _build_strip() -> void:
 			var rect := bench_rect(s)
 			if idx >= 0 and idx != _arena.drag_idx:
 				var type: String = run.roster[idx]["type"]
-				var card := _unit_card(_strip, rect, type, idx == selected)
-				_label(card, Data.t("role." + Data.balance()["units"][type]["role"]), T.FONT_BODY, 12, T.BONE_DIM, Vector2(58, 34))
+				var card := _unit_card(_strip, rect, type, idx == selected, run.roster[idx]["pip"])
+				_label(card, Data.t("role." + Data.balance()["units"][type]["role"]), T.FONT_BODY, 12, T.BONE_DIM, Vector2(58, 32))
+				_label(card, Data.t("pip.%d" % run.roster[idx]["pip"]), T.FONT_BODY_BOLD, 12, T.GOLD_BRIGHT, Vector2(58, 48))
 			else:
 				var empty := Panel.new()
 				var sb := T.box(Color(T.INK_2, 0.5), T.GOLD if selected >= 0 and _hover_bench == s else T.STONE_2)
@@ -439,12 +446,18 @@ func _build_strip() -> void:
 			var id := run.battle_ids[i] if i < run.battle_ids.size() else -1
 			if id < 0:
 				continue
-			var card := _unit_card(_strip, Rect2(32 + n * 158, 620, 150, 84), run.roster[i]["type"], false)
+			var card := _unit_card(_strip, Rect2(32 + n * 158, 620, 150, 84), run.roster[i]["type"], false, run.roster[i]["pip"])
 			_rect(card, T.STONE_2, Vector2(58, 40), Vector2(80, 5))
 			var hp := _rect(card, T.GOLD, Vector2(58, 40), Vector2(80, 5))
 			var txt := _label(card, "", T.FONT_BODY_BOLD, 13, T.BONE, Vector2(58, 52))
 			_st.append({"id": id, "card": card, "hp": hp, "txt": txt})
 			n += 1
+		var box := Control.new()
+		box.position = Vector2(540, 612)
+		box.size = Vector2(440, 96)
+		box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_strip.add_child(box)
+		_combo_lines(box, run.battle.combo, Vector2.ZERO)
 
 
 func _build_debug() -> void:
@@ -554,7 +567,7 @@ func _refresh() -> void:
 	if deploy:
 		if selected >= 0:
 			var type: String = run.roster[selected]["type"]
-			var line := Data.t("deploy.selected", {"name": Data.t("unit.%s.name" % type), "role": Data.t("role." + Data.balance()["units"][type]["role"]), "skill": Data.t("unit.%s.skill" % type)})
+			var line := Data.t("deploy.selected", {"name": Data.t("unit.%s.name" % type), "role": Data.t("role." + Data.balance()["units"][type]["role"]), "skill": Data.t("unit.%s.skill" % type)}) + " · " + Data.t("pip.%d" % run.roster[selected]["pip"]) + " " + Data.t("pip.%d.desc" % run.roster[selected]["pip"])
 			var full: bool = run.roster[selected]["c"] < 0 and run.deployed_count() >= Run.deploy_slots()
 			_hint.text = line + "\n" + Data.t("deploy.full" if full else "deploy.hint")
 		else:
@@ -600,7 +613,7 @@ func _refresh() -> void:
 		else:
 			if kind == "lose":
 				lines.append(Data.t("result.life", {"n": run.lives}))
-			lines.append(Data.t("result.gold", {"gold": run.last_gold}))
+			lines.append(Data.t("result.gold", {"gold": run.last_gold}) + " · " + Data.t("result.rolls", {"n": run.yacht_rolls()}))
 			lines.append(Data.t("result.pick" if run.can_take() else "result.benchFull"))
 		_result_body.text = "\n".join(lines)
 		btn_result.text = Data.t("result.%s.btn" % kind)
@@ -634,10 +647,10 @@ func _build_choices() -> void:
 		_choice = -1
 		return
 	for i in run.choices.size():
-		var type: String = run.choices[i]
+		var type: String = run.choices[i]["type"]
 		var b := _button(_choice_row, "small")
-		b.custom_minimum_size = Vector2(128, 64)
-		b.text = Data.t("result.choice", {"name": Data.t("unit.%s.name" % type), "role": Data.t("role." + Data.balance()["units"][type]["role"])})
+		b.custom_minimum_size = Vector2(136, 64)
+		b.text = Data.t("result.choice", {"name": Data.t("unit.%s.name" % type), "pip": "%d %s" % [run.choices[i]["pip"], Data.t("pip.%d" % run.choices[i]["pip"])], "role": Data.t("role." + Data.balance()["units"][type]["role"])})
 		if i == _choice:
 			for st: String in ["normal", "hover", "pressed"]:
 				b.add_theme_stylebox_override(st, T.box(T.GOLD, T.GOLD_BRIGHT))
@@ -648,6 +661,22 @@ func _build_choices() -> void:
 			_sfx.play("click")
 			_refresh())
 		btn_choices.append(b)
+
+
+## 편성 족보 두 줄: 이름과 효과.
+func _combo_lines(parent: Control, c: Dictionary, at: Vector2) -> void:
+	var kind: String = c["kind"]
+	_label(parent, Data.t("combo.title"), T.FONT_BODY, 12, T.BONE_DIM, at)
+	var on := kind != "none"
+	var name := Data.t("combo.none") if not on else Data.t("combo." + kind, {"p": c["p"], "q": c["q"]})
+	_label(parent, name, T.FONT_TITLE, 16, T.GOLD_BRIGHT if on else T.BONE, at + Vector2(0, 18))
+	var desc := Data.t("combo.noneHint")
+	if on:
+		desc = Data.t("combo.%s.desc" % kind, {"p": c["p"], "name": Data.t("pip.%d" % maxi(1, c["p"])), "name2": Data.t("pip.%d" % maxi(1, c["q"]))})
+	var l := _label(parent, desc, T.FONT_BODY, 12, T.BONE_DIM, at + Vector2(0, 42))
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size = Vector2(252, 0)
+	l.size = Vector2(252, 34)
 
 
 ## 받침이 있으면 c, 없으면 v 쪽 조사를 고른다.

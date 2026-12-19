@@ -20,6 +20,22 @@ const FONT_BODY_BOLD: Font = preload("res://assets/fonts/NanumGothic-Bold.ttf")
 const U := 8  # 간격 단위
 
 
+## 작은 주사위 한 면(눈 1~6). 유닛 카드와 전장에서 같은 모양을 쓴다. pos는 오른쪽 위 모서리 기준 중심.
+static func draw_pip(ci: CanvasItem, center: Vector2, pip: int, half: float) -> void:
+	var r := Rect2(center - Vector2(half, half), Vector2(half, half) * 2.0)
+	var sb := box(BONE, INK, 1)
+	sb.set_corner_radius_all(3)
+	sb.anti_aliasing = true
+	ci.draw_style_box(sb, r)
+	var d := half * 0.5
+	var spots := {1: [Vector2.ZERO], 2: [Vector2(-d, -d), Vector2(d, d)], 3: [Vector2(-d, -d), Vector2.ZERO, Vector2(d, d)],
+		4: [Vector2(-d, -d), Vector2(d, -d), Vector2(-d, d), Vector2(d, d)],
+		5: [Vector2(-d, -d), Vector2(d, -d), Vector2.ZERO, Vector2(-d, d), Vector2(d, d)],
+		6: [Vector2(-d, -d), Vector2(d, -d), Vector2(-d, 0), Vector2(d, 0), Vector2(-d, d), Vector2(d, d)]}
+	for s: Vector2 in spots.get(pip, []):
+		ci.draw_circle(center + s, maxf(1.2, half * 0.17), BLOOD if pip == 1 else INK)
+
+
 static func spaced(font: Font, px: int) -> FontVariation:
 	var fv := FontVariation.new()
 	fv.base_font = font

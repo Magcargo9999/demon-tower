@@ -1,0 +1,53 @@
+extends RefCounted
+## 주사위 눈 낙인과 편성 족보. 화면을 모르는 순수 로직.
+## 출전 유닛마다 대표 눈 1개를 세고, 그 눈들로 만들 수 있는 가장 높은 족보 하나가 전투 내내 켜진다.
+
+const Data := preload("res://src/data.gd")
+
+
+## 눈 목록으로 족보를 찾는다. {"kind": "none"|"pair"|"triple"|"fullhouse"|"straight"|"yacht", "p": 눈, "q": 둘째 눈}
+static func combo(pips: Array) -> Dictionary:
+	var counts := {}
+	for p in pips:
+		counts[int(p)] = counts.get(int(p), 0) + 1
+	var best_n := 0
+	var best_p := 0
+	for p: int in counts:
+		if counts[p] > best_n or (counts[p] == best_n and p > best_p):
+			best_n = counts[p]
+			best_p = p
+	if best_n >= 5:
+		return {"kind": "yacht", "p": best_p, "q": 0}
+	var run := 0
+	var longest := 0
+	for p in range(1, 7):
+		run = run + 1 if counts.has(p) else 0
+		longest = maxi(longest, run)
+	if longest >= int(Data.balance()["combos"]["straightLen"]):
+		return {"kind": "straight", "p": 0, "q": 0}
+	if best_n >= 3:
+		for p: int in counts:
+			if p != best_p and counts[p] >= 2:
+				return {"kind": "fullhouse", "p": best_p, "q": p}
+		return {"kind": "triple", "p": best_p, "q": 0}
+	if best_n == 2:
+		return {"kind": "pair", "p": best_p, "q": 0}
+	return {"kind": "none", "p": 0, "q": 0}
+
+
+## 유닛 하나가 받는 눈 효과의 세기. {눈: 배율}
+static func effects(own_pip: int, c: Dictionary) -> Dictionary:
+	var cb: Dictionary = Data.balance()["combos"]
+	var fx := {}
+	if own_pip > 0:
+		fx[own_pip] = 1.0
+	match c["kind"]:
+		"pair", "triple":
+			if own_pip == c["p"]:
+				fx[own_pip] = float(cb[c["kind"]])
+		"fullhouse":
+			fx[c["p"]] = maxf(fx.get(c["p"], 0.0), 1.0)
+			fx[c["q"]] = maxf(fx.get(c["q"], 0.0), 1.0)
+		"yacht":
+			fx[c["p"]] = float(cb["yacht"])
+	return fx
