@@ -1,6 +1,9 @@
 extends RefCounted
-## 자동 전투 틀(임시 규칙). 화면과 소리를 전혀 모르는 순수 로직이라 봇이 그대로 돌린다.
-## 임시 규칙: 가장 가까운 적에게 다가가 사거리 안이면 평타, 평타를 정해진 횟수만큼 치면 스킬 1회.
+## 자동 전투. 화면과 소리를 전혀 모르는 순수 로직이라 봇이 그대로 돌린다.
+## 규칙(2026-12-20 결정): 60초 동안 싸우고, 죽은 유닛은 자기 진영 끝에서 부활한다.
+##   적을 한꺼번에 다 쓰러뜨리면 전멸 승리, 아니면 시간이 끝났을 때 킬 점수가 높은 쪽이 이긴다.
+##   동점이면 다음 킬을 올린 쪽이 이긴다. 마지막 10초는 전원 공격이 빨라진다.
+## 임시인 것: 유닛 행동(가장 가까운 적에게 다가가 평타, 평타를 정해진 횟수만큼 치면 스킬 1회), 아군은 전멸해도 계속 부활.
 
 const Rng := preload("res://src/logic/rng.gd")
 const Data := preload("res://src/data.gd")
@@ -13,6 +16,7 @@ class Unit:
 	var team: int  # 0 아군, 1 적
 	var x: float
 	var y: float
+	var home_y: float
 	var hp: int
 	var max_hp: int
 	var atk: float
@@ -24,6 +28,9 @@ class Unit:
 	var gauge_max: int
 	var skill_mult: float
 	var alive := true
+	var respawn := 0.0  # 부활까지 남은 초
+	var deaths := 0
+	var kills := 0
 
 
 var seed_value: int
@@ -31,8 +38,10 @@ var rng: Rng
 var tick := 0
 var units: Array[Unit] = []
 var events: Array[Dictionary] = []  # 이번 틱에 일어난 일(화면·소리용)
+var score: Array[int] = [0, 0]  # [아군 킬, 적 킬]
 var result := ""  # "" 진행 중, "win", "lose"
-var timeout := false
+var wipe := false  # 적을 전멸시켜 이겼는가
+var overtime := false  # 동점이라 다음 킬을 기다리는 중
 
 
 ## 이 층의 적 구성을 시드로 정한다. 배치 화면에서 미리 보여 주는 데도 쓴다.
@@ -73,6 +82,7 @@ func _spawn(team: int, src: Dictionary) -> void:
 	u.team = team
 	u.x = src["x"]
 	u.y = src["y"]
+	u.home_y = u.y
 	u.hp = roundi(float(d["hp"]) * scale)
 	u.max_hp = u.hp
 	u.atk = float(d["atk"]) * scale
@@ -82,6 +92,25 @@ func _spawn(team: int, src: Dictionary) -> void:
 	u.gauge_max = int(d["skill"]["gauge"])
 	u.skill_mult = d["skill"]["mult"]
 	units.append(u)
+
+
+## 부활하는 자리: 자기 진영 끝 줄, 처음 섰던 세로 위치.
+static func respawn_x(team: int) -> float:
+	return 0.5 if team == 0 else float(Data.balance()["battle"]["fieldW"]) - 0.5
+
+
+func time_limit_ticks() -> int:
+	var b: Dictionary = Data.balance()["battle"]
+	return int(b["timeLimitSec"]) * int(b["tickRate"])
+
+
+## 남은 시간(초). 연장 중에는 0.
+func time_left() -> float:
+	return maxf(0.0, float(time_limit_ticks() - tick) / float(Data.balance()["battle"]["tickRate"]))
+
+
+func frenzy() -> bool:
+	return time_left() <= float(Data.balance()["battle"]["frenzySec"])
 
 
 func _nearest_enemy(u: Unit) -> Unit:
@@ -103,6 +132,17 @@ func _clamp_to_field(u: Unit) -> void:
 	u.y = minf(float(b["fieldH"]) - 0.2, maxf(0.2, u.y))
 
 
+func _kill(t: Unit, by: Unit) -> void:
+	var b: Dictionary = Data.balance()["battle"]
+	t.hp = 0
+	t.alive = false
+	t.deaths += 1
+	t.respawn = float(b["respawnSec"]) + (float(b["enemyRespawnAddSec"]) * (t.deaths - 1) if t.team == 1 else 0.0)
+	by.kills += 1
+	score[by.team] += 1
+	events.append({"type": "death", "id": t.id, "by": by.id})
+
+
 ## 한 틱 진행한다.
 func step() -> void:
 	if result != "":
@@ -111,8 +151,22 @@ func step() -> void:
 	var dt := 1.0 / float(b["tickRate"])
 	var variance_max: float = b["dmgVariance"]
 	var separation: float = b["separation"]
+	var cd_scale := 1.0 / (1.0 + float(b["frenzyAtkSpeed"])) if frenzy() else 1.0
 	events.clear()
 	tick += 1
+
+	for u in units:
+		if u.alive:
+			continue
+		u.respawn -= dt
+		if u.respawn <= 0.0:
+			u.alive = true
+			u.hp = u.max_hp
+			u.cd = 0.0
+			u.gauge = 0
+			u.x = respawn_x(u.team)
+			u.y = u.home_y
+			events.append({"type": "respawn", "id": u.id})
 
 	for u in units:
 		if not u.alive:
@@ -135,13 +189,11 @@ func step() -> void:
 			var variance := 1.0 + rng.in_range(-variance_max, variance_max)
 			var dmg := maxi(1, roundi(u.atk * variance * (u.skill_mult if skill else 1.0)))
 			u.gauge = 0 if skill else u.gauge + 1
-			u.cd = u.atk_cd
+			u.cd = u.atk_cd * cd_scale
 			t.hp -= dmg
 			events.append({"type": "hit", "from": u.id, "to": t.id, "dmg": dmg, "skill": skill})
 			if t.hp <= 0:
-				t.hp = 0
-				t.alive = false
-				events.append({"type": "death", "id": t.id})
+				_kill(t, u)
 
 	# 겹친 유닛을 서로 밀어낸다.
 	var live: Array[Unit] = []
@@ -169,21 +221,21 @@ func step() -> void:
 			_clamp_to_field(a)
 			_clamp_to_field(c)
 
-	var allies_left := false
 	var enemies_left := false
 	for u in units:
-		if u.alive:
-			if u.team == 0:
-				allies_left = true
-			else:
-				enemies_left = true
+		if u.alive and u.team == 1:
+			enemies_left = true
+	var limit := time_limit_ticks()
 	if not enemies_left:
 		result = "win"
-	elif not allies_left:
-		result = "lose"
-	elif tick >= int(b["timeLimitSec"]) * int(b["tickRate"]):
-		result = "lose"
-		timeout = true
+		wipe = true
+	elif tick >= limit:
+		if score[0] != score[1]:
+			result = "win" if score[0] > score[1] else "lose"
+		elif tick >= limit + int(b["overtimeSec"]) * int(b["tickRate"]):
+			result = "lose"
+		else:
+			overtime = true
 
 
 ## 같은 시드가 같은 결과를 내는지 비교할 때 쓰는 요약 문자열.
@@ -191,4 +243,4 @@ func digest() -> String:
 	var parts: PackedStringArray = []
 	for u in units:
 		parts.append("%d,%.4f,%.4f" % [u.hp, u.x, u.y])
-	return "%d|%s|%s" % [tick, result, ";".join(parts)]
+	return "%d|%s|%d:%d|%s" % [tick, result, score[0], score[1], ";".join(parts)]

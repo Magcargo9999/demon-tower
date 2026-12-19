@@ -33,7 +33,8 @@ func _initialize() -> void:
 	_check("문구: 코드가 쓰는 키가 strings.json에 모두 있음", _check_strings)
 	_check("규칙 코드에 엔진 난수 없음", _check_no_engine_random)
 	_check("시드: 같은 시드는 같은 전투, 다른 시드는 다른 전투", _check_seed)
-	_check("배치: 구역 밖은 거절, 겹치면 자리 맞바꿈", _check_deploy)
+	_check("배치: 구역 밖은 거절, 겹치면 자리 맞바꿈, 대기석과 출전 칸 수", _check_deploy)
+	_check("전투: 킬 점수, 부활, 승패 판정", _check_battle)
 
 	var rep := {}
 	_check("봇 %d판: 막힘과 오류 없음" % runs, func() -> String:
@@ -132,7 +133,10 @@ func _check_strings() -> String:
 			used["unit.%s.%s" % [id, f]] = true
 	for r: String in ["melee", "mid", "ranged"]:
 		used["role." + r] = true
-	for k: String in ["win", "lose", "clear"]:
+	for j: String in ["subj", "obj"]:
+		for e: String in ["c", "v"]:
+			used["josa.%s.%s" % [j, e]] = true
+	for k: String in ["wipe", "win", "lose", "over", "clear"]:
 		for f: String in ["title", "btn"]:
 			used["result.%s.%s" % [k, f]] = true
 	var strings := Data.strings()
@@ -192,6 +196,60 @@ func _check_deploy() -> String:
 	var before := Vector2i(a["c"], a["r"])
 	_expect(run.move_unit(0, b["c"], b["r"]), "자리 맞바꿈이 거절됨")
 	_expect(Vector2i(b["c"], b["r"]) == before, "맞바꾼 상대의 자리가 틀림")
+	# 대기석: 내려보내기, 맞바꾸기, 출전 칸 한도
+	var slots := Run.deploy_slots()
+	_expect(run.move_unit(0, -1, 0), "대기석으로 내려가지 않음")
+	_expect(run.deployed_count() == run.roster.size() - 1, "대기석으로 내린 뒤 출전 수가 틀림")
+	_expect(not run.move_unit(0, -1, Run.bench_slots()), "없는 대기석 칸으로 옮겨짐")
+	_expect(run.move_unit(0, b["c"], b["r"]), "대기석 유닛과 전장 유닛의 맞바꿈이 거절됨")
+	_expect(b["c"] == -1 and b["r"] == 0, "맞바꾼 상대가 대기석으로 가지 않음")
+	while run.roster.size() <= slots:
+		run.roster.append({"type": run.roster[0]["type"], "c": -1, "r": run.roster.size()})
+	for i in run.roster.size():
+		if run.roster[i]["c"] < 0:
+			run.move_unit(i, 0, i)
+	_expect(run.deployed_count() == slots, "출전 칸 한도(%d)를 넘겨 나감: %d" % [slots, run.deployed_count()])
 	run.start_battle()
 	_expect(not run.move_unit(0, 0, 0), "전투 중에 배치가 바뀜")
+	var empty := Run.new(2)
+	for i in empty.roster.size():
+		empty.move_unit(i, -1, i)
+	_expect(not empty.start_battle(), "출전 유닛이 없는데 전투가 시작됨")
 	return ""
+
+
+func _check_battle() -> String:
+	var limit := int(Data.balance()["battle"]["timeLimitSec"]) + int(Data.balance()["battle"]["overtimeSec"])
+	var cap := limit * int(Data.balance()["battle"]["tickRate"]) + 5
+	var respawns := 0
+	var kinds := {}
+	for s in range(1, 41):
+		var run := Run.new(s)
+		var lives := run.lives
+		run.start_battle()
+		var bt := run.battle
+		var ticks := 0
+		var deaths := 0
+		while run.phase == "battle" and ticks < cap:
+			run.tick()
+			ticks += 1
+			for e in bt.events:
+				if e["type"] == "death":
+					deaths += 1
+				elif e["type"] == "respawn":
+					respawns += 1
+					_expect(bt.units[e["id"]].hp == bt.units[e["id"]].max_hp, "부활한 유닛의 체력이 가득이 아님")
+		_expect(run.phase != "battle", "시드 %d: 전투가 끝나지 않음" % s)
+		_expect(bt.score[0] + bt.score[1] == deaths, "시드 %d: 킬 점수 합이 사망 수와 다름" % s)
+		if bt.wipe:
+			_expect(bt.result == "win", "전멸인데 승리가 아님")
+			kinds["전멸승"] = true
+		elif bt.result == "win":
+			_expect(bt.score[0] > bt.score[1], "시드 %d: 점수가 낮은데 판정승" % s)
+			kinds["판정승"] = true
+		else:
+			_expect(bt.score[0] <= bt.score[1], "시드 %d: 점수가 높은데 패배" % s)
+			_expect(run.lives == lives - 1, "패배했는데 목숨이 줄지 않음")
+			kinds["패배"] = true
+	_expect(respawns > 0, "40판 동안 부활이 한 번도 없음")
+	return "40판: " + ", ".join(kinds.keys())

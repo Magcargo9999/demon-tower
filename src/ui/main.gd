@@ -1,5 +1,6 @@
 extends Control
-## 화면 흐름: 타이틀 → 배치 → 전투 → 결과 → (다음 층 / 다시 등반)
+## 화면 흐름: 타이틀 → 정비·배치 → 전투 → 결과 → (다음 층 / 다시 등반)
+## 화면 구성은 /mnt/project-files/ui/wireframes-v0.1.html 의 S1, S2를 따른다.
 ## 화면은 1280×720 기준으로 코드에서 조립한다. 색·글꼴은 tokens.gd, 문구는 strings.json에서만 온다.
 
 const T := preload("res://src/ui/tokens.gd")
@@ -8,7 +9,7 @@ const Run := preload("res://src/logic/run.gd")
 const Arena := preload("res://src/ui/arena.gd")
 const Sfx := preload("res://src/sound/sfx.gd")
 
-const SPEEDS := [1, 2, 3]
+const SPEEDS := [1, 2, 4]
 
 
 ## 유닛 카드 왼쪽의 표식. 전장의 유닛과 같은 형태 규칙을 쓴다.
@@ -16,30 +17,35 @@ class Mark:
 	extends Control
 	var role := "melee"
 	var text := ""
+	var enemy := false
 
 	func _draw() -> void:
 		var c := size / 2.0
+		var fill := T.BLOOD if enemy else T.BONE
+		var edge := T.BLOOD_BRIGHT if enemy else T.GOLD
 		if role == "melee":
-			var sb := T.box(T.BONE, T.GOLD, 2)
+			var sb := T.box(fill, edge, 2)
 			sb.set_corner_radius_all(8)
 			sb.anti_aliasing = true
 			draw_style_box(sb, Rect2(Vector2.ZERO, size))
 		elif role == "mid":
 			var pts: PackedVector2Array = [Vector2(c.x, 0), Vector2(size.x, c.y), Vector2(c.x, size.y), Vector2(0, c.y)]
-			draw_colored_polygon(pts, T.BONE)
+			draw_colored_polygon(pts, fill)
 			pts.append(pts[0])
-			draw_polyline(pts, T.GOLD, 2.0, true)
+			draw_polyline(pts, edge, 2.0, true)
 		else:
-			draw_circle(c, c.x, T.BONE)
-			draw_arc(c, c.x - 1.0, 0.0, TAU, 32, T.GOLD, 2.0, true)
+			draw_circle(c, c.x, fill)
+			draw_arc(c, c.x - 1.0, 0.0, TAU, 32, edge, 2.0, true)
 		var font := T.FONT_TITLE
-		var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
-		draw_string(font, Vector2(c.x - w / 2.0, c.y + (font.get_ascent(18) - font.get_descent(18)) / 2.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, T.INK)
+		var fs := 17 if size.x >= 38 else 15
+		var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		draw_string(font, Vector2(c.x - w / 2.0, c.y + (font.get_ascent(fs) - font.get_descent(fs)) / 2.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, T.BONE if enemy else T.INK)
 
 
 var run: Run = null
 var selected := -1
 var speed_idx := 0
+var paused := false
 var debug_on := false
 var debug_speed := 1.0
 var fixed_seed := -1
@@ -52,8 +58,20 @@ var _game: Control
 var _result: Control
 var _debug: PanelContainer
 var _debug_state: Label
-var _cards: Array[Button] = []
-var _card_hp: Array[ColorRect] = []
+var _strip: Control
+var _info: Panel
+var _score: Control
+var _score_ally: Label
+var _score_enemy: Label
+var _time: Label
+var _lives: Label
+var _st: Array[Dictionary] = []  # 전투 중 유닛 상태 카드
+var _feed: Array[Dictionary] = []  # 중계 줄(최근 4개)
+var _hover_bench := -1
+var _pressed := false
+var _dragging := false
+var _deselect_on_release := false
+var _press_pos := Vector2.ZERO
 var _floor: Label
 var _floor_max: Label
 var _gold: Label
@@ -64,7 +82,8 @@ var _result_title: Label
 var _result_body: Label
 var btn_start: Button
 var btn_fight: Button
-var btn_speed: Button
+var btn_speeds: Array[Button] = []
+var btn_pause: Button
 var btn_sound: Button
 var btn_result: Button
 
@@ -192,56 +211,96 @@ func _build_title() -> void:
 func _build_game() -> void:
 	_game = _layer(false)
 
-	# 위쪽 정보 줄
+	# 위쪽 정보 줄: 층, 목숨, 금화 / (전투 중) 킬 점수와 남은 시간 / 소리
 	var left := HBoxContainer.new()
 	left.position = Vector2(32, 14)
 	left.add_theme_constant_override("separation", 10)
 	left.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_game.add_child(left)
-	_floor = _label(left, "", T.spaced(T.FONT_TITLE, 3), 34, T.BONE)
+	_floor = _label(left, "", T.spaced(T.FONT_TITLE, 2), 34, T.BONE)
 	_floor_max = _label(left, "", T.FONT_TITLE_LIGHT, 18, T.BONE_DIM)
 	_floor_max.size_flags_vertical = Control.SIZE_SHRINK_END
+	var gap := Control.new()
+	gap.custom_minimum_size.x = 14
+	left.add_child(gap)
+	_lives = _label(left, "", T.FONT_BODY_BOLD, 16, T.BONE)
+	_lives.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_gold = _label(left, "", T.FONT_TITLE, 18, T.GOLD_BRIGHT)
+	_gold.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 
-	var right := HBoxContainer.new()
-	right.anchor_left = 1.0
-	right.anchor_right = 1.0
-	right.offset_right = -32
-	right.offset_top = 20
-	right.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	right.add_theme_constant_override("separation", 12)
-	right.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_game.add_child(right)
-	_gold = _label(right, "", T.FONT_TITLE, 18, T.GOLD_BRIGHT)
-	btn_speed = _button(right, "small")
-	btn_speed.custom_minimum_size.x = 72
-	btn_speed.pressed.connect(func() -> void:
-		speed_idx = (speed_idx + 1) % SPEEDS.size()
-		_refresh())
-	btn_sound = _button(right, "small")
-	btn_sound.custom_minimum_size.x = 72
+	btn_sound = _button(_game, "small", Vector2(1168, 18))
+	btn_sound.custom_minimum_size = Vector2(80, 34)
 	btn_sound.pressed.connect(func() -> void:
 		_sfx.on = not _sfx.on
 		_refresh())
 
-	_rect(_game, T.STONE, Vector2(32, 70), Vector2(1216, 2))
-	_timer_fill = _rect(_game, T.GOLD, Vector2(32, 70), Vector2(1216, 2))
+	_rect(_game, T.STONE_2, Vector2(32, 70), Vector2(1216, 1))
 
-	# 아래쪽 줄: 유닛 카드, 안내, 전투 버튼
-	_rect(_game, Color(T.INK, 0.86), Vector2(0, 608), Vector2(1280, 112))
-	_rect(_game, T.STONE_2, Vector2(0, 608), Vector2(1280, 1))
-	_hint = _label(_game, "", T.FONT_BODY, 15, T.BONE_DIM, Vector2(632, 628))
-	_hint.size = Vector2(410, 72)
+	# 킬 점수와 시간(전투 중에만 보인다)
+	_score = Control.new()
+	_score.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_game.add_child(_score)
+	_score_ally = _label(_score, "0", T.FONT_TITLE, 34, T.GOLD_BRIGHT, Vector2(440, 12))
+	_score_ally.custom_minimum_size.x = 60
+	_score_ally.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_label(_score, Data.t("battle.ally"), T.FONT_BODY, 12, T.BONE_DIM, Vector2(384, 30))
+	_score_enemy = _label(_score, "0", T.FONT_TITLE, 34, T.BLOOD_BRIGHT, Vector2(780, 12))
+	_score_enemy.custom_minimum_size.x = 60
+	_label(_score, Data.t("battle.enemy"), T.FONT_BODY, 12, T.BONE_DIM, Vector2(850, 30))
+	_time = _label(_score, "", T.FONT_BODY_BOLD, 20, T.BONE, Vector2(520, 10))
+	_time.size = Vector2(240, 28)
+	_time.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_rect(_score, T.STONE_2, Vector2(520, 46), Vector2(240, 6))
+	_timer_fill = _rect(_score, T.GOLD, Vector2(520, 46), Vector2(240, 6))
+	var b: Dictionary = Data.balance()["battle"]
+	var frenzy_w := 240.0 * float(b["frenzySec"]) / float(b["timeLimitSec"])
+	_rect(_score, T.BLOOD_BRIGHT, Vector2(520 + frenzy_w, 42), Vector2(2, 14))
+	_label(_score, Data.t("battle.frenzy", {"n": int(b["frenzySec"])}), T.FONT_BODY, 11, T.BLOOD_BRIGHT, Vector2(526 + frenzy_w, 53))
+
+	# 오른쪽 위 카드: 정비 때는 이번 층 정보, 전투 때는 중계
+	_info = Panel.new()
+	_info.add_theme_stylebox_override("panel", T.box(Color(T.INK_2, 0.92), T.STONE_2))
+	_info.position = Vector2(968, 86)
+	_info.size = Vector2(280, 176)
+	_info.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_game.add_child(_info)
+
+	# 아래쪽 줄
+	_rect(_game, Color(T.INK, 0.88), Vector2(0, 596), Vector2(1280, 124))
+	_rect(_game, T.STONE_2, Vector2(0, 596), Vector2(1280, 1))
+	_strip = Control.new()
+	_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_game.add_child(_strip)
+	_hint = _label(_game, "", T.FONT_BODY, 14, T.BONE_DIM, Vector2(684, 630))
+	_hint.size = Vector2(364, 76)
 	_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	btn_fight = _button(_game, "primary", Vector2(1072, 638))
-	btn_fight.custom_minimum_size = Vector2(176, 52)
+	btn_fight = _button(_game, "primary", Vector2(1072, 644))
+	btn_fight.custom_minimum_size = Vector2(176, 56)
+	btn_fight.text = Data.t("deploy.start")
 	btn_fight.pressed.connect(func() -> void:
 		if run.start_battle():
 			selected = -1
+			_drop_drag()
 			_acc = 0.0
+			paused = false
+			_feed.clear()
 			_arena.reset()
 			_sfx.play("click")
 			_refresh())
+	for i in SPEEDS.size():
+		var sb := _button(_game, "small", Vector2(1012 + i * 56, 648))
+		sb.custom_minimum_size = Vector2(52, 44)
+		sb.text = Data.t("hud.speedN", {"n": SPEEDS[i]})
+		sb.pressed.connect(func() -> void:
+			speed_idx = i
+			_refresh())
+		btn_speeds.append(sb)
+	btn_pause = _button(_game, "small", Vector2(1188, 648))
+	btn_pause.custom_minimum_size = Vector2(60, 44)
+	btn_pause.pressed.connect(func() -> void:
+		paused = not paused
+		_refresh())
 
 	# 결과
 	_result = ColorRect.new()
@@ -249,32 +308,29 @@ func _build_game() -> void:
 	_result.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_result.visible = false
 	_game.add_child(_result)
-	var frame := Panel.new()
-	frame.add_theme_stylebox_override("panel", T.box(Color(0, 0, 0, 0), T.STONE_2))
-	frame.position = Vector2(424, 224)
-	frame.size = Vector2(432, 272)
-	_result.add_child(frame)
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", T.box(T.INK_2, T.GOLD))
-	panel.position = Vector2(430, 230)
-	panel.size = Vector2(420, 260)
+	var psb := T.box(T.INK_2, T.GOLD)
+	psb.set_content_margin_all(24)
+	panel.add_theme_stylebox_override("panel", psb)
+	panel.position = Vector2(420, 190)
+	panel.size = Vector2(440, 320)
 	_result.add_child(panel)
 	var col := VBoxContainer.new()
 	col.alignment = BoxContainer.ALIGNMENT_CENTER
-	col.add_theme_constant_override("separation", 16)
+	col.add_theme_constant_override("separation", 12)
 	panel.add_child(col)
-	_result_title = _label(col, "", T.spaced(T.FONT_TITLE, 16), 52, T.GOLD_BRIGHT)
+	_result_title = _label(col, "", T.spaced(T.FONT_TITLE, 8), 46, T.GOLD_BRIGHT)
 	_result_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_result_body = _label(col, "", T.FONT_BODY, 17, T.BONE_DIM)
+	_result_body = _label(col, "", T.FONT_BODY, 16, T.BONE)
 	_result_body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var gap := Control.new()
-	gap.custom_minimum_size.y = 8
-	col.add_child(gap)
+	var gap2 := Control.new()
+	gap2.custom_minimum_size.y = 6
+	col.add_child(gap2)
 	btn_result = _button(col, "primary")
 	btn_result.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	btn_result.pressed.connect(func() -> void:
 		_sfx.play("click")
-		if run.phase == "won":
+		if run.phase in ["won", "lost"]:
 			run.next_floor()
 			_arena.reset()
 			_refresh()
@@ -282,41 +338,108 @@ func _build_game() -> void:
 			start_run())
 
 
-func _build_cards() -> void:
-	for c in _cards:
+static func bench_rect(slot: int) -> Rect2:
+	return Rect2(32 + slot * 158, 634, 150, 70)
+
+
+func _clear(node: Node) -> void:
+	for c in node.get_children():
+		node.remove_child(c)
 		c.queue_free()
-	_cards.clear()
-	_card_hp.clear()
-	for i in run.roster.size():
-		var type: String = run.roster[i]["type"]
-		var role: String = Data.balance()["units"][type]["role"]
-		var card := Button.new()
-		card.position = Vector2(32 + i * 196, 628)
-		card.size = Vector2(184, 72)
-		card.add_theme_stylebox_override("normal", T.box(T.INK_2, T.STONE_2))
-		card.add_theme_stylebox_override("hover", T.box(T.INK_2, T.GOLD))
-		card.add_theme_stylebox_override("pressed", T.box(T.STONE, T.GOLD_BRIGHT))
-		card.add_theme_stylebox_override("disabled", T.box(T.INK_2, T.STONE_2))
-		card.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-		card.toggle_mode = true
-		card.pressed.connect(_on_card_pressed.bind(i))
-		_game.add_child(card)
-		_game.move_child(card, _result.get_index())
-		var mark := Mark.new()
-		mark.role = role
-		mark.text = Data.t("unit.%s.mark" % type)
-		mark.position = Vector2(12, 16)
-		mark.size = Vector2(40, 40)
-		mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		card.add_child(mark)
-		_label(card, Data.t("unit.%s.name" % type), T.FONT_TITLE, 16, T.BONE, Vector2(64, 11))
-		_label(card, "%s · %s" % [Data.t("role." + role), Data.t("unit.%s.skill" % type)], T.FONT_BODY, 12, T.BONE_DIM, Vector2(64, 34))
-		_rect(card, T.STONE_2, Vector2(64, 56), Vector2(108, 3))
-		_card_hp.append(_rect(card, T.GOLD, Vector2(64, 56), Vector2(108, 3)))
-		_cards.append(card)
+
+
+## 유닛 카드 한 장(대기석, 전투 중 상태 줄에서 같이 쓴다).
+func _unit_card(parent: Node, rect: Rect2, type: String, lit: bool) -> Panel:
+	var card := Panel.new()
+	card.add_theme_stylebox_override("panel", T.box(T.INK_2, T.GOLD_BRIGHT if lit else T.STONE_2, 2 if lit else 1))
+	card.position = rect.position
+	card.size = rect.size
+	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(card)
+	var role: String = Data.balance()["units"][type]["role"]
+	var mark := Mark.new()
+	mark.role = role
+	mark.text = Data.t("unit.%s.mark" % type)
+	mark.position = Vector2(10, 16)
+	mark.size = Vector2(38, 38)
+	mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(mark)
+	_label(card, Data.t("unit.%s.name" % type), T.FONT_TITLE, 15, T.BONE, Vector2(58, 10))
+	return card
+
+
+func _build_info() -> void:
+	_clear(_info)
+	if run.phase == "deploy":
+		_label(_info, Data.t("info.title"), T.FONT_TITLE, 17, T.BONE, Vector2(14, 10))
+		var rule := _label(_info, Data.t("info.rule", {"sec": int(Data.balance()["battle"]["timeLimitSec"])}), T.FONT_BODY, 13, T.BONE_DIM, Vector2(14, 38))
+		rule.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		rule.custom_minimum_size = Vector2(252, 0)
+		rule.size = Vector2(252, 56)
+		_label(_info, Data.t("info.enemies", {"n": run.enemies.size()}), T.FONT_BODY_BOLD, 13, T.BONE, Vector2(14, 102))
+		for i in run.enemies.size():
+			var type: String = run.enemies[i]["type"]
+			var mark := Mark.new()
+			mark.role = Data.balance()["units"][type]["role"]
+			mark.text = Data.t("unit.%s.mark" % type)
+			mark.enemy = true
+			mark.position = Vector2(14 + i * 42, 128)
+			mark.size = Vector2(34, 34)
+			mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_info.add_child(mark)
+	else:
+		_label(_info, Data.t("feed.title"), T.FONT_TITLE, 17, T.BONE, Vector2(14, 10))
+		if _feed.is_empty():
+			_label(_info, Data.t("feed.empty"), T.FONT_BODY, 13, T.BONE_DIM, Vector2(14, 44))
+		for i in _feed.size():
+			var line: Dictionary = _feed[i]
+			var l := _label(_info, line["text"], T.FONT_BODY, 13, T.GOLD_BRIGHT if line["ally"] else T.BLOOD_BRIGHT, Vector2(14, 44 + i * 30))
+			l.modulate.a = 1.0 if i == _feed.size() - 1 else 0.7
+
+
+## 아래쪽 줄을 지금 단계에 맞게 다시 만든다. 정비: 대기석 / 전투: 출전 유닛 상태.
+func _build_strip() -> void:
+	_clear(_strip)
+	_st.clear()
+	if run.phase == "deploy":
+		_label(_strip, Data.t("deploy.bench"), T.FONT_BODY_BOLD, 13, T.BONE, Vector2(32, 608))
+		var count := _label(_strip, Data.t("deploy.count", {"n": run.deployed_count(), "max": Run.deploy_slots()}), T.FONT_BODY_BOLD, 13, T.GOLD_BRIGHT, Vector2(96, 608))
+		count.name = "count"
+		for s in Run.bench_slots():
+			var idx := run.unit_at(-1, s)
+			var rect := bench_rect(s)
+			if idx >= 0 and idx != _arena.drag_idx:
+				var type: String = run.roster[idx]["type"]
+				var card := _unit_card(_strip, rect, type, idx == selected)
+				_label(card, Data.t("role." + Data.balance()["units"][type]["role"]), T.FONT_BODY, 12, T.BONE_DIM, Vector2(58, 34))
+			else:
+				var empty := Panel.new()
+				var sb := T.box(Color(T.INK_2, 0.5), T.GOLD if selected >= 0 and _hover_bench == s else T.STONE_2)
+				empty.add_theme_stylebox_override("panel", sb)
+				empty.position = rect.position
+				empty.size = rect.size
+				empty.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				_strip.add_child(empty)
+				var l := _label(empty, Data.t("deploy.empty"), T.FONT_BODY, 12, Color(T.BONE_DIM, 0.6))
+				l.size = rect.size
+				l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+				l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	else:
+		var n := 0
+		for i in run.roster.size():
+			var id := run.battle_ids[i] if i < run.battle_ids.size() else -1
+			if id < 0:
+				continue
+			var card := _unit_card(_strip, Rect2(32 + n * 158, 620, 150, 84), run.roster[i]["type"], false)
+			_rect(card, T.STONE_2, Vector2(58, 40), Vector2(80, 5))
+			var hp := _rect(card, T.GOLD, Vector2(58, 40), Vector2(80, 5))
+			var txt := _label(card, "", T.FONT_BODY_BOLD, 13, T.BONE, Vector2(58, 52))
+			_st.append({"id": id, "card": card, "hp": hp, "txt": txt})
+			n += 1
 
 
 func _build_debug() -> void:
+
 	# 전장 왼쪽 아래 빈 곳에 둔다. 버튼이나 배치 칸을 가리면 안 된다.
 	_debug = PanelContainer.new()
 	var sb := T.box(Color(T.INK, 0.92), T.GOLD)
@@ -325,7 +448,7 @@ func _build_debug() -> void:
 	_debug.anchor_top = 1.0
 	_debug.anchor_bottom = 1.0
 	_debug.offset_left = 16
-	_debug.offset_bottom = -124
+	_debug.offset_bottom = -132
 	_debug.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_debug.custom_minimum_size.x = 232
 	_debug.visible = false
@@ -384,87 +507,196 @@ func start_run() -> void:
 	run = Run.new(_new_seed())
 	selected = -1
 	_acc = 0.0
+	paused = false
+	_feed.clear()
+	_drop_drag()
 	_title.visible = false
 	_game.visible = true
 	_arena.run = run
 	_arena.dim = false
 	_arena.reset()
-	_build_cards()
 	_refresh()
+
+
+func _pips(n: int, total: int) -> String:
+	var s := ""
+	for i in total:
+		s += "●" if i < n else "○"
+	return s
 
 
 ## 단계가 바뀔 때마다 화면 글자와 버튼 상태를 맞춘다.
 func _refresh() -> void:
 	var deploy := run.phase == "deploy"
-	_floor.text = Data.t("hud.floor", {"n": Data.roman(run.floor_no)})
-	_floor_max.text = Data.t("hud.floorMax", {"n": Data.roman(int(Data.balance()["run"]["floors"]))})
+	var r: Dictionary = Data.balance()["run"]
+	_floor.text = Data.t("hud.floor", {"n": run.floor_no})
+	_floor_max.text = Data.t("hud.floorMax", {"n": int(r["floors"])})
+	_lives.text = Data.t("hud.lives", {"pips": _pips(run.lives, int(r["lives"]))})
 	_gold.text = Data.t("hud.gold", {"n": run.gold})
-	btn_speed.text = Data.t("hud.speed", {"n": SPEEDS[speed_idx]})
 	btn_sound.text = Data.t("hud.soundOn" if _sfx.on else "hud.soundOff")
-	_hint.text = Data.t("deploy.hint" if deploy else "battle.hint")
-	btn_fight.text = Data.t("deploy.start" if deploy else "battle.running")
-	btn_fight.disabled = not deploy
 	_ver.text = Data.t("hud.seed", {"v": Data.meta()["version"], "seed": run.seed_value})
-	_ver.position = Vector2(868, 588)
-	for i in _cards.size():
-		_cards[i].disabled = not deploy
-		_cards[i].set_pressed_no_signal(deploy and i == selected)
-		if deploy:
-			_cards[i].modulate.a = 1.0
-			_card_hp[i].size.x = 108
-	if deploy:
-		_timer_fill.size.x = 1216
-	_debug.visible = debug_on
+	_ver.position = Vector2(868, 576)
 
-	var ended := run.phase in ["won", "over", "clear"]
+	_score.visible = not deploy
+	btn_fight.visible = deploy
+	btn_fight.disabled = run.deployed_count() == 0
+	_hint.visible = deploy
+	if deploy:
+		if selected >= 0:
+			var type: String = run.roster[selected]["type"]
+			var line := Data.t("deploy.selected", {"name": Data.t("unit.%s.name" % type), "role": Data.t("role." + Data.balance()["units"][type]["role"]), "skill": Data.t("unit.%s.skill" % type)})
+			var full: bool = run.roster[selected]["c"] < 0 and run.deployed_count() >= Run.deploy_slots()
+			_hint.text = line + "\n" + Data.t("deploy.full" if full else "deploy.hint")
+		else:
+			_hint.text = Data.t("deploy.hint")
+	for i in btn_speeds.size():
+		btn_speeds[i].visible = not deploy
+		T.style_button(btn_speeds[i], "small")
+		if i == speed_idx:  # 고른 배속은 채워서 보여 준다
+			for st: String in ["normal", "hover", "pressed"]:
+				var on := T.box(T.GOLD, T.GOLD_BRIGHT)
+				on.content_margin_left = T.U * 1.5
+				on.content_margin_right = T.U * 1.5
+				on.content_margin_top = T.U
+				on.content_margin_bottom = T.U
+				btn_speeds[i].add_theme_stylebox_override(st, on)
+			for fc: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
+				btn_speeds[i].add_theme_color_override(fc, T.INK)
+		btn_speeds[i].add_theme_font_override("font", T.FONT_BODY_BOLD)
+	btn_pause.visible = not deploy
+	btn_pause.text = Data.t("hud.resume" if paused else "hud.pause")
+	_debug.visible = debug_on
+	_build_info()
+	_build_strip()
+	_update_battle_hud()
+
+	var ended := run.phase in ["won", "lost", "over", "clear"]
 	_result.visible = ended
 	if ended:
-		var kind := "win" if run.phase == "won" else ("clear" if run.phase == "clear" else "lose")
+		var kind := "clear"
+		if run.phase == "won":
+			kind = "wipe" if run.battle.wipe else "win"
+		elif run.phase == "lost":
+			kind = "lose"
+		elif run.phase == "over":
+			kind = "over"
 		_result_title.text = Data.t("result.%s.title" % kind)
-		_result_title.add_theme_color_override("font_color", T.BLOOD_BRIGHT if kind == "lose" else T.GOLD_BRIGHT)
-		if kind == "win":
-			_result_body.text = Data.t("result.win.body", {"gold": run.last_gold})
+		_result_title.add_theme_color_override("font_color", T.BLOOD_BRIGHT if kind in ["lose", "over"] else T.GOLD_BRIGHT)
+		var lines: PackedStringArray = [Data.t("result.score", {"a": run.battle.score[0], "b": run.battle.score[1]})]
+		if kind == "over":
+			lines.append(Data.t("result.over.body", {"n": run.floor_no}))
 		elif kind == "clear":
-			_result_body.text = Data.t("result.clear.body", {"n": int(Data.balance()["run"]["floors"])})
+			lines.append(Data.t("result.clear.body", {"n": int(r["floors"])}))
 		else:
-			_result_body.text = Data.t("result.timeout.body" if run.battle.timeout else "result.lose.body", {"n": Data.roman(run.floor_no)})
+			if kind == "lose":
+				lines.append(Data.t("result.life", {"n": run.lives}))
+			lines.append(Data.t("result.gold", {"gold": run.last_gold}))
+			if run.last_unit != "":
+				lines.append(Data.t("result.unit", {"name": Data.t("unit.%s.name" % run.last_unit)}))
+		_result_body.text = "\n".join(lines)
 		btn_result.text = Data.t("result.%s.btn" % kind)
 	_arena.selected = selected
 	_arena.queue_redraw()
 
 
-func _on_card_pressed(i: int) -> void:
-	if run.phase != "deploy":
+func _update_battle_hud() -> void:
+	if run.battle == null:
 		return
-	selected = -1 if selected == i else i
-	_sfx.play("click")
-	_refresh()
+	var bt := run.battle
+	_score_ally.text = str(bt.score[0])
+	_score_enemy.text = str(bt.score[1])
+	_time.text = Data.t("battle.overtime") if bt.overtime else Data.t("battle.time", {"n": ceili(bt.time_left())})
+	_timer_fill.size.x = 240.0 * bt.time_left() / float(Data.balance()["battle"]["timeLimitSec"])
+	_timer_fill.color = T.BLOOD_BRIGHT if bt.frenzy() else T.GOLD
+	for s in _st:
+		var u := bt.units[s["id"]]
+		(s["hp"] as ColorRect).size.x = 80.0 * u.hp / u.max_hp
+		(s["txt"] as Label).text = "" if u.alive else Data.t("battle.respawn", {"n": ceili(maxf(0.0, u.respawn))})
+		(s["card"] as Control).modulate.a = 1.0 if u.alive else 0.55
+
+
+## 받침이 있으면 c, 없으면 v 쪽 조사를 고른다.
+func _josa(word: String, kind: String) -> String:
+	var code := word.unicode_at(word.length() - 1) - 0xAC00
+	var closed := code >= 0 and code < 11172 and code % 28 != 0
+	return Data.t("josa.%s.%s" % [kind, "c" if closed else "v"])
+
+
+func _feed_kill(e: Dictionary) -> void:
+	var by := run.battle.units[e["by"]]
+	var who := run.battle.units[e["id"]]
+	var a := "%s %s" % [Data.t("feed.ally" if by.team == 0 else "feed.enemy"), Data.t("unit.%s.name" % by.type)]
+	var b := "%s %s" % [Data.t("feed.ally" if who.team == 0 else "feed.enemy"), Data.t("unit.%s.name" % who.type)]
+	_feed.append({"text": Data.t("feed.kill", {"a": a, "sj": _josa(a, "subj"), "b": b, "oj": _josa(b, "obj")}), "ally": by.team == 0})
+	while _feed.size() > 4:
+		_feed.pop_front()
+	_build_info()
+
+
+# ---------------------------------------------------------------- 배치 입력(누르기와 끌기 둘 다 된다)
+
+## 화면 좌표가 가리키는 자리: 전장 칸이면 (c, r), 대기석이면 (-1, 번호), 아니면 (-2, -2).
+func _target_at(pos: Vector2) -> Vector2i:
+	for s in Run.bench_slots():
+		if bench_rect(s).has_point(pos):
+			return Vector2i(-1, s)
+	var cell := Arena.cell_at(pos)
+	return cell if Run.can_place(cell.x, cell.y) else Vector2i(-2, -2)
+
+
+func _drop_drag() -> void:
+	_pressed = false
+	_dragging = false
+	_arena.drag_idx = -1
 
 
 func _on_arena_input(event: InputEvent) -> void:
 	if run == null or run.phase != "deploy":
 		return
 	if event is InputEventMouseMotion:
-		var cell := Arena.cell_at(event.position)
-		var next := cell if Run.can_place(cell.x, cell.y) else Vector2i(-1, -1)
-		if next != _arena.hover:
-			_arena.hover = next
+		var t := _target_at(event.position)
+		var hover_cell := t if t.x >= 0 else Vector2i(-1, -1)
+		var hover_bench := t.y if t.x == -1 else -1
+		var changed := hover_cell != _arena.hover or hover_bench != _hover_bench
+		_arena.hover = hover_cell
+		_hover_bench = hover_bench
+		if _pressed and selected >= 0 and not _dragging and event.position.distance_to(_press_pos) > 8.0:
+			_dragging = true
+			_arena.drag_idx = selected
+			changed = true
+		if _dragging:
+			_arena.drag_pos = event.position
 			_arena.queue_redraw()
-	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		var cell := Arena.cell_at(event.position)
-		var at := -1
-		for i in run.roster.size():
-			if run.roster[i]["c"] == cell.x and run.roster[i]["r"] == cell.y:
-				at = i
-		if selected < 0:
-			if at >= 0:
+		if changed:
+			_build_strip()
+			_arena.queue_redraw()
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		var t := _target_at(event.position)
+		var at := run.unit_at(t.x, t.y) if t.x > -2 else -1
+		if event.pressed:
+			_press_pos = event.position
+			_deselect_on_release = false
+			if selected >= 0 and at != selected and t.x > -2:
+				if run.move_unit(selected, t.x, t.y):
+					selected = -1
+					_sfx.play("click")
+			elif at >= 0 and at == selected:
+				_pressed = true
+				_deselect_on_release = true
+			elif at >= 0:
 				selected = at
+				_pressed = true
 				_sfx.play("click")
-		elif at == selected:
-			selected = -1
-		elif run.move_unit(selected, cell.x, cell.y):
-			selected = -1
-			_sfx.play("click")
+			else:
+				selected = -1
+		else:
+			if _dragging:
+				if t.x > -2 and at != selected and run.move_unit(selected, t.x, t.y):
+					_sfx.play("click")
+				selected = -1
+			elif _deselect_on_release:
+				selected = -1
+			_drop_drag()
 		_refresh()
 
 
@@ -477,7 +709,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 func _process(delta: float) -> void:
 	if run == null:
 		return
-	if run.phase == "battle":
+	if run.phase == "battle" and not paused:
 		var b: Dictionary = Data.balance()["battle"]
 		var tick_len := 1.0 / float(b["tickRate"])
 		_acc += minf(delta, 0.1) * SPEEDS[speed_idx] * debug_speed
@@ -488,16 +720,12 @@ func _process(delta: float) -> void:
 				if e["type"] == "hit":
 					_arena.add_hit(e, run.battle)
 					_sfx.play("skill" if e["skill"] else "hit")
-				else:
+				elif e["type"] == "death":
 					_sfx.play("death")
-		var limit := float(b["timeLimitSec"]) * float(b["tickRate"])
-		_timer_fill.size.x = 1216.0 * maxf(0.0, 1.0 - run.battle.tick / limit)
-		for i in _cards.size():
-			var u := run.battle.units[i]  # 아군은 편성 순서대로 먼저 들어간다
-			_card_hp[i].size.x = 108.0 * u.hp / u.max_hp
-			_cards[i].modulate.a = 1.0 if u.alive else 0.4
+					_feed_kill(e)
+		_update_battle_hud()
 		if run.phase != "battle":
-			_sfx.play("lose" if run.phase == "over" else "win")
+			_sfx.play("lose" if run.phase in ["lost", "over"] else "win")
 			_refresh()
 	if debug_on:
 		_debug_state.text = Data.t("debug.state", {"seed": run.seed_value, "floor": run.floor_no, "tick": run.battle.tick if run.battle else 0, "phase": run.phase})
@@ -511,8 +739,13 @@ func state() -> Dictionary:
 	var cells: Array = []
 	for u in run.roster:
 		cells.append(Vector2i(u["c"], u["r"]))
-	return {"phase": run.phase, "floor": run.floor_no, "gold": run.gold, "seed": run.seed_value, "roster": cells}
+	return {"phase": run.phase, "floor": run.floor_no, "gold": run.gold, "lives": run.lives, "seed": run.seed_value, "roster": cells,
+		"score": run.battle.score.duplicate() if run.battle else [0, 0]}
 
 
 func cell_center(c: int, r: int) -> Vector2:
 	return Arena.to_screen(c + 0.5, r + 0.5)
+
+
+func bench_center(slot: int) -> Vector2:
+	return bench_rect(slot).get_center()

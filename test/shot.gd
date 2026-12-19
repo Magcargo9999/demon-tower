@@ -101,32 +101,52 @@ func _play() -> void:
 	s = _main.state()
 	_expect(s["roster"][0] == Vector2i(0, 5), "눌러서 옮긴 자리가 틀림: %s" % s["roster"][0])
 
+	# 둘째 유닛을 대기석 첫 칸으로 내렸다가 다시 전장 (1,3)에 올린다.
+	var second: Vector2i = s["roster"][1]
+	await _click(_main.cell_center(second.x, second.y))
+	await _click(_main.bench_center(0))
+	s = _main.state()
+	_expect(s["roster"][1] == Vector2i(-1, 0), "대기석으로 내려가지 않음: %s" % s["roster"][1])
+	await _shot("2b-대기석")
+	await _click(_main.bench_center(0))
+	await _click(_main.cell_center(1, 3))
+	s = _main.state()
+	_expect(s["roster"][1] == Vector2i(1, 3), "대기석에서 전장으로 올라가지 않음: %s" % s["roster"][1])
+
 	await _click_button(_main.btn_fight)
 	_expect(_main.state()["phase"] == "battle", "전투 시작 버튼이 눌리지 않음")
-	await create_timer(2.2).timeout
+	await create_timer(3.0).timeout
 	await _shot("3-전투")
-	await _click_button(_main.btn_speed)
-	await _click_button(_main.btn_speed)
+	await _click_button(_main.btn_pause)
+	_expect(_main.paused, "멈춤 버튼이 눌리지 않음")
+	await _click_button(_main.btn_pause)
+	await _click_button(_main.btn_speeds[2])
 	_expect(_main.speed_idx == 2, "배속 버튼이 눌리지 않음")
+	_main.debug_speed = 4.0  # 검증 시간을 줄이려고 더 빨리 돌린다
 
 	# 한 판이 끝날 때까지(패배 또는 완주) 계속 진행한다.
 	var first_win := true
-	for i in 12:
-		var waited := 0.0
-		while _main.state()["phase"] == "battle" and waited < 60.0:
+	var mid_shot := false
+	for i in 40:
+		var waited := 0
+		while _main.state()["phase"] == "battle" and waited < 3600:
 			await process_frame
-			waited += 1.0 / 60.0
+			waited += 1
 		s = _main.state()
-		if s["phase"] != "won":
+		if not s["phase"] in ["won", "lost"]:
 			break
 		await _frames(3)
 		if first_win:
-			await _shot("4-승리")
+			await _shot("4-결과")
 			first_win = false
 		await _click_button(_main.btn_result)
 		await _click_button(_main.btn_fight)
+		if not mid_shot and _main.state()["floor"] >= 5:
+			mid_shot = true
+			await _frames(45)
+			await _shot("3b-전투중반")
 	await _frames(20)
-	await _shot("5-완주" if s["phase"] == "clear" else "5-패배")
+	await _shot("5-완주" if s["phase"] == "clear" else "5-등반종료")
 	_expect(s["phase"] in ["over", "clear"], "판이 끝나지 않음: %s" % s["phase"])
 	var last_floor: int = s["floor"]
 

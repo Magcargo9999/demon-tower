@@ -16,6 +16,8 @@ var run: Run = null
 var selected := -1
 var hover := Vector2i(-1, -1)
 var dim := false
+var drag_idx := -1  # 끌고 있는 유닛의 편성 번호
+var drag_pos := Vector2.ZERO
 
 var _drawn: Dictionary = {}  # 유닛 id → {pos, fade, flash}: 화면용으로 부드럽게 따라가는 값
 var _fx: Array[Dictionary] = []
@@ -59,6 +61,9 @@ func _process(delta: float) -> void:
 			d["pos"] = (d["pos"] as Vector2).lerp(Vector2(u.x, u.y), minf(1.0, delta * 16.0))
 			if not u.alive:
 				d["fade"] = maxf(0.0, d["fade"] - delta * 3.0)
+			elif d["fade"] < 1.0:  # 부활: 진영 끝에 바로 나타난다
+				d["fade"] = 1.0
+				d["pos"] = Vector2(u.x, u.y)
 			if d["flash"] > 0.0:
 				d["flash"] -= delta
 		moving = moving or run.phase == "battle"
@@ -101,24 +106,45 @@ func _draw() -> void:
 		return
 
 	var list: Array[Dictionary] = []
+	var ghosts: Array[Battle.Unit] = []
 	if run.battle != null:
 		for u in run.battle.units:
 			if not _drawn.has(u.id):
 				continue
 			var d: Dictionary = _drawn[u.id]
+			if not u.alive:
+				ghosts.append(u)
 			if d["fade"] <= 0.0:
 				continue
 			list.append({"type": u.type, "team": u.team, "pos": d["pos"], "hp": float(u.hp) / u.max_hp, "gauge": float(u.gauge) / u.gauge_max, "alpha": d["fade"], "flash": d["flash"] > 0.0, "selected": false})
 	else:
 		for i in run.roster.size():
 			var u := run.roster[i]
+			if u["c"] < 0 or i == drag_idx:
+				continue
 			list.append({"type": u["type"], "team": 0, "pos": Vector2(u["c"] + 0.5, u["r"] + 0.5), "hp": -1.0, "gauge": 0.0, "alpha": 1.0, "flash": false, "selected": i == selected})
 		for e in run.enemies:
 			list.append({"type": e["type"], "team": 1, "pos": Vector2(e["x"], e["y"]), "hp": -1.0, "gauge": 0.0, "alpha": 0.85, "flash": false, "selected": false})
 	list.sort_custom(func(p: Dictionary, q: Dictionary) -> bool: return p["pos"].x + p["pos"].y < q["pos"].x + q["pos"].y)
+	for g in ghosts:
+		_draw_ghost(g)
 	for u in list:
 		_draw_unit(u)
 	_draw_fx()
+	if drag_idx >= 0 and drag_idx < run.roster.size() and run.battle == null:
+		var f := to_field(drag_pos + Vector2(0, BODY))
+		_draw_unit({"type": run.roster[drag_idx]["type"], "team": 0, "pos": f, "hp": -1.0, "gauge": 0.0, "alpha": 0.8, "flash": false, "selected": true})
+
+
+## 죽은 유닛이 부활할 자리와 남은 시간.
+func _draw_ghost(u: Battle.Unit) -> void:
+	var foot := to_screen(Battle.respawn_x(u.team), u.home_y)
+	var mid := foot - Vector2(0, BODY)
+	var color := T.GOLD if u.team == 0 else T.BLOOD_BRIGHT
+	draw_set_transform(foot, 0.0, Vector2(1.0, 0.45))
+	draw_arc(Vector2.ZERO, 20.0, 0.0, TAU, 32, _a(color, 0.7), 1.5, true)
+	draw_set_transform(Vector2.ZERO)
+	_text_center(T.FONT_BODY_BOLD, mid, Data.t("battle.respawnShort", {"n": ceili(maxf(0.0, u.respawn))}), 14, _a(color, 0.95))
 
 
 func _a(c: Color, alpha: float) -> Color:
@@ -139,7 +165,7 @@ func _draw_field(w: int, h: int, deploy_cols: int, deploy_on: bool, alpha: float
 			var light := (c + r) % 2 == 0
 			draw_colored_polygon(pts, _a(T.STONE_2 if light else T.STONE, alpha * (0.72 if light else 1.0)))
 			if deploy_on and c < deploy_cols:
-				draw_colored_polygon(pts, _a(T.GOLD, 0.42 if selected >= 0 and hover == Vector2i(c, r) else 0.13))
+				draw_colored_polygon(pts, _a(T.GOLD, 0.42 if selected >= 0 and hover == Vector2i(c, r) else 0.16))
 			elif deploy_on and c >= w - deploy_cols:
 				draw_colored_polygon(pts, _a(T.BLOOD, 0.1))
 			pts.append(pts[0])

@@ -33,7 +33,7 @@ jobs:
       - name: 임포트
         run: godot --headless --path . --import
       - name: 규칙 검증과 봇
-        run: godot --headless --path . --script res://test/verify.gd -- 3000
+        run: godot --headless --path . --script res://test/verify.gd -- 300
       - name: 웹판 내보내기
         run: |
           mkdir -p dist/web

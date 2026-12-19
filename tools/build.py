@@ -21,7 +21,7 @@ from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-BOT_RUNS = "3000"
+BOT_RUNS = "300"  # 한 판이 60초 전투 여러 번이라 3,000판은 너무 오래 걸린다
 SIZES = [("1280x720", "1280"), ("960x540", "960")]
 
 

@@ -11,14 +11,21 @@ static func play_run(run_seed: int) -> Dictionary:
 	var b: Dictionary = Data.balance()["battle"]
 	var cols := int(b["deployCols"])
 	var rows := int(b["fieldH"])
-	var tick_cap := int(b["timeLimitSec"]) * int(b["tickRate"]) + 5
+	var tick_cap := (int(b["timeLimitSec"]) + int(b["overtimeSec"])) * int(b["tickRate"]) + 5
 	var rng := Rng.new(Rng.mix(run_seed, 0xb07))
 	var run := Run.new(run_seed)
 	var out := {"seed": run_seed, "battles": [], "problems": []}
 
 	while run.phase == "deploy":
 		for i in run.roster.size():
-			run.move_unit(i, rng.int_below(cols), rng.int_below(rows))
+			if rng.int_below(5) == 0:
+				run.move_unit(i, -1, rng.int_below(Run.bench_slots()))
+			else:
+				run.move_unit(i, rng.int_below(cols), rng.int_below(rows))
+		if run.deployed_count() == 0:
+			run.move_unit(0, 0, 0)
+		if run.deployed_count() > Run.deploy_slots():
+			out["problems"].append("%d층: 출전 칸 한도를 넘음" % run.floor_no)
 		var cells := {}
 		for u in run.roster:
 			cells[Vector2i(u["c"], u["r"])] = true
@@ -43,8 +50,8 @@ static func play_run(run_seed: int) -> Dictionary:
 		if run.phase == "battle":
 			out["problems"].append("%d층: %d틱이 지나도 전투가 끝나지 않음" % [run.floor_no, ticks])
 			break
-		out["battles"].append({"floor": run.floor_no, "ticks": ticks, "timeout": run.battle.timeout})
-		if run.phase == "won":
+		out["battles"].append({"floor": run.floor_no, "ticks": ticks, "timeout": run.battle.wipe})
+		if run.phase in ["won", "lost"]:
 			run.next_floor()
 
 	out["floor"] = run.floor_no
@@ -90,7 +97,7 @@ static func report_markdown(rep: Dictionary) -> String:
 		"| 전투 수 | %d |" % rep["battles"],
 		"| 막힘·오류 | %d |" % rep["problems"].size(),
 		"| 전투 길이(초) 최소 / 중앙 / 90%% / 최대 | %s / %s / %s / %s |" % [q.call(0.0), q.call(0.5), q.call(0.9), q.call(1.0)],
-		"| 제한 시간에 걸린 전투 | %d (%s) |" % [rep["timeouts"], _pct(rep["timeouts"], rep["battles"])],
+		"| 전멸 승리로 끝난 전투 | %d (%s) |" % [rep["timeouts"], _pct(rep["timeouts"], rep["battles"])],
 		"| 완주한 판 | %d (%s) |" % [rep["clears"], _pct(rep["clears"], rep["runs"])],
 		"", "## 판이 끝난 곳", "", "| 끝난 곳 | 판 수 | 비율 |", "|---|---|---|",
 	]

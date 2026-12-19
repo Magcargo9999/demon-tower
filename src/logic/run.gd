@@ -1,5 +1,7 @@
 extends RefCounted
-## 탑 등반 한 판의 상태. 단계: deploy(배치) → battle(전투) → won(승리) / over(패배) / clear(완주)
+## 탑 등반 한 판의 상태.
+## 단계: deploy(정비·배치) → battle(전투) → won(승리) / lost(판정패, 목숨 1 감소) → deploy … / over(목숨 소진) / clear(완주)
+## 편성(roster)의 유닛은 전장 칸(c, r)에 있거나 대기석에 있다. 대기석이면 c = -1, r = 대기석 번호.
 
 const Rng := preload("res://src/logic/rng.gd")
 const Battle := preload("res://src/logic/battle.gd")
@@ -8,16 +10,20 @@ const Data := preload("res://src/data.gd")
 var seed_value: int
 var floor_no := 1
 var gold := 0
+var lives := 0
 var last_gold := 0
+var last_unit := ""  # 이번 층을 마치고 받은 유닛(없으면 "")
 var phase := "deploy"
 var battle: Battle = null
 var enemies: Array[Dictionary] = []
 var roster: Array[Dictionary] = []  # {type, c, r}
+var battle_ids: Array[int] = []  # 편성 순서 → 전투 유닛 id(출전하지 않았으면 -1)
 
 
 func _init(run_seed: int) -> void:
 	seed_value = run_seed & Rng.MASK
 	var r: Dictionary = Data.balance()["run"]
+	lives = int(r["lives"])
 	for i in r["startUnits"].size():
 		var cell: Array = r["startCells"][i]
 		roster.append({"type": r["startUnits"][i], "c": int(cell[0]), "r": int(cell[1])})
@@ -33,29 +39,76 @@ static func can_place(c: int, r: int) -> bool:
 	return c >= 0 and c < int(b["deployCols"]) and r >= 0 and r < int(b["fieldH"])
 
 
-## 배치 단계에서 유닛을 옮긴다. 그 칸에 다른 유닛이 있으면 자리를 맞바꾼다.
+static func deploy_slots() -> int:
+	return int(Data.balance()["run"]["deploySlots"])
+
+
+static func bench_slots() -> int:
+	return int(Data.balance()["run"]["benchSlots"])
+
+
+func deployed_count() -> int:
+	var n := 0
+	for u in roster:
+		if u["c"] >= 0:
+			n += 1
+	return n
+
+
+## 그 자리에 있는 유닛의 편성 번호. 없으면 -1. 대기석은 c = -1.
+func unit_at(c: int, r: int) -> int:
+	for i in roster.size():
+		if roster[i]["c"] == c and roster[i]["r"] == r:
+			return i
+	return -1
+
+
+## 정비 단계에서 유닛을 전장 칸(c ≥ 0) 또는 대기석(c = -1, r = 대기석 번호)으로 옮긴다.
+## 그 자리에 다른 유닛이 있으면 자리를 맞바꾼다. 출전 칸이 가득 차면 대기석에서 빈 칸으로는 못 나간다.
 func move_unit(idx: int, c: int, r: int) -> bool:
-	if phase != "deploy" or idx < 0 or idx >= roster.size() or not can_place(c, r):
+	if phase != "deploy" or idx < 0 or idx >= roster.size():
+		return false
+	var to_bench := c == -1
+	if to_bench:
+		if r < 0 or r >= bench_slots():
+			return false
+	elif not can_place(c, r):
 		return false
 	var me := roster[idx]
-	for other in roster:
-		if not is_same(other, me) and other["c"] == c and other["r"] == r:
-			other["c"] = me["c"]
-			other["r"] = me["r"]
+	var other := unit_at(c, r)
+	if other == idx:
+		return false
+	if other < 0 and me["c"] < 0 and not to_bench and deployed_count() >= deploy_slots():
+		return false
+	if other >= 0:
+		roster[other]["c"] = me["c"]
+		roster[other]["r"] = me["r"]
 	me["c"] = c
 	me["r"] = r
 	return true
 
 
 func start_battle() -> bool:
-	if phase != "deploy":
+	if phase != "deploy" or deployed_count() == 0:
 		return false
 	var allies: Array[Dictionary] = []
+	battle_ids.clear()
 	for u in roster:
-		allies.append({"type": u["type"], "x": u["c"] + 0.5, "y": u["r"] + 0.5})
+		if u["c"] >= 0:
+			battle_ids.append(allies.size())
+			allies.append({"type": u["type"], "x": u["c"] + 0.5, "y": u["r"] + 0.5})
+		else:
+			battle_ids.append(-1)
 	battle = Battle.new(_floor_seed(), allies, enemies)
 	phase = "battle"
 	return true
+
+
+func _free_bench_slot() -> int:
+	for s in bench_slots():
+		if unit_at(-1, s) < 0:
+			return s
+	return -1
 
 
 func tick() -> void:
@@ -64,17 +117,35 @@ func tick() -> void:
 	battle.step()
 	if battle.result == "":
 		return
-	if battle.result == "win":
-		var r: Dictionary = Data.balance()["run"]
-		last_gold = int(r["goldPerFloor"]) * floor_no
-		gold += last_gold
-		phase = "clear" if floor_no >= int(r["floors"]) else "won"
+	var r: Dictionary = Data.balance()["run"]
+	var base := int(r["incomeBase"]) + (floor_no - 1) / int(r["incomeEveryFloors"])
+	var win := battle.result == "win"
+	if win:
+		var diff := maxi(0, battle.score[0] - battle.score[1])
+		last_gold = base + mini(int(r["killDiffMaxGold"]), diff / int(r["killDiffPer"]))
+		if battle.wipe:
+			last_gold += roundi(base * float(r["wipeBonusMult"]))
 	else:
+		last_gold = int(base * float(r["loseIncomeMult"]))
+		lives -= 1
+	gold += last_gold
+	# 임시: 3택 1 화면이 생기기 전까지는 층을 마칠 때마다 하급 유닛 1마리를 대기석에 넣어 준다.
+	last_unit = ""
+	var slot := _free_bench_slot()
+	if slot >= 0 and lives > 0:
+		var types: Array = Data.balance()["units"].keys()
+		last_unit = types[Rng.new(Rng.mix(_floor_seed(), 0x91f7)).int_below(types.size())]
+		roster.append({"type": last_unit, "c": -1, "r": slot})
+	if lives <= 0:
 		phase = "over"
+	elif floor_no >= int(r["floors"]):
+		phase = "clear"
+	else:
+		phase = "won" if win else "lost"
 
 
 func next_floor() -> bool:
-	if phase != "won":
+	if phase != "won" and phase != "lost":
 		return false
 	floor_no += 1
 	battle = null

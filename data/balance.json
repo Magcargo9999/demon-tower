@@ -1,28 +1,91 @@
 {
-  "_note": "이 수치는 전부 임시값이다. 전투 규칙이 확정되면 이 파일만 고친다.",
+  "_note": "전투 수치(유닛, 적 성장)는 임시값이다. 층수, 목숨, 출전 칸, 대기석, 수입은 /mnt/project-files/balance/balance.json(밸런스 담당)의 값을 옮겼다.",
   "battle": {
     "tickRate": 20,
-    "timeLimitSec": 40,
+    "timeLimitSec": 60,
     "dmgVariance": 0.1,
     "fieldW": 12,
     "fieldH": 6,
-    "deployCols": 5,
-    "separation": 0.7
+    "deployCols": 4,
+    "separation": 0.7,
+    "respawnSec": 3,
+    "enemyRespawnAddSec": 2,
+    "frenzySec": 10,
+    "frenzyAtkSpeed": 0.3,
+    "overtimeSec": 20
   },
   "run": {
-    "floors": 5,
-    "goldPerFloor": 10,
+    "floors": 30,
     "enemyBase": 2,
-    "enemyMax": 5,
+    "enemyMax": 6,
     "enemyEveryFloors": 3,
     "enemyStartScale": 0.7,
     "enemyScalePerFloor": 0.08,
-    "startUnits": ["goblin", "devil", "skeleton"],
-    "startCells": [[3, 2], [2, 4], [1, 1]]
+    "startUnits": [
+      "goblin",
+      "devil",
+      "skeleton"
+    ],
+    "startCells": [
+      [
+        3,
+        2
+      ],
+      [
+        2,
+        4
+      ],
+      [
+        1,
+        1
+      ]
+    ],
+    "lives": 3,
+    "deploySlots": 3,
+    "benchSlots": 4,
+    "incomeBase": 4,
+    "incomeEveryFloors": 5,
+    "wipeBonusMult": 1.0,
+    "loseIncomeMult": 0.5,
+    "killDiffPer": 5,
+    "killDiffMaxGold": 3
   },
   "units": {
-    "goblin":   { "role": "melee",  "hp": 260, "atk": 14, "range": 1.0, "atkCd": 0.7, "move": 2.6, "skill": { "gauge": 4, "mult": 2.2 } },
-    "devil":    { "role": "mid",    "hp": 200, "atk": 16, "range": 2.6, "atkCd": 0.9, "move": 2.2, "skill": { "gauge": 4, "mult": 2.0 } },
-    "skeleton": { "role": "ranged", "hp": 150, "atk": 13, "range": 4.6, "atkCd": 1.0, "move": 1.9, "skill": { "gauge": 3, "mult": 2.4 } }
+    "goblin": {
+      "role": "melee",
+      "hp": 260,
+      "atk": 14,
+      "range": 1.0,
+      "atkCd": 0.7,
+      "move": 2.6,
+      "skill": {
+        "gauge": 4,
+        "mult": 2.2
+      }
+    },
+    "devil": {
+      "role": "mid",
+      "hp": 200,
+      "atk": 16,
+      "range": 2.6,
+      "atkCd": 0.9,
+      "move": 2.2,
+      "skill": {
+        "gauge": 4,
+        "mult": 2.0
+      }
+    },
+    "skeleton": {
+      "role": "ranged",
+      "hp": 150,
+      "atk": 13,
+      "range": 4.6,
+      "atkCd": 1.0,
+      "move": 1.9,
+      "skill": {
+        "gauge": 3,
+        "mult": 2.4
+      }
+    }
   }
 }
