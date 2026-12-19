@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{NAME}} v.{{VERSION}}</title>
+<style>
+{{CSS}}
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="arena" width="1280" height="720"></canvas>
+
+  <section id="title" class="screen">
+    <p class="eyebrow" data-t="title.eyebrow"></p>
+    <h1 id="t-name"></h1>
+    <p class="sub" data-t="title.sub"></p>
+    <button id="btn-start" class="btn btn-primary" data-t="title.start"></button>
+    <p id="t-note" class="note"></p>
+  </section>
+
+  <section id="game" class="screen" hidden>
+    <header id="hud">
+      <div class="hud-floor"><strong id="hud-floor"></strong><span id="hud-floor-max"></span></div>
+      <div class="hud-right">
+        <span id="hud-gold"></span>
+        <button id="btn-speed" class="btn btn-small"></button>
+        <button id="btn-sound" class="btn btn-small"></button>
+      </div>
+      <div id="hud-timer"><i></i></div>
+    </header>
+    <footer id="dock">
+      <ul id="roster"></ul>
+      <p id="hint"></p>
+      <button id="btn-fight" class="btn btn-primary"></button>
+    </footer>
+    <div id="result" hidden>
+      <div class="panel">
+        <h2 id="result-title"></h2>
+        <p id="result-body"></p>
+        <button id="btn-result" class="btn btn-primary"></button>
+      </div>
+    </div>
+  </section>
+
+  <div id="ver"></div>
+  <aside id="debug" hidden></aside>
+</div>
+<script>
+{{JS}}
+</script>
+</body>
+</html>
