@@ -22,7 +22,7 @@ var choices: Array[Dictionary] = []  # 이번 층을 마치고 고를 수 있는
 var phase := "deploy"
 var battle: Battle = null
 var enemies: Array[Dictionary] = []
-var roster: Array[Dictionary] = []  # {type, pip, boost, pip2, boost2, c, r}  pip2는 상급의 둘째 눈(없으면 0)
+var roster: Array[Dictionary] = []  # {type, pip, boost, pip2, boost2, intel, c, r}  pip2는 상급의 둘째 눈(없으면 0)
 var battle_ids: Array[int] = []  # 편성 순서 → 전투 유닛 id(출전하지 않았으면 -1)
 
 
@@ -38,7 +38,7 @@ func _init(run_seed: int) -> void:
 
 
 static func _unit(type: String, pip: int, c: int, r: int) -> Dictionary:
-	return {"type": type, "pip": pip, "boost": 0, "pip2": 0, "boost2": 0, "c": c, "r": r}
+	return {"type": type, "pip": pip, "boost": 0, "pip2": 0, "boost2": 0, "intel": int(Data.balance()["units"][type]["int"]), "c": c, "r": r}
 
 
 func _floor_seed() -> int:
@@ -107,7 +107,7 @@ func start_battle() -> bool:
 	for u in roster:
 		if u["c"] >= 0:
 			battle_ids.append(allies.size())
-			allies.append({"type": u["type"], "pip": u["pip"], "boost": u["boost"], "pip2": u["pip2"], "boost2": u["boost2"], "x": u["c"] + 0.5, "y": u["r"] + 0.5})
+			allies.append({"type": u["type"], "pip": u["pip"], "boost": u["boost"], "pip2": u["pip2"], "boost2": u["boost2"], "intel": u["intel"], "x": u["c"] + 0.5, "y": u["r"] + 0.5})
 		else:
 			battle_ids.append(-1)
 	battle = Battle.new(_floor_seed(), allies, enemies)
@@ -184,7 +184,7 @@ func can_merge(a: int, b: int) -> bool:
 
 
 ## 승급 결과를 미리 계산한다. keep: 중급에서 서로 다른 눈 중 남길 눈(0이면 아직 안 고름).
-## {type, slots, pip, boost, pip2, boost2, choose: 고를 눈 목록(고를 것이 없으면 빈 배열), dropped: 사라지는 눈}
+## {type, slots, pip, boost, pip2, boost2, intel(두 재료 중 높은 값 +1), choose: 고를 눈 목록(고를 것이 없으면 빈 배열), dropped: 사라지는 눈}
 func merge_preview(a: int, b: int, keep: int = 0) -> Dictionary:
 	var ua := roster[a]
 	var ub := roster[b]
@@ -192,7 +192,8 @@ func merge_preview(a: int, b: int, keep: int = 0) -> Dictionary:
 	var tier := int(Data.balance()["units"][next]["tier"])
 	var slots := int(Data.balance()["merge"]["pipSlots"][tier])
 	var mx := int(Data.balance()["merge"]["boostMax"])
-	var out := {"type": next, "slots": slots, "pip": 0, "boost": 0, "pip2": 0, "boost2": 0, "choose": [], "dropped": 0}
+	var intel := mini(int(Data.balance()["merge"]["intMax"]), maxi(ua["intel"], ub["intel"]) + 1)
+	var out := {"type": next, "slots": slots, "pip": 0, "boost": 0, "pip2": 0, "boost2": 0, "intel": intel, "choose": [], "dropped": 0}
 	if ua["pip"] == ub["pip"]:
 		out["pip"] = ua["pip"]
 		out["boost"] = mini(mx, maxi(ua["boost"], ub["boost"]) + 1)
@@ -219,7 +220,7 @@ func merge(a: int, b: int, keep: int = 0) -> bool:
 	if p["pip"] == 0:
 		return false
 	var ub := roster[b]
-	roster[b] = {"type": p["type"], "pip": p["pip"], "boost": p["boost"], "pip2": p["pip2"], "boost2": p["boost2"], "c": ub["c"], "r": ub["r"]}
+	roster[b] = {"type": p["type"], "pip": p["pip"], "boost": p["boost"], "pip2": p["pip2"], "boost2": p["boost2"], "intel": p["intel"], "c": ub["c"], "r": ub["r"]}
 	roster.remove_at(a)
 	return true
 

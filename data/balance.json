@@ -60,12 +60,13 @@
       "atkCd": 0.7,
       "move": 2.6,
       "skill": {
-        "gauge": 4,
+        "cd": 4.0,
         "mult": 2.2
       },
       "tier": 0,
       "line": "goblin",
-      "next": "hobgoblin"
+      "next": "hobgoblin",
+      "int": 2
     },
     "skeleton": {
       "role": "mid",
@@ -75,12 +76,13 @@
       "atkCd": 0.9,
       "move": 2.2,
       "skill": {
-        "gauge": 3,
+        "cd": 5.0,
         "mult": 2.4
       },
       "tier": 0,
       "line": "skeleton",
-      "next": "boneknight"
+      "next": "boneknight",
+      "int": 4
     },
     "devil": {
       "role": "ranged",
@@ -90,12 +92,13 @@
       "atkCd": 1.0,
       "move": 1.9,
       "skill": {
-        "gauge": 4,
+        "cd": 6.0,
         "mult": 2.0
       },
       "tier": 0,
       "line": "devil",
-      "next": "archdevil"
+      "next": "archdevil",
+      "int": 6
     },
     "hobgoblin": {
       "role": "melee",
@@ -105,12 +108,13 @@
       "atkCd": 0.7,
       "move": 2.6,
       "skill": {
-        "gauge": 4,
+        "cd": 4.0,
         "mult": 2.2
       },
       "tier": 1,
       "line": "goblin",
-      "next": "ogre"
+      "next": "ogre",
+      "int": 3
     },
     "boneknight": {
       "role": "mid",
@@ -120,12 +124,13 @@
       "atkCd": 0.9,
       "move": 2.2,
       "skill": {
-        "gauge": 3,
+        "cd": 5.0,
         "mult": 2.4
       },
       "tier": 1,
       "line": "skeleton",
-      "next": "deathknight"
+      "next": "deathknight",
+      "int": 5
     },
     "archdevil": {
       "role": "ranged",
@@ -135,12 +140,13 @@
       "atkCd": 1.0,
       "move": 1.9,
       "skill": {
-        "gauge": 4,
+        "cd": 6.0,
         "mult": 2.0
       },
       "tier": 1,
       "line": "devil",
-      "next": "balrog"
+      "next": "balrog",
+      "int": 7
     },
     "ogre": {
       "role": "melee",
@@ -150,11 +156,12 @@
       "atkCd": 0.7,
       "move": 2.6,
       "skill": {
-        "gauge": 4,
+        "cd": 4.0,
         "mult": 2.2
       },
       "tier": 2,
-      "line": "goblin"
+      "line": "goblin",
+      "int": 4
     },
     "deathknight": {
       "role": "mid",
@@ -164,11 +171,12 @@
       "atkCd": 0.9,
       "move": 2.2,
       "skill": {
-        "gauge": 3,
+        "cd": 5.0,
         "mult": 2.4
       },
       "tier": 2,
-      "line": "skeleton"
+      "line": "skeleton",
+      "int": 6
     },
     "balrog": {
       "role": "ranged",
@@ -178,11 +186,12 @@
       "atkCd": 1.0,
       "move": 1.9,
       "skill": {
-        "gauge": 4,
+        "cd": 6.0,
         "mult": 2.0
       },
       "tier": 2,
-      "line": "devil"
+      "line": "devil",
+      "int": 8
     }
   },
   "pips": {
@@ -222,7 +231,7 @@
     "triple": 2.0,
     "yacht": 2.0,
     "straightLen": 4,
-    "straightGaugeCut": 1
+    "straightCdCut": 0.2
   },
   "yachtRolls": {
     "wipe": 3,
@@ -274,7 +283,24 @@
       2
     ],
     "boostStep": 0.5,
-    "boostMax": 2
+    "boostMax": 2,
+    "intMax": 10
   },
-  "_source": "경제 값은 /mnt/project-files/balance/balance.json v0.09에서 tools/sync_balance.py로 옮김"
+  "_source": "경제 값은 /mnt/project-files/balance/balance.json v0.09에서 tools/sync_balance.py로 옮김",
+  "ai": {
+    "_note": "지능별 AI(설계 문서 '지능별 AI가 60초 규칙에서 하는 일'). 지능 1~3 본능형, 4~7 전술형, 8~10 책략형. 수치는 초기값.",
+    "bandTop": [
+      3,
+      7
+    ],
+    "skillStartRatio": 0.5,
+    "midSkillEnemies": 2,
+    "midSkillReach": 1.0,
+    "holdMaxSec": 2.0,
+    "comboWindowSec": 1.0,
+    "midFocusReach": 2.0,
+    "highFocusReach": 3.0,
+    "retreatHp": 0.3,
+    "highDiveReach": 0.5
+  }
 }

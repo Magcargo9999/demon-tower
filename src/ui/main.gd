@@ -9,6 +9,7 @@ const Run := preload("res://src/logic/run.gd")
 const Arena := preload("res://src/ui/arena.gd")
 const Sfx := preload("res://src/sound/sfx.gd")
 const Yacht := preload("res://src/logic/yacht.gd")
+const Battle := preload("res://src/logic/battle.gd")
 
 const SPEEDS := [1, 2, 4]
 
@@ -394,6 +395,11 @@ func _clear(node: Node) -> void:
 		c.queue_free()
 
 
+## "지능 6 전술형".
+func _intel_text(n: int) -> String:
+	return Data.t("intel.label", {"n": n, "band": Data.t("intel.%d" % Battle.band_of(n))})
+
+
 ## 눈 이름과 강화 단계: "삼각 +1".
 func _pip_text(pip: int, boost: int) -> String:
 	var t := Data.t("pip.%d" % pip)
@@ -626,7 +632,7 @@ func _refresh() -> void:
 	if deploy:
 		if selected >= 0:
 			var type: String = run.roster[selected]["type"]
-			var line := Data.t("deploy.selected", {"name": Data.t("unit.%s.name" % type), "role": Data.t("role." + Data.balance()["units"][type]["role"]), "skill": Data.t("unit.%s.skill" % type)}) + " · " + Data.t("pip.%d" % run.roster[selected]["pip"]) + " " + Data.t("pip.%d.desc" % run.roster[selected]["pip"])
+			var line := Data.t("deploy.selected", {"name": Data.t("unit.%s.name" % type), "role": Data.t("role." + Data.balance()["units"][type]["role"]), "intel": _intel_text(run.roster[selected]["intel"]), "skill": Data.t("unit.%s.skill" % type)}) + " · " + Data.t("pip.%d" % run.roster[selected]["pip"]) + " " + Data.t("pip.%d.desc" % run.roster[selected]["pip"])
 			var full: bool = run.roster[selected]["c"] < 0 and run.deployed_count() >= Run.deploy_slots()
 			var partner := false
 			for j in run.roster.size():
@@ -1029,7 +1035,9 @@ func _refresh_merge() -> void:
 	_slot_box(row, p)  # 눈을 아직 안 골랐으면 눈 없이 보인다
 
 	var slots: Array = Data.balance()["merge"]["pipSlots"]
-	_label(_merge_col, Data.t("merge.slots", {"a": int(slots[int(units[ua["type"]]["tier"])]), "b": p["slots"]}), T.FONT_BODY, 14, T.BONE_DIM)
+	var before_int := maxi(ua["intel"], ub["intel"])
+	var sub := Data.t("merge.slots", {"a": int(slots[int(units[ua["type"]]["tier"])]), "b": p["slots"]}) + " · " + Data.t("merge.intel", {"a": before_int, "b": "%d %s" % [p["intel"], Data.t("intel.%d" % Battle.band_of(p["intel"]))]})
+	_label(_merge_col, sub, T.FONT_BODY, 14, T.BONE_DIM)
 	var line := ColorRect.new()
 	line.color = T.STONE_2
 	line.custom_minimum_size = Vector2(0, 1)

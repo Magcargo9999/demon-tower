@@ -39,6 +39,7 @@ func _initialize() -> void:
 	_check("주사위 눈: 편성 족보 판정과 효과", _check_pips)
 	_check("요트: 족보 판정, 굴림 횟수, 고정, 잭팟, 보상", _check_yacht)
 	_check("승급: 같은 유닛 2마리, 눈 남기기와 강화", _check_merge)
+	_check("스킬 쿨타임과 지능 3구간 AI", _check_ai)
 
 	var rep := {}
 	_check("봇 %d판: 막힘과 오류 없음" % runs, func() -> String:
@@ -134,6 +135,7 @@ func _check_strings() -> String:
 		used[m.get_string(1)] = true
 	for t in 3:
 		used["tier.%d" % t] = true
+		used["intel.%d" % t] = true
 	for id: String in Data.balance()["units"]:
 		for f: String in ["name", "mark", "skill"]:
 			used["unit.%s.%s" % [id, f]] = true
@@ -296,7 +298,97 @@ func _check_merge() -> String:
 	run.roster.append(Run._unit("hobgoblin", 4, -1, 0))
 	var n := run.roster.size()
 	_expect(run.merge(n - 1, n - 2) and run.roster[n - 2]["pip"] == 1 and run.roster[n - 2]["pip2"] == 4, "상급은 다른 두 눈이 모두 남아야 함")
+	run.roster.append(Run._unit("goblin", 1, -1, 3))
+	run.roster.append(Run._unit("goblin", 1, -1, 0))
+	n = run.roster.size()
+	run.roster[n - 1]["intel"] = 3
+	_expect(run.merge_preview(n - 2, n - 1)["intel"] == 4, "승급 지능이 두 재료 중 높은 값 +1이 아님")
+	run.roster[n - 1]["intel"] = int(Data.balance()["merge"]["intMax"])
+	_expect(run.merge_preview(n - 2, n - 1)["intel"] == int(Data.balance()["merge"]["intMax"]), "승급 지능이 최대치를 넘음")
 	return ""
+
+
+static func _u(type: String, x: float, y: float, intel: int = -1, pip: int = 0) -> Dictionary:
+	var d := {"type": type, "x": x, "y": y, "pip": pip}
+	if intel >= 0:
+		d["intel"] = intel
+	return d
+
+
+func _check_ai() -> String:
+	var Battle := preload("res://src/logic/battle.gd")
+	var top: Array = Data.balance()["ai"]["bandTop"]
+	_expect(Battle.band_of(1) == 0 and Battle.band_of(int(top[0])) == 0 and Battle.band_of(int(top[0]) + 1) == 1 and Battle.band_of(int(top[1]) + 1) == 2 and Battle.band_of(10) == 2, "지능 구간 경계가 틀림")
+	var tr := float(Data.balance()["battle"]["tickRate"])
+
+	# 쿨타임: 같은 유닛의 스킬 사이 간격이 쿨타임보다 짧으면 안 된다.
+	var bt := Battle.new(11, [_u("goblin", 5.0, 3.0, 1)], [_u("ogre", 6.0, 3.0)])
+	var last := -1
+	var casts := 0
+	for i in int(20 * tr):
+		bt.step()
+		for e in bt.events:
+			if e["type"] == "hit" and e["skill"] and e["from"] == 0:
+				if last >= 0:
+					_expect(float(bt.tick - last) / tr >= bt.units[0].skill_cd - 0.01, "스킬이 쿨타임보다 빨리 나감")
+				last = bt.tick
+				casts += 1
+		if bt.result != "" or not bt.units[0].alive:
+			break
+	_expect(casts >= 1, "본능형이 쿨이 돌았는데 스킬을 안 씀")
+
+	# 스트레이트: 전원 쿨타임 감소.
+	var plain := Battle.new(1, [_u("goblin", 1.0, 1.0, -1, 1)], [_u("goblin", 11.0, 1.0)])
+	var st := Battle.new(1, [_u("goblin", 1.0, 1.0, -1, 1), _u("goblin", 1.0, 2.0, -1, 2), _u("goblin", 1.0, 3.0, -1, 3), _u("goblin", 1.0, 4.0, -1, 4)], [_u("goblin", 11.0, 1.0)])
+	_expect(st.combo["kind"] == "straight" and st.units[0].skill_cd < plain.units[0].skill_cd, "스트레이트인데 스킬 쿨타임이 줄지 않음")
+
+	# 타깃: 본능형은 가까운 적, 전술형은 체력 낮은 적, 책략형은 원거리 먼저.
+	var enemies := [_u("goblin", 4.0, 3.0), _u("goblin", 5.5, 3.0), _u("devil", 5.0, 4.0)]
+	for c: Array in [[1, 1], [5, 2], [9, 3]]:
+		var tb := Battle.new(3, [_u("skeleton", 3.0, 3.0, c[0])], enemies)
+		tb.units[2].hp = 10
+		tb.units[2].max_hp = 200
+		tb.units[3].hp = tb.units[3].max_hp
+		var want: int = c[1]
+		var got: int = tb._pick_target(tb.units[0]).id
+		_expect(got == want, "지능 %d: 노린 적이 %d가 아니라 %d" % [c[0], want, got])
+
+	# 전술형은 체력이 낮고 적이 사거리 밖이면 물러난다.
+	var rb := Battle.new(5, [_u("goblin", 6.0, 3.0, 5)], [_u("goblin", 10.0, 3.0)])
+	rb.units[0].hp = 1
+	var x0: float = rb.units[0].x
+	rb.step()
+	_expect(rb.units[0].x < x0, "전술형이 체력이 낮은데 물러나지 않음")
+
+	# 같은 편성에 지능만 바꾸면 전투가 달라진다. 스킬 발동 횟수(1분당)도 잰다.
+	var digests := {}
+	var per_min: PackedStringArray = []
+	for intel: int in [2, 5, 9]:
+		var wins := 0
+		var skills := 0
+		var alive_ticks := 0
+		for seed in range(1, 21):
+			var b2 := Battle.new(seed, [_u("goblin", 1.5, 1.5, intel), _u("skeleton", 2.5, 3.5, intel), _u("devil", 0.5, 4.5, intel)], [_u("goblin", 9.5, 1.5), _u("skeleton", 10.5, 3.5), _u("devil", 11.5, 2.5)])
+			var guard := 0
+			while b2.result == "" and guard < 2000:
+				b2.step()
+				guard += 1
+				for u in b2.units:
+					if u.team == 0 and u.alive:
+						alive_ticks += 1
+				for e in b2.events:
+					if e["type"] == "hit" and e["skill"] and b2.units[e["from"]].team == 0:
+						skills += 1
+			if b2.result == "win":
+				wins += 1
+			if seed == 1:
+				digests[b2.digest()] = true
+		var rate := float(skills) / (float(alive_ticks) / tr / 60.0)
+		per_min.append("지능 %d: 20판 중 %d승, 스킬 1분당 %.1f회" % [intel, wins, rate])
+		_expect(rate >= 4.0 and rate <= 20.0, "지능 %d: 스킬이 1분에 %.1f회(설계 8~15회에서 너무 벗어남)" % [intel, rate])
+	_expect(digests.size() == 3, "지능을 바꿔도 전투가 똑같음")
+	return " / ".join(per_min)
+
 
 
 func _check_pips() -> String:

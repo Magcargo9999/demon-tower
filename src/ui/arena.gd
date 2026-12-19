@@ -116,7 +116,7 @@ func _draw() -> void:
 				ghosts.append(u)
 			if d["fade"] <= 0.0:
 				continue
-			list.append({"pip": u.pip, "type": u.type, "team": u.team, "pos": d["pos"], "hp": float(u.hp) / u.max_hp, "gauge": float(u.gauge) / u.gauge_max, "alpha": d["fade"], "flash": d["flash"] > 0.0, "selected": false})
+			list.append({"pip": u.pip, "type": u.type, "team": u.team, "pos": d["pos"], "hp": float(u.hp) / u.max_hp, "gauge": u.skill_ratio(), "alpha": d["fade"], "flash": d["flash"] > 0.0, "selected": false})
 	else:
 		for i in run.roster.size():
 			var u := run.roster[i]

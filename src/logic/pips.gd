@@ -9,7 +9,8 @@ const Data := preload("res://src/data.gd")
 static func combo(pips: Array) -> Dictionary:
 	var counts := {}
 	for p in pips:
-		counts[int(p)] = counts.get(int(p), 0) + 1
+		if int(p) > 0:  # 눈 없는 유닛(0)은 족보에 들지 않는다
+			counts[int(p)] = counts.get(int(p), 0) + 1
 	var best_n := 0
 	var best_p := 0
 	for p: int in counts:

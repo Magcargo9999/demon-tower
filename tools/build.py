@@ -63,13 +63,13 @@ def balance_table(balance, strings):
     out = ["# 수치표", "", "> tools/build.py가 data/balance.json에서 자동으로 만든다. 이 파일을 직접 고치지 말 것.", ""]
     if "_note" in balance:
         out += [f"> {balance['_note']}", ""]
-    out += ["## 유닛", "", "| 유닛 | 역할 | 체력 | 공격 | 사거리 | 공격 간격(초) | 이동 속도 | 스킬까지 평타 수 | 스킬 배율 |", "|---|---|---|---|---|---|---|---|---|"]
+    out += ["## 유닛", "", "| 유닛 | 역할 | 체력 | 공격 | 사거리 | 공격 간격(초) | 이동 속도 | 스킬 쿨타임(초) | 스킬 배율 | 지능 |", "|---|---|---|---|---|---|---|---|---|---|"]
     for key, u in balance["units"].items():
         out.append(
             f"| {strings[f'unit.{key}.name']} | {strings['role.' + u['role']]} | {u['hp']} | {u['atk']} | {u['range']} "
-            f"| {u['atkCd']} | {u['move']} | {u['skill']['gauge']} | {u['skill']['mult']} |"
+            f"| {u['atkCd']} | {u['move']} | {u['skill']['cd']} | {u['skill']['mult']} | {u['int']} |"
         )
-    for section, title in (("battle", "전투"), ("run", "등반")):
+    for section, title in (("battle", "전투"), ("ai", "지능별 AI"), ("run", "등반")):
         out += ["", f"## {title}", "", "| 항목 | 값 |", "|---|---|"]
         for k, v in balance[section].items():
             out.append(f"| {k} | {json.dumps(v, ensure_ascii=False)} |")
