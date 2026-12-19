@@ -1,0 +1,30 @@
+; Engine configuration file.
+; 게임 이름과 버전은 data/meta.json이 원본이다. tools/build.py가 여기로 옮겨 적는다.
+
+config_version=5
+
+[application]
+
+config/name="계약의 탑"
+config/version="0.02"
+run/main_scene="res://src/ui/main.tscn"
+config/features=PackedStringArray("4.8", "GL Compatibility")
+boot_splash/bg_color=Color(0.0706, 0.0549, 0.0471, 1)
+boot_splash/show_image=false
+
+[debug]
+
+gdscript/warnings/integer_division=0
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="keep"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+environment/defaults/default_clear_color=Color(0, 0, 0, 1)

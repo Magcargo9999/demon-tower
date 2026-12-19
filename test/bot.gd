@@ -1,0 +1,105 @@
+extends RefCounted
+## 시뮬레이션 봇. 막힘과 오류만 찾는다. 재미와 난이도는 판정하지 않는다.
+## 한 판 = 시드 하나로 1층부터 패배하거나 완주할 때까지. 배치는 매 층 무작위(시드 고정).
+
+const Rng := preload("res://src/logic/rng.gd")
+const Run := preload("res://src/logic/run.gd")
+const Data := preload("res://src/data.gd")
+
+
+static func play_run(run_seed: int) -> Dictionary:
+	var b: Dictionary = Data.balance()["battle"]
+	var cols := int(b["deployCols"])
+	var rows := int(b["fieldH"])
+	var tick_cap := int(b["timeLimitSec"]) * int(b["tickRate"]) + 5
+	var rng := Rng.new(Rng.mix(run_seed, 0xb07))
+	var run := Run.new(run_seed)
+	var out := {"seed": run_seed, "battles": [], "problems": []}
+
+	while run.phase == "deploy":
+		for i in run.roster.size():
+			run.move_unit(i, rng.int_below(cols), rng.int_below(rows))
+		var cells := {}
+		for u in run.roster:
+			cells[Vector2i(u["c"], u["r"])] = true
+		if cells.size() != run.roster.size():
+			out["problems"].append("%d층: 같은 칸에 유닛이 겹침" % run.floor_no)
+
+		run.start_battle()
+		var ticks := 0
+		var broken := false
+		while run.phase == "battle" and ticks <= tick_cap and not broken:
+			run.tick()
+			ticks += 1
+			for u in run.battle.units:
+				if not (is_finite(u.x) and is_finite(u.y)):
+					out["problems"].append("%d층 %d틱: 유닛 %d의 좌표가 숫자가 아님" % [run.floor_no, ticks, u.id])
+					broken = true
+				elif u.x < 0.0 or u.x > float(b["fieldW"]) or u.y < 0.0 or u.y > float(b["fieldH"]):
+					out["problems"].append("%d층 %d틱: 유닛 %d가 전장 밖으로 나감" % [run.floor_no, ticks, u.id])
+					broken = true
+		if broken:
+			break
+		if run.phase == "battle":
+			out["problems"].append("%d층: %d틱이 지나도 전투가 끝나지 않음" % [run.floor_no, ticks])
+			break
+		out["battles"].append({"floor": run.floor_no, "ticks": ticks, "timeout": run.battle.timeout})
+		if run.phase == "won":
+			run.next_floor()
+
+	out["floor"] = run.floor_no
+	out["phase"] = run.phase
+	return out
+
+
+static func simulate(runs: int, first_seed: int = 1) -> Dictionary:
+	var tick_rate := float(Data.balance()["battle"]["tickRate"])
+	var rep := {"runs": runs, "problems": [], "battles": 0, "timeouts": 0, "clears": 0, "reached": {}, "lengths": []}
+	for i in runs:
+		var r := play_run(first_seed + i)
+		for p: String in r["problems"]:
+			rep["problems"].append({"seed": r["seed"], "what": p})
+		for bt: Dictionary in r["battles"]:
+			rep["battles"] += 1
+			if bt["timeout"]:
+				rep["timeouts"] += 1
+			rep["lengths"].append(bt["ticks"] / tick_rate)
+		var key: String = "완주" if r["phase"] == "clear" else "%d층" % r["floor"]
+		if r["phase"] == "clear":
+			rep["clears"] += 1
+		rep["reached"][key] = rep["reached"].get(key, 0) + 1
+	rep["lengths"].sort()
+	return rep
+
+
+static func _pct(n: int, total: int) -> String:
+	return "%.1f%%" % (n * 100.0 / total) if total > 0 else "-"
+
+
+static func report_markdown(rep: Dictionary) -> String:
+	var lengths: Array = rep["lengths"]
+	var q := func(p: float) -> String:
+		if lengths.is_empty():
+			return "-"
+		return "%.1f" % lengths[mini(lengths.size() - 1, int(lengths.size() * p))]
+	var lines: PackedStringArray = [
+		"# 봇 리포트 (v.%s)" % Data.meta()["version"], "",
+		"> 봇은 막힘과 오류만 찾는다. 아래 숫자는 재미나 난이도 판정이 아니다.", "",
+		"| 항목 | 값 |", "|---|---|",
+		"| 판 수 | %d |" % rep["runs"],
+		"| 전투 수 | %d |" % rep["battles"],
+		"| 막힘·오류 | %d |" % rep["problems"].size(),
+		"| 전투 길이(초) 최소 / 중앙 / 90%% / 최대 | %s / %s / %s / %s |" % [q.call(0.0), q.call(0.5), q.call(0.9), q.call(1.0)],
+		"| 제한 시간에 걸린 전투 | %d (%s) |" % [rep["timeouts"], _pct(rep["timeouts"], rep["battles"])],
+		"| 완주한 판 | %d (%s) |" % [rep["clears"], _pct(rep["clears"], rep["runs"])],
+		"", "## 판이 끝난 곳", "", "| 끝난 곳 | 판 수 | 비율 |", "|---|---|---|",
+	]
+	var keys: Array = rep["reached"].keys()
+	keys.sort()
+	for k: String in keys:
+		lines.append("| %s | %d | %s |" % [k, rep["reached"][k], _pct(rep["reached"][k], rep["runs"])])
+	if not rep["problems"].is_empty():
+		lines.append_array(["", "## 막힘·오류 (같은 시드로 실행하면 같은 판이 나온다)", "", "| 시드 | 내용 |", "|---|---|"])
+		for p: Dictionary in rep["problems"].slice(0, 30):
+			lines.append("| %d | %s |" % [p["seed"], p["what"]])
+	return "\n".join(lines) + "\n"

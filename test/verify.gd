@@ -1,0 +1,196 @@
+extends SceneTree
+## 규칙 검증. 화면 없이 돈다.
+## 사용법: godot --headless --path . --script res://test/verify.gd -- [판 수]
+## 수치, 문구 키, 시드 재현, 배치 규칙을 검사하고 봇을 돌려 test/report.md에 리포트를 쓴다.
+
+const Rng := preload("res://src/logic/rng.gd")
+const Battle := preload("res://src/logic/battle.gd")
+const Run := preload("res://src/logic/run.gd")
+const Data := preload("res://src/data.gd")
+const Bot := preload("res://test/bot.gd")
+
+var _failed := 0
+var _error := ""
+
+
+func _initialize() -> void:
+	var args := OS.get_cmdline_user_args()
+	var runs := 3000
+	var digest_only := false
+	for a in args:
+		if a == "--digest":
+			digest_only = true
+		elif a.is_valid_int():
+			runs = int(a)
+	if digest_only:  # HTML 실험판과 결과를 맞춰 볼 때 쓴다
+		for s: int in [1, 7, 12345, 4294967295]:
+			print("%d %s" % [s, _fight(s)])
+		quit(0)
+		return
+
+	_check("버전 형식과 CHANGELOG", _check_version)
+	_check("수치: 전부 0 이상의 유한한 수", _check_numbers)
+	_check("문구: 코드가 쓰는 키가 strings.json에 모두 있음", _check_strings)
+	_check("규칙 코드에 엔진 난수 없음", _check_no_engine_random)
+	_check("시드: 같은 시드는 같은 전투, 다른 시드는 다른 전투", _check_seed)
+	_check("배치: 구역 밖은 거절, 겹치면 자리 맞바꿈", _check_deploy)
+
+	var rep := {}
+	_check("봇 %d판: 막힘과 오류 없음" % runs, func() -> String:
+		rep = Bot.simulate(runs)
+		var f := FileAccess.open("res://test/report.md", FileAccess.WRITE)
+		f.store_string(Bot.report_markdown(rep))
+		f.close()
+		if not rep["problems"].is_empty():
+			_error = "%d건. 첫 번째: 시드 %d, %s" % [rep["problems"].size(), rep["problems"][0]["seed"], rep["problems"][0]["what"]]
+		return "전투 %d회" % rep["battles"])
+
+	if not rep.is_empty():
+		print("\n" + Bot.report_markdown(rep))
+	print("실패 %d건" % _failed if _failed > 0 else "전부 통과")
+	quit(1 if _failed > 0 else 0)
+
+
+func _check(title: String, fn: Callable) -> void:
+	_error = ""
+	var note: Variant = fn.call()
+	if _error != "":
+		_failed += 1
+		print("실패  %s\n      %s" % [title, _error])
+	else:
+		print("통과  %s%s" % [title, "  (%s)" % note if note is String and note != "" else ""])
+
+
+func _expect(cond: bool, msg: String) -> void:
+	if not cond and _error == "":
+		_error = msg
+
+
+func _check_version() -> String:
+	var v: String = Data.meta()["version"]
+	var re := RegEx.create_from_string("^0\\.\\d\\d$")
+	_expect(re.search(v) != null, "버전 형식이 0.NN이 아님: " + v)
+	var log_text := FileAccess.get_file_as_string("res://CHANGELOG.md")
+	_expect(log_text.contains("v.%s " % v), "CHANGELOG.md에 v.%s 줄이 없음" % v)
+	_expect(ProjectSettings.get_setting("application/config/version") == v, "project.godot의 버전이 meta.json과 다름(tools/build.py를 돌릴 것)")
+	_expect(ProjectSettings.get_setting("application/config/name") == Data.meta()["name"], "project.godot의 이름이 meta.json과 다름")
+	return "v." + v
+
+
+func _walk_numbers(v: Variant, where: String, count: Array) -> void:
+	if v is float or v is int:
+		count[0] += 1
+		_expect(is_finite(v) and v >= 0, "%s = %s" % [where, v])
+	elif v is Dictionary:
+		for k: String in v:
+			_walk_numbers(v[k], where + "." + k, count)
+	elif v is Array:
+		for i in v.size():
+			_walk_numbers(v[i], "%s[%d]" % [where, i], count)
+
+
+func _check_numbers() -> String:
+	var bal := Data.balance()
+	var count := [0]
+	_walk_numbers(bal, "balance", count)
+	for k: String in bal["units"]:
+		var u: Dictionary = bal["units"][k]
+		for f: String in ["hp", "atk", "range", "atkCd", "move"]:
+			_expect(u[f] > 0, "%s.%s가 0 이하" % [k, f])
+		_expect(u["role"] in ["melee", "mid", "ranged"], k + ".role이 잘못됨")
+	var r: Dictionary = bal["run"]
+	var cells := {}
+	for cell: Array in r["startCells"]:
+		cells[str(cell)] = true
+		_expect(Run.can_place(int(cell[0]), int(cell[1])), "시작 칸 %s이 배치 구역 밖" % str(cell))
+	_expect(cells.size() == r["startUnits"].size(), "시작 칸이 겹치거나 수가 맞지 않음")
+	return "%d개" % count[0]
+
+
+func _gd_files(dir_path: String, out: PackedStringArray) -> void:
+	for f in DirAccess.get_files_at(dir_path):
+		if f.ends_with(".gd"):
+			out.append(dir_path + "/" + f)
+	for d in DirAccess.get_directories_at(dir_path):
+		_gd_files(dir_path + "/" + d, out)
+
+
+func _check_strings() -> String:
+	var files: PackedStringArray = []
+	_gd_files("res://src", files)
+	var source := ""
+	for f in files:
+		source += FileAccess.get_file_as_string(f)
+	var used := {}
+	var re := RegEx.create_from_string("\\bt\\(\\s*\"([a-z][\\w.]*)\"")
+	for m in re.search_all(source):
+		used[m.get_string(1)] = true
+	for m in RegEx.create_from_string("\"(debug\\.[\\w.]+)\"").search_all(source):
+		used[m.get_string(1)] = true
+	for id: String in Data.balance()["units"]:
+		for f: String in ["name", "mark", "skill"]:
+			used["unit.%s.%s" % [id, f]] = true
+	for r: String in ["melee", "mid", "ranged"]:
+		used["role." + r] = true
+	for k: String in ["win", "lose", "clear"]:
+		for f: String in ["title", "btn"]:
+			used["result.%s.%s" % [k, f]] = true
+	var strings := Data.strings()
+	var missing: PackedStringArray = []
+	for k: String in used:
+		if not strings.has(k):
+			missing.append(k)
+	_expect(missing.is_empty(), "없는 키: " + ", ".join(missing))
+	var unused: PackedStringArray = []
+	for k: String in strings:
+		if not used.has(k) and not source.contains("\"%s\"" % k):
+			unused.append(k)
+	_expect(unused.is_empty(), "쓰지 않는 키: " + ", ".join(unused))
+	return "%d개" % used.size()
+
+
+func _check_no_engine_random() -> String:
+	var files: PackedStringArray = []
+	_gd_files("res://src/logic", files)
+	var re := RegEx.create_from_string("\\b(randf|randi|randf_range|randi_range|randomize|randfn|RandomNumberGenerator|shuffle|pick_random)\\b")
+	for f in files:
+		var m := re.search(FileAccess.get_file_as_string(f))
+		_expect(m == null, "%s에서 엔진 난수 사용: %s" % [f, m.get_string(0) if m else ""])
+	return "%d개 파일" % files.size()
+
+
+func _fight(s: int) -> String:
+	var run := Run.new(s)
+	run.start_battle()
+	while run.phase == "battle":
+		run.tick()
+	return run.battle.digest()
+
+
+func _check_seed() -> String:
+	for s: int in [1, 7, 12345, 4294967295]:
+		_expect(_fight(s) == _fight(s), "시드 %d의 결과가 매번 다름" % s)
+	var kinds := {}
+	for s in range(1, 9):
+		kinds[_fight(s)] = true
+	_expect(kinds.size() > 1, "시드를 바꿔도 전투가 똑같음")
+	var a := Rng.new(42)
+	var b := Rng.new(42)
+	for i in 100:
+		_expect(a.next() == b.next(), "난수열이 다름")
+	return ""
+
+
+func _check_deploy() -> String:
+	var run := Run.new(1)
+	var a := run.roster[0]
+	var b := run.roster[1]
+	var cols := int(Data.balance()["battle"]["deployCols"])
+	_expect(not run.move_unit(0, cols, 0), "배치 구역 밖으로 옮겨짐")
+	_expect(not run.move_unit(0, 0, -1), "전장 밖으로 옮겨짐")
+	var before := Vector2i(a["c"], a["r"])
+	_expect(run.move_unit(0, b["c"], b["r"]), "자리 맞바꿈이 거절됨")
+	_expect(Vector2i(b["c"], b["r"]) == before, "맞바꾼 상대의 자리가 틀림")
+	run.start_battle()
+	_expect(not run.move_unit(0, 0, 0), "전투 중에 배치가 바뀜")
+	return ""

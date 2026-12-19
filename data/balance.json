@@ -1,0 +1,28 @@
+{
+  "_note": "이 수치는 전부 임시값이다. 전투 규칙이 확정되면 이 파일만 고친다.",
+  "battle": {
+    "tickRate": 20,
+    "timeLimitSec": 40,
+    "dmgVariance": 0.1,
+    "fieldW": 12,
+    "fieldH": 6,
+    "deployCols": 5,
+    "separation": 0.7
+  },
+  "run": {
+    "floors": 5,
+    "goldPerFloor": 10,
+    "enemyBase": 2,
+    "enemyMax": 5,
+    "enemyEveryFloors": 3,
+    "enemyStartScale": 0.7,
+    "enemyScalePerFloor": 0.08,
+    "startUnits": ["goblin", "devil", "skeleton"],
+    "startCells": [[3, 2], [2, 4], [1, 1]]
+  },
+  "units": {
+    "goblin":   { "role": "melee",  "hp": 260, "atk": 14, "range": 1.0, "atkCd": 0.7, "move": 2.6, "skill": { "gauge": 4, "mult": 2.2 } },
+    "devil":    { "role": "mid",    "hp": 200, "atk": 16, "range": 2.6, "atkCd": 0.9, "move": 2.2, "skill": { "gauge": 4, "mult": 2.0 } },
+    "skeleton": { "role": "ranged", "hp": 150, "atk": 13, "range": 4.6, "atkCd": 1.0, "move": 1.9, "skill": { "gauge": 3, "mult": 2.4 } }
+  }
+}
