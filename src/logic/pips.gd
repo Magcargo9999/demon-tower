@@ -36,18 +36,24 @@ static func combo(pips: Array) -> Dictionary:
 
 
 ## 유닛 하나가 받는 눈 효과의 세기. {눈: 배율}
-static func effects(own_pip: int, c: Dictionary) -> Dictionary:
+## own: [[눈, 강화 단계], ...] 첫 칸이 대표 눈이다. 같은 눈끼리 합성하면 강화 단계가 오른다.
+static func effects(own: Array, c: Dictionary) -> Dictionary:
 	var cb: Dictionary = Data.balance()["combos"]
+	var step := float(Data.balance()["merge"]["boostStep"])
 	var fx := {}
-	if own_pip > 0:
-		fx[own_pip] = 1.0
+	var own_pip := 0
+	for slot: Array in own:
+		if int(slot[0]) > 0:
+			fx[int(slot[0])] = maxf(fx.get(int(slot[0]), 0.0), 1.0 + step * int(slot[1]))
+			if own_pip == 0:
+				own_pip = int(slot[0])
 	match c["kind"]:
 		"pair", "triple":
 			if own_pip == c["p"]:
-				fx[own_pip] = float(cb[c["kind"]])
+				fx[own_pip] = fx[own_pip] * float(cb[c["kind"]])
 		"fullhouse":
 			fx[c["p"]] = maxf(fx.get(c["p"], 0.0), 1.0)
 			fx[c["q"]] = maxf(fx.get(c["q"], 0.0), 1.0)
 		"yacht":
-			fx[c["p"]] = float(cb["yacht"])
+			fx[c["p"]] = maxf(fx.get(c["p"], 1.0), 1.0) * float(cb["yacht"])
 	return fx

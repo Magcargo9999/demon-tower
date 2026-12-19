@@ -149,6 +149,8 @@ func _play() -> void:
 		else:
 			await _click_button(_main.btn_result)
 		await _yacht(i == 0)
+		if i == 0:
+			await _merge()
 		await _click_button(_main.btn_fight)
 		if not mid_shot and _main.state()["floor"] >= 5:
 			mid_shot = true
@@ -186,6 +188,35 @@ func _yacht(first: bool) -> void:
 		await _shot("4d-요트-굴린뒤")
 	await _click_button(_main.btn_take)
 	_expect(_main.state()["phase"] == "deploy", "받기 뒤 정비 화면으로 가지 않음")
+
+
+## 승급: 전장 첫 유닛과 같은 종류를 다른 눈으로 대기석에 넣고, 겹쳐서 눈을 골라 승급한다.
+func _merge() -> void:
+	var run = _main.run
+	var slot: int = run._free_bench_slot()
+	_expect(slot >= 0, "승급 검사용 대기석 빈칸이 없음")
+	if slot < 0:
+		return
+	var target: Dictionary = run.roster[0]
+	var type: String = target["type"]
+	var pip: int = target["pip"] % 6 + 1
+	run.roster.append(run._unit(type, pip, -1, slot))
+	_main._refresh()
+	var before: int = run.roster.size()
+	await _click(_main.bench_center(slot))
+	await _click(_main.cell_center(target["c"], target["r"]))
+	_expect(_main._merge.visible, "같은 유닛에 겹쳐도 승급 창이 안 뜸")
+	if not _main._merge.visible:
+		return
+	_expect(_main.btn_merge_ok.disabled, "눈을 고르기 전인데 승급 버튼이 켜져 있음")
+	await _shot("2c-승급-고르기")
+	await _click_button(_main.btn_merge_pips[1])
+	_expect(not _main.btn_merge_ok.disabled, "눈을 골라도 승급 버튼이 안 켜짐")
+	await _shot("2d-승급-고름")
+	await _click_button(_main.btn_merge_ok)
+	_expect(run.roster.size() == before - 1, "승급 뒤 유닛 수가 줄지 않음")
+	_expect(not _main._merge.visible, "승급 뒤 창이 닫히지 않음")
+	await _shot("2e-승급-뒤")
 
 
 func _finish(last_floor: int) -> void:

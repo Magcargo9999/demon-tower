@@ -82,6 +82,9 @@ def main():
         if len(args) < 2:
             sys.exit('사용법: python tools/build.py --bump "바뀐 것 한 줄"')
         bump(args[1])
+    src = Path("/mnt/project-files/balance/balance.json")
+    if src.exists():  # 밸런스 담당의 최신 경제 값을 먼저 옮긴다(없는 환경에서는 건너뜀)
+        run([sys.executable, "tools/sync_balance.py", str(src)])
     meta = load("meta")
     sync_project(meta)
     title = f"{meta['name']} v.{meta['version']}"

@@ -23,6 +23,18 @@ static func play_run(run_seed: int) -> Dictionary:
 				run.move_unit(i, -1, rng.int_below(Run.bench_slots()))
 			else:
 				run.move_unit(i, rng.int_below(cols), rng.int_below(rows))
+		# 같은 유닛이 있으면 합친다(남길 눈은 첫째 후보).
+		var merged := true
+		while merged:
+			merged = false
+			for ia in run.roster.size():
+				for ib in run.roster.size():
+					if not merged and run.can_merge(ia, ib):
+						var pv := run.merge_preview(ia, ib)
+						var keep: int = pv["choose"][0] if not pv["choose"].is_empty() else 0
+						if not run.merge(ia, ib, keep):
+							out["problems"].append("%d층: 승급이 거절됨" % run.floor_no)
+						merged = true
 		if run.deployed_count() == 0:
 			run.move_unit(0, 0, 0)
 		if run.deployed_count() > Run.deploy_slots():

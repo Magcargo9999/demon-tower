@@ -53,7 +53,7 @@ static func roll_enemies(floor_seed: int, floor_no: int) -> Array[Dictionary]:
 	var b: Dictionary = Data.balance()["battle"]
 	var r: Dictionary = Data.balance()["run"]
 	var roll := Rng.new(Rng.mix(floor_seed, 0xe7e))
-	var types: Array = Data.balance()["units"].keys()
+	var types: Array = lesser_types()
 	var count := mini(int(r["enemyBase"]) + (floor_no - 1) / int(r["enemyEveryFloors"]), int(r["enemyMax"]))
 	var scale: float = float(r["enemyStartScale"]) + float(r["enemyScalePerFloor"]) * (floor_no - 1)
 	var cells: Array[Vector2i] = []
@@ -65,6 +65,19 @@ static func roll_enemies(floor_seed: int, floor_no: int) -> Array[Dictionary]:
 		var cell: Vector2i = cells.pop_at(roll.int_below(cells.size()))
 		var type: String = types[roll.int_below(types.size())]
 		out.append({"type": type, "x": cell.x + 0.5, "y": cell.y + 0.5, "scale": scale})
+	return out
+
+
+## 하급 유닛 목록(적 구성과 층 보상에 쓴다).
+static func lesser_types() -> Array:
+	return types_of_tier(0)
+
+
+static func types_of_tier(tier: int) -> Array:
+	var out: Array = []
+	for k: String in Data.balance()["units"]:
+		if int(Data.balance()["units"][k]["tier"]) == tier:
+			out.append(k)
 	return out
 
 
@@ -101,7 +114,7 @@ func _spawn(team: int, src: Dictionary) -> void:
 	u.skill_mult = d["skill"]["mult"]
 	if team == 0:
 		u.pip = int(src.get("pip", 0))
-		u.fx = Pips.effects(u.pip, combo)
+		u.fx = Pips.effects([[u.pip, int(src.get("boost", 0))], [int(src.get("pip2", 0)), int(src.get("boost2", 0))]], combo)
 		u.hp = roundi(u.hp * (1.0 + _pip(u, 4, "hp")))
 		u.max_hp = u.hp
 		u.move *= 1.0 + _pip(u, 5, "move")

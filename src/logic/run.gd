@@ -22,7 +22,7 @@ var choices: Array[Dictionary] = []  # 이번 층을 마치고 고를 수 있는
 var phase := "deploy"
 var battle: Battle = null
 var enemies: Array[Dictionary] = []
-var roster: Array[Dictionary] = []  # {type, pip, c, r}
+var roster: Array[Dictionary] = []  # {type, pip, boost, pip2, boost2, c, r}  pip2는 상급의 둘째 눈(없으면 0)
 var battle_ids: Array[int] = []  # 편성 순서 → 전투 유닛 id(출전하지 않았으면 -1)
 
 
@@ -33,8 +33,12 @@ func _init(run_seed: int) -> void:
 	var roll := Rng.new(Rng.mix(seed_value, 0x9195))
 	for i in r["startUnits"].size():
 		var cell: Array = r["startCells"][i]
-		roster.append({"type": r["startUnits"][i], "pip": 1 + roll.int_below(6), "c": int(cell[0]), "r": int(cell[1])})
+		roster.append(_unit(r["startUnits"][i], 1 + roll.int_below(6), int(cell[0]), int(cell[1])))
 	enemies = Battle.roll_enemies(_floor_seed(), floor_no)
+
+
+static func _unit(type: String, pip: int, c: int, r: int) -> Dictionary:
+	return {"type": type, "pip": pip, "boost": 0, "pip2": 0, "boost2": 0, "c": c, "r": r}
 
 
 func _floor_seed() -> int:
@@ -103,7 +107,7 @@ func start_battle() -> bool:
 	for u in roster:
 		if u["c"] >= 0:
 			battle_ids.append(allies.size())
-			allies.append({"type": u["type"], "pip": u["pip"], "x": u["c"] + 0.5, "y": u["r"] + 0.5})
+			allies.append({"type": u["type"], "pip": u["pip"], "boost": u["boost"], "pip2": u["pip2"], "boost2": u["boost2"], "x": u["c"] + 0.5, "y": u["r"] + 0.5})
 		else:
 			battle_ids.append(-1)
 	battle = Battle.new(_floor_seed(), allies, enemies)
@@ -140,7 +144,7 @@ func tick() -> void:
 	# 층을 마치면 하급 유닛 3택 1(유닛이 3종뿐이라 지금은 같은 것이 겹쳐 나올 수 있다).
 	choices.clear()
 	if lives > 0:
-		var types: Array = Data.balance()["units"].keys()
+		var types: Array = Battle.lesser_types()
 		var roll := Rng.new(Rng.mix(_floor_seed(), 0x91f7))
 		for i in int(r["rewardChoices"]):
 			choices.append({"type": types[roll.int_below(types.size())], "pip": 1 + roll.int_below(6)})
@@ -169,6 +173,57 @@ func yacht_rolls() -> int:
 	return int(Data.balance()["yachtRolls"][key])
 
 
+# ---------------------------------------------------------------- 승급
+
+## 두 유닛을 합칠 수 있는가: 정비 단계, 서로 다른 유닛, 같은 종류, 다음 등급이 있음.
+func can_merge(a: int, b: int) -> bool:
+	if phase != "deploy" or a == b or a < 0 or b < 0 or a >= roster.size() or b >= roster.size():
+		return false
+	var ta: String = roster[a]["type"]
+	return ta == roster[b]["type"] and Data.balance()["units"][ta].has("next")
+
+
+## 승급 결과를 미리 계산한다. keep: 중급에서 서로 다른 눈 중 남길 눈(0이면 아직 안 고름).
+## {type, slots, pip, boost, pip2, boost2, choose: 고를 눈 목록(고를 것이 없으면 빈 배열), dropped: 사라지는 눈}
+func merge_preview(a: int, b: int, keep: int = 0) -> Dictionary:
+	var ua := roster[a]
+	var ub := roster[b]
+	var next: String = Data.balance()["units"][ua["type"]]["next"]
+	var tier := int(Data.balance()["units"][next]["tier"])
+	var slots := int(Data.balance()["merge"]["pipSlots"][tier])
+	var mx := int(Data.balance()["merge"]["boostMax"])
+	var out := {"type": next, "slots": slots, "pip": 0, "boost": 0, "pip2": 0, "boost2": 0, "choose": [], "dropped": 0}
+	if ua["pip"] == ub["pip"]:
+		out["pip"] = ua["pip"]
+		out["boost"] = mini(mx, maxi(ua["boost"], ub["boost"]) + 1)
+	elif slots >= 2:
+		out["pip"] = ub["pip"]
+		out["boost"] = ub["boost"]
+		out["pip2"] = ua["pip"]
+		out["boost2"] = ua["boost"]
+	else:
+		out["choose"] = [ub["pip"], ua["pip"]]
+		if keep == ub["pip"] or keep == ua["pip"]:
+			var src := ub if keep == ub["pip"] else ua
+			out["pip"] = keep
+			out["boost"] = src["boost"]
+			out["dropped"] = ua["pip"] if keep == ub["pip"] else ub["pip"]
+	return out
+
+
+## a를 b에 겹쳐 승급한다. 결과는 b의 자리에 선다. 고를 눈이 있는데 keep이 틀리면 거절.
+func merge(a: int, b: int, keep: int = 0) -> bool:
+	if not can_merge(a, b):
+		return false
+	var p := merge_preview(a, b, keep)
+	if p["pip"] == 0:
+		return false
+	var ub := roster[b]
+	roster[b] = {"type": p["type"], "pip": p["pip"], "boost": p["boost"], "pip2": p["pip2"], "boost2": p["boost2"], "c": ub["c"], "r": ub["r"]}
+	roster.remove_at(a)
+	return true
+
+
 func can_take() -> bool:
 	return not choices.is_empty() and _free_bench_slot() >= 0
 
@@ -177,7 +232,7 @@ func can_take() -> bool:
 func pick_reward(i: int) -> bool:
 	if not phase in ["won", "lost"] or i < 0 or i >= choices.size() or not can_take():
 		return false
-	roster.append({"type": choices[i]["type"], "pip": choices[i]["pip"], "c": -1, "r": _free_bench_slot()})
+	roster.append(_unit(choices[i]["type"], choices[i]["pip"], -1, _free_bench_slot()))
 	choices.clear()
 	return true
 
@@ -211,14 +266,15 @@ func yacht_preview() -> Dictionary:
 	var y: Dictionary = Data.balance()["yacht"]
 	var kind := yacht.kind()
 	var rw: Dictionary = y["rewards"].get(kind, {})
-	var units := int(rw.get("lesser", 0))
+	var units := int(rw.get("lesser", 0)) + int(rw.get("mid", 0)) + int(rw.get("high", 0))
+	var tier := 2 if rw.has("high") else (1 if rw.has("mid") else 0)
 	var free := 0
 	for s in bench_slots():
 		if unit_at(-1, s) < 0:
 			free += 1
 	var payout := roundi(yacht.bet * float(y["jackpot"][kind])) if yacht.bet > 0 else 0
 	return {"kind": kind, "units": mini(units, free), "lost": maxi(0, units - free), "essence": int(rw.get("essence", 0)), "gold": int(rw.get("gold", 0)),
-		"payout": payout, "interest": interest() if yacht.bet == 0 else 0, "pip": Yacht.main_pip(yacht.dice)}
+		"payout": payout, "interest": interest() if yacht.bet == 0 else 0, "pip": Yacht.main_pip(yacht.dice), "tier": tier}
 
 
 ## 지금 족보로 받고 다음 층으로 간다. 한 번도 굴리지 않았으면 받을 수 없다.
@@ -226,10 +282,10 @@ func yacht_take() -> bool:
 	if phase != "yacht" or yacht.rolled == 0:
 		return false
 	var p := yacht_preview()
-	var types: Array = Data.balance()["units"].keys()
+	var types: Array = Battle.types_of_tier(p["tier"])
 	var roll := Rng.new(Rng.mix(_floor_seed(), 0x5e1))
 	for i in p["units"]:
-		roster.append({"type": types[roll.int_below(types.size())], "pip": p["pip"], "c": -1, "r": _free_bench_slot()})
+		roster.append(_unit(types[roll.int_below(types.size())], p["pip"], -1, _free_bench_slot()))
 	essence += p["essence"]
 	gold += p["gold"] + p["payout"] + p["interest"]
 	last_yacht = p

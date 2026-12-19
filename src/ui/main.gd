@@ -20,6 +20,7 @@ class Mark:
 	var text := ""
 	var enemy := false
 	var pip := 0
+	var pip2 := 0
 
 	func _draw() -> void:
 		var c := size / 2.0
@@ -44,6 +45,8 @@ class Mark:
 		draw_string(font, Vector2(c.x - w / 2.0, c.y + (font.get_ascent(fs) - font.get_descent(fs)) / 2.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, T.BONE if enemy else T.INK)
 		if pip > 0:
 			T.draw_pip(self, Vector2(size.x - 4, -4), pip, 9.0)
+		if pip2 > 0:
+			T.draw_pip(self, Vector2(size.x - 4, size.y + 2), pip2, 9.0)
 
 
 var run: Run = null
@@ -108,6 +111,14 @@ var btn_bet_down: Button
 var _essence: Label
 var btn_sound: Button
 var btn_result: Button
+var _merge: ColorRect
+var _merge_col: VBoxContainer
+var merge_a := -1
+var merge_b := -1
+var merge_keep := 0
+var btn_merge_ok: Button
+var btn_merge_cancel: Button
+var btn_merge_pips: Array[Button] = []
 
 
 func _ready() -> void:
@@ -327,6 +338,7 @@ func _build_game() -> void:
 		_refresh())
 
 	_build_yacht()
+	_build_merge()
 
 	# 결과
 	_result = ColorRect.new()
@@ -382,8 +394,31 @@ func _clear(node: Node) -> void:
 		c.queue_free()
 
 
+## 눈 이름과 강화 단계: "삼각 +1".
+func _pip_text(pip: int, boost: int) -> String:
+	var t := Data.t("pip.%d" % pip)
+	return t + (" " + Data.t("pip.boost", {"n": boost}) if boost > 0 else "")
+
+
+## 대기석·승급 창의 유닛 카드: 이름, 등급·역할, 남은 눈.
+func _roster_card(parent: Node, rect: Rect2, u: Dictionary, lit: bool) -> Panel:
+	var type: String = u["type"]
+	var card := _unit_card(parent, rect, type, lit, u["pip"], u["pip2"])
+	var info: Dictionary = Data.balance()["units"][type]
+	var role := Data.t("role." + info["role"])
+	if int(info["tier"]) > 0:
+		role = Data.t("merge.result", {"tier": Data.t("tier.%d" % int(info["tier"])), "role": role})
+	_label(card, role, T.FONT_BODY, 12, T.BONE_DIM, Vector2(58, 32))
+	if u["pip"] > 0:
+		var pips := _pip_text(u["pip"], u["boost"])
+		if u["pip2"] > 0:
+			pips += " · " + _pip_text(u["pip2"], u["boost2"])
+		_label(card, pips, T.FONT_BODY_BOLD, 12, T.GOLD_BRIGHT, Vector2(58, 48))
+	return card
+
+
 ## 유닛 카드 한 장(대기석, 전투 중 상태 줄에서 같이 쓴다).
-func _unit_card(parent: Node, rect: Rect2, type: String, lit: bool, pip: int = 0) -> Panel:
+func _unit_card(parent: Node, rect: Rect2, type: String, lit: bool, pip: int = 0, pip2: int = 0) -> Panel:
 	var card := Panel.new()
 	card.add_theme_stylebox_override("panel", T.box(T.INK_2, T.GOLD_BRIGHT if lit else T.STONE_2, 2 if lit else 1))
 	card.position = rect.position
@@ -397,6 +432,7 @@ func _unit_card(parent: Node, rect: Rect2, type: String, lit: bool, pip: int = 0
 	mark.position = Vector2(10, 16)
 	mark.size = Vector2(38, 38)
 	mark.pip = pip
+	mark.pip2 = pip2
 	mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(mark)
 	_label(card, Data.t("unit.%s.name" % type), T.FONT_TITLE, 15, T.BONE, Vector2(58, 10))
@@ -447,9 +483,7 @@ func _build_strip() -> void:
 			var rect := bench_rect(s)
 			if idx >= 0 and idx != _arena.drag_idx:
 				var type: String = run.roster[idx]["type"]
-				var card := _unit_card(_strip, rect, type, idx == selected, run.roster[idx]["pip"])
-				_label(card, Data.t("role." + Data.balance()["units"][type]["role"]), T.FONT_BODY, 12, T.BONE_DIM, Vector2(58, 32))
-				_label(card, Data.t("pip.%d" % run.roster[idx]["pip"]), T.FONT_BODY_BOLD, 12, T.GOLD_BRIGHT, Vector2(58, 48))
+				_roster_card(_strip, rect, run.roster[idx], idx == selected)
 			else:
 				var empty := Panel.new()
 				var sb := T.box(Color(T.INK_2, 0.5), T.GOLD if selected >= 0 and _hover_bench == s else T.STONE_2)
@@ -468,7 +502,7 @@ func _build_strip() -> void:
 			var id := run.battle_ids[i] if i < run.battle_ids.size() else -1
 			if id < 0:
 				continue
-			var card := _unit_card(_strip, Rect2(32 + n * 158, 620, 150, 84), run.roster[i]["type"], false, run.roster[i]["pip"])
+			var card := _unit_card(_strip, Rect2(32 + n * 158, 620, 150, 84), run.roster[i]["type"], false, run.roster[i]["pip"], run.roster[i]["pip2"])
 			_rect(card, T.STONE_2, Vector2(58, 40), Vector2(80, 5))
 			var hp := _rect(card, T.GOLD, Vector2(58, 40), Vector2(80, 5))
 			var txt := _label(card, "", T.FONT_BODY_BOLD, 13, T.BONE, Vector2(58, 52))
@@ -594,7 +628,10 @@ func _refresh() -> void:
 			var type: String = run.roster[selected]["type"]
 			var line := Data.t("deploy.selected", {"name": Data.t("unit.%s.name" % type), "role": Data.t("role." + Data.balance()["units"][type]["role"]), "skill": Data.t("unit.%s.skill" % type)}) + " · " + Data.t("pip.%d" % run.roster[selected]["pip"]) + " " + Data.t("pip.%d.desc" % run.roster[selected]["pip"])
 			var full: bool = run.roster[selected]["c"] < 0 and run.deployed_count() >= Run.deploy_slots()
-			_hint.text = line + "\n" + Data.t("deploy.full" if full else "deploy.hint")
+			var partner := false
+			for j in run.roster.size():
+				partner = partner or run.can_merge(selected, j)
+			_hint.text = line + "\n" + Data.t("merge.hint" if partner else ("deploy.full" if full else "deploy.hint"))
 		else:
 			_hint.text = Data.t("deploy.hint")
 	for i in btn_speeds.size():
@@ -923,6 +960,130 @@ func _refresh_yacht() -> void:
 				(l as Label).add_theme_color_override("font_color", T.INK if done else (T.GOLD_BRIGHT if l == r["state"] else T.BONE))
 
 
+# ---------------------------------------------------------------- 승급 확인 창(P3)
+
+func _build_merge() -> void:
+	_merge = ColorRect.new()
+	_merge.color = Color(T.INK, 0.72)
+	_merge.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_merge.visible = false
+	_game.add_child(_merge)
+	var panel := PanelContainer.new()
+	var psb := T.box(T.INK_2, T.GOLD)
+	psb.set_content_margin_all(24)
+	panel.add_theme_stylebox_override("panel", psb)
+	panel.position = Vector2(370, 120)
+	panel.custom_minimum_size = Vector2(540, 0)
+	_merge.add_child(panel)
+	_merge_col = VBoxContainer.new()
+	_merge_col.add_theme_constant_override("separation", 10)
+	panel.add_child(_merge_col)
+
+
+## a를 b 위에 겹쳤을 때 연다. 되돌릴 수 없는 일이라 한 번 확인한다.
+func _open_merge(a: int, b: int) -> void:
+	merge_a = a
+	merge_b = b
+	merge_keep = 0
+	_sfx.play("click")
+	_refresh_merge()
+
+
+func _close_merge() -> void:
+	merge_a = -1
+	merge_b = -1
+	_merge.visible = false
+
+
+func _slot_box(parent: Node, u: Dictionary) -> void:
+	var box := Control.new()
+	box.custom_minimum_size = Vector2(150, 70)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(box)
+	_roster_card(box, Rect2(0, 0, 150, 70), u, false)
+
+
+func _refresh_merge() -> void:
+	_merge.visible = merge_a >= 0
+	if merge_a < 0:
+		return
+	_clear(_merge_col)
+	btn_merge_pips.clear()
+	var ua := run.roster[merge_a]
+	var ub := run.roster[merge_b]
+	var p := run.merge_preview(merge_a, merge_b, merge_keep)
+	var units: Dictionary = Data.balance()["units"]
+	var name_a := Data.t("unit.%s.name" % ua["type"])
+	var title := _label(_merge_col, Data.t("merge.title", {"a": name_a, "b": Data.t("unit.%s.name" % p["type"])}), T.FONT_TITLE, 22, T.GOLD_BRIGHT)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 8)
+	_merge_col.add_child(row)
+	_slot_box(row, ua)
+	_slot_box(row, ub)
+	var arrow := _label(row, "→", T.FONT_TITLE, 22, T.GOLD_BRIGHT)
+	arrow.custom_minimum_size = Vector2(24, 70)
+	arrow.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_slot_box(row, p)  # 눈을 아직 안 골랐으면 눈 없이 보인다
+
+	var slots: Array = Data.balance()["merge"]["pipSlots"]
+	_label(_merge_col, Data.t("merge.slots", {"a": int(slots[int(units[ua["type"]]["tier"])]), "b": p["slots"]}), T.FONT_BODY, 14, T.BONE_DIM)
+	var line := ColorRect.new()
+	line.color = T.STONE_2
+	line.custom_minimum_size = Vector2(0, 1)
+	_merge_col.add_child(line)
+	_label(_merge_col, Data.t("merge.pips"), T.FONT_BODY_BOLD, 15, T.BONE)
+	if ua["pip"] == ub["pip"]:
+		_label(_merge_col, Data.t("merge.same", {"p": p["pip"], "name": Data.t("pip.%d" % p["pip"]), "lv": p["boost"]}), T.FONT_BODY, 14, T.GOLD_BRIGHT)
+	elif not (p["choose"] as Array).is_empty():
+		_label(_merge_col, Data.t("merge.pick"), T.FONT_BODY, 14, T.BONE_DIM)
+		var pr := HBoxContainer.new()
+		pr.add_theme_constant_override("separation", 10)
+		_merge_col.add_child(pr)
+		for pip: int in p["choose"]:
+			var src := ub if pip == ub["pip"] else ua
+			var b := _button(pr, "small")
+			b.custom_minimum_size = Vector2(150, 44)
+			b.text = "%d %s" % [pip, _pip_text(pip, src["boost"])]
+			if pip == merge_keep:
+				for st: String in ["normal", "hover", "pressed"]:
+					b.add_theme_stylebox_override(st, T.box(T.GOLD, T.GOLD_BRIGHT))
+				for fc: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
+					b.add_theme_color_override(fc, T.INK)
+			b.pressed.connect(func() -> void:
+				merge_keep = pip
+				_sfx.play("click")
+				_refresh_merge())
+			btn_merge_pips.append(b)
+	else:
+		_label(_merge_col, Data.t("merge.both"), T.FONT_BODY, 14, T.GOLD_BRIGHT)
+	var extra := Data.t("merge.loseExtra", {"p": "%d %s" % [p["dropped"], Data.t("pip.%d" % p["dropped"])]}) if p["dropped"] > 0 else ""
+	_label(_merge_col, Data.t("merge.lose", {"a": name_a, "extra": extra}), T.FONT_BODY, 14, T.BLOOD_BRIGHT)
+
+	var btns := HBoxContainer.new()
+	btns.alignment = BoxContainer.ALIGNMENT_END
+	btns.add_theme_constant_override("separation", 12)
+	_merge_col.add_child(btns)
+	btn_merge_cancel = _button(btns, "small")
+	btn_merge_cancel.text = Data.t("merge.cancel")
+	btn_merge_cancel.custom_minimum_size = Vector2(96, 48)
+	btn_merge_cancel.pressed.connect(func() -> void:
+		_sfx.play("click")
+		_close_merge()
+		_refresh())
+	btn_merge_ok = _button(btns, "primary")
+	btn_merge_ok.text = Data.t("merge.ok")
+	btn_merge_ok.disabled = p["pip"] == 0
+	btn_merge_ok.pressed.connect(func() -> void:
+		if run.merge(merge_a, merge_b, merge_keep):
+			_sfx.play("win")
+		selected = -1
+		_close_merge()
+		_refresh())
+
+
 # ---------------------------------------------------------------- 배치 입력(누르기와 끌기 둘 다 된다)
 
 ## 화면 좌표가 가리키는 자리: 전장 칸이면 (c, r), 대기석이면 (-1, 번호), 아니면 (-2, -2).
@@ -966,7 +1127,9 @@ func _on_arena_input(event: InputEvent) -> void:
 		if event.pressed:
 			_press_pos = event.position
 			_deselect_on_release = false
-			if selected >= 0 and at != selected and t.x > -2:
+			if selected >= 0 and at >= 0 and run.can_merge(selected, at):
+				_open_merge(selected, at)
+			elif selected >= 0 and at != selected and t.x > -2:
 				if run.move_unit(selected, t.x, t.y):
 					selected = -1
 					_sfx.play("click")
@@ -981,7 +1144,9 @@ func _on_arena_input(event: InputEvent) -> void:
 				selected = -1
 		else:
 			if _dragging:
-				if t.x > -2 and at != selected and run.move_unit(selected, t.x, t.y):
+				if at >= 0 and run.can_merge(selected, at):
+					_open_merge(selected, at)
+				elif t.x > -2 and at != selected and run.move_unit(selected, t.x, t.y):
 					_sfx.play("click")
 				selected = -1
 			elif _deselect_on_release:

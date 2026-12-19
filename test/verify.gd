@@ -38,6 +38,7 @@ func _initialize() -> void:
 	_check("전투: 킬 점수, 부활, 승패 판정", _check_battle)
 	_check("주사위 눈: 편성 족보 판정과 효과", _check_pips)
 	_check("요트: 족보 판정, 굴림 횟수, 고정, 잭팟, 보상", _check_yacht)
+	_check("승급: 같은 유닛 2마리, 눈 남기기와 강화", _check_merge)
 
 	var rep := {}
 	_check("봇 %d판: 막힘과 오류 없음" % runs, func() -> String:
@@ -131,6 +132,8 @@ func _check_strings() -> String:
 		used[m.get_string(1)] = true
 	for m in RegEx.create_from_string("\"(debug\\.[\\w.]+)\"").search_all(source):
 		used[m.get_string(1)] = true
+	for t in 3:
+		used["tier.%d" % t] = true
 	for id: String in Data.balance()["units"]:
 		for f: String in ["name", "mark", "skill"]:
 			used["unit.%s.%s" % [id, f]] = true
@@ -275,6 +278,27 @@ func _check_yacht() -> String:
 	return "결과: " + ", ".join(rolls.keys())
 
 
+func _check_merge() -> String:
+	var run := Run.new(4)
+	run.roster.clear()
+	run.roster.append(Run._unit("goblin", 2, 0, 0))
+	run.roster.append(Run._unit("goblin", 5, -1, 0))
+	run.roster.append(Run._unit("devil", 2, 1, 1))
+	_expect(not run.can_merge(0, 2), "다른 유닛끼리 승급됨")
+	_expect(not run.merge(1, 0), "중급에서 눈을 고르지 않았는데 승급됨")
+	_expect(run.merge(1, 0, 5), "눈을 골랐는데 승급이 거절됨")
+	_expect(run.roster.size() == 2 and run.roster[0]["type"] == "hobgoblin" and run.roster[0]["pip"] == 5 and run.roster[0]["c"] == 0, "하급 2마리가 그 자리의 중급 1마리가 되지 않음")
+	run.roster.append(Run._unit("hobgoblin", 5, -1, 1))
+	_expect(run.merge(2, 0) and run.roster[0]["type"] == "ogre" and run.roster[0]["boost"] == 1 and run.roster[0]["pip2"] == 0, "같은 눈끼리 합성했는데 강화되지 않음")
+	run.roster.append(Run._unit("ogre", 3, -1, 2))
+	_expect(not run.can_merge(2, 0), "상급끼리 승급됨(다음 등급 없음)")
+	run.roster.append(Run._unit("hobgoblin", 1, -1, 3))
+	run.roster.append(Run._unit("hobgoblin", 4, -1, 0))
+	var n := run.roster.size()
+	_expect(run.merge(n - 1, n - 2) and run.roster[n - 2]["pip"] == 1 and run.roster[n - 2]["pip2"] == 4, "상급은 다른 두 눈이 모두 남아야 함")
+	return ""
+
+
 func _check_pips() -> String:
 	var Pips := preload("res://src/logic/pips.gd")
 	var cases := [[[3, 5], "none"], [[4, 4, 2], "pair"], [[6, 6, 6], "triple"], [[2, 2, 2, 5, 5], "fullhouse"], [[1, 2, 3, 4], "straight"], [[3, 3, 3, 3, 3], "yacht"], [[1, 2, 3, 5, 6], "none"], [[], "none"]]
@@ -282,9 +306,10 @@ func _check_pips() -> String:
 		var got: String = Pips.combo(c[0])["kind"]
 		_expect(got == c[1], "%s의 족보가 %s가 아니라 %s" % [str(c[0]), c[1], got])
 	var pair := Pips.combo([4, 4, 2])
-	_expect(Pips.effects(4, pair).get(4, 0.0) > 1.0 and Pips.effects(2, pair).get(2, 0.0) == 1.0, "페어 효과가 해당 눈 유닛에만 걸리지 않음")
+	_expect(Pips.effects([[4, 0]], pair).get(4, 0.0) > 1.0 and Pips.effects([[2, 0]], pair).get(2, 0.0) == 1.0, "페어 효과가 해당 눈 유닛에만 걸리지 않음")
 	var fh := Pips.combo([2, 2, 2, 5, 5])
-	_expect(Pips.effects(1, fh).has(2) and Pips.effects(1, fh).has(5), "풀하우스 효과가 전원에게 가지 않음")
+	_expect(Pips.effects([[1, 0]], fh).has(2) and Pips.effects([[1, 0]], fh).has(5), "풀하우스 효과가 전원에게 가지 않음")
+	_expect(Pips.effects([[4, 1]], Pips.combo([4])).get(4, 0.0) > 1.0, "강화된 눈의 효과가 커지지 않음")
 	var run := Run.new(5)
 	for u in run.roster:
 		_expect(u["pip"] >= 1 and u["pip"] <= 6, "시작 유닛의 눈이 1~6이 아님")

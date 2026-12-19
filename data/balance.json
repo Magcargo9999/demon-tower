@@ -62,19 +62,10 @@
       "skill": {
         "gauge": 4,
         "mult": 2.2
-      }
-    },
-    "devil": {
-      "role": "ranged",
-      "hp": 200,
-      "atk": 16,
-      "range": 4.6,
-      "atkCd": 1.0,
-      "move": 1.9,
-      "skill": {
-        "gauge": 4,
-        "mult": 2.0
-      }
+      },
+      "tier": 0,
+      "line": "goblin",
+      "next": "hobgoblin"
     },
     "skeleton": {
       "role": "mid",
@@ -86,7 +77,112 @@
       "skill": {
         "gauge": 3,
         "mult": 2.4
-      }
+      },
+      "tier": 0,
+      "line": "skeleton",
+      "next": "boneknight"
+    },
+    "devil": {
+      "role": "ranged",
+      "hp": 200,
+      "atk": 16,
+      "range": 4.6,
+      "atkCd": 1.0,
+      "move": 1.9,
+      "skill": {
+        "gauge": 4,
+        "mult": 2.0
+      },
+      "tier": 0,
+      "line": "devil",
+      "next": "archdevil"
+    },
+    "hobgoblin": {
+      "role": "melee",
+      "hp": 481,
+      "atk": 25,
+      "range": 1.0,
+      "atkCd": 0.7,
+      "move": 2.6,
+      "skill": {
+        "gauge": 4,
+        "mult": 2.2
+      },
+      "tier": 1,
+      "line": "goblin",
+      "next": "ogre"
+    },
+    "boneknight": {
+      "role": "mid",
+      "hp": 278,
+      "atk": 23,
+      "range": 2.6,
+      "atkCd": 0.9,
+      "move": 2.2,
+      "skill": {
+        "gauge": 3,
+        "mult": 2.4
+      },
+      "tier": 1,
+      "line": "skeleton",
+      "next": "deathknight"
+    },
+    "archdevil": {
+      "role": "ranged",
+      "hp": 370,
+      "atk": 29,
+      "range": 4.6,
+      "atkCd": 1.0,
+      "move": 1.9,
+      "skill": {
+        "gauge": 4,
+        "mult": 2.0
+      },
+      "tier": 1,
+      "line": "devil",
+      "next": "balrog"
+    },
+    "ogre": {
+      "role": "melee",
+      "hp": 858,
+      "atk": 42,
+      "range": 1.0,
+      "atkCd": 0.7,
+      "move": 2.6,
+      "skill": {
+        "gauge": 4,
+        "mult": 2.2
+      },
+      "tier": 2,
+      "line": "goblin"
+    },
+    "deathknight": {
+      "role": "mid",
+      "hp": 495,
+      "atk": 39,
+      "range": 2.6,
+      "atkCd": 0.9,
+      "move": 2.2,
+      "skill": {
+        "gauge": 3,
+        "mult": 2.4
+      },
+      "tier": 2,
+      "line": "skeleton"
+    },
+    "balrog": {
+      "role": "ranged",
+      "hp": 660,
+      "atk": 48,
+      "range": 4.6,
+      "atkCd": 1.0,
+      "move": 1.9,
+      "skill": {
+        "gauge": 4,
+        "mult": 2.0
+      },
+      "tier": 2,
+      "line": "devil"
     }
   },
   "pips": {
@@ -148,28 +244,37 @@
         "lesser": 2
       },
       "large": {
-        "lesser": 2,
-        "essence": 1
+        "mid": 1
       },
       "four": {
         "gold": 6
       },
       "yacht": {
-        "lesser": 3,
-        "essence": 2
+        "high": 1
       }
     },
     "jackpot": {
       "none": 0,
       "triple": 0,
-      "small": 1,
+      "small": 0.5,
       "fullhouse": 1.5,
-      "large": 2.5,
-      "four": 2.5,
-      "yacht": 15
+      "large": 2,
+      "four": 2,
+      "yacht": 10
     },
     "betMaxIncomeMult": 2,
     "interestPer": 10,
     "interestMax": 3
-  }
+  },
+  "merge": {
+    "_note": "승급은 같은 유닛 2마리(사용자 확정). 중급·상급 능력치는 임시 배율(하급의 체력 1.85/3.3배, 공격 1.8/3.0배).",
+    "pipSlots": [
+      1,
+      1,
+      2
+    ],
+    "boostStep": 0.5,
+    "boostMax": 2
+  },
+  "_source": "경제 값은 /mnt/project-files/balance/balance.json v0.09에서 tools/sync_balance.py로 옮김"
 }
