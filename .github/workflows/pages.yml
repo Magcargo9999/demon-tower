@@ -1,0 +1,46 @@
+# main에 푸시할 때마다 규칙 검증을 돌리고, 통과하면 웹판을 내보내 GitHub Pages에 올린다.
+name: 웹판 배포
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: 내보내기 템플릿 캐시
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/godot/export_templates
+          key: godot-templates-4.8-web-windows
+      - name: Godot 설치
+        run: tools/setup_godot.sh
+      - name: 임포트
+        run: godot --headless --path . --import
+      - name: 규칙 검증과 봇
+        run: godot --headless --path . --script res://test/verify.gd -- 3000
+      - name: 웹판 내보내기
+        run: |
+          mkdir -p dist/web
+          godot --headless --path . --export-release Web dist/web/index.html
+          test -f dist/web/index.wasm
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist/web
+      - id: deploy
+        uses: actions/deploy-pages@v4

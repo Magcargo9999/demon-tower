@@ -10,7 +10,8 @@ if ! command -v godot >/dev/null || ! godot --version | grep -q "^${VERSION}\.st
   tmp=$(mktemp -d)
   curl -sSfL -o "$tmp/godot.zip" "$BASE/Godot_v${VERSION}-stable_linux.x86_64.zip"
   unzip -oq "$tmp/godot.zip" -d "$tmp"
-  install -m 755 "$tmp/Godot_v${VERSION}-stable_linux.x86_64" /usr/local/bin/godot
+  SUDO=""; [ -w /usr/local/bin ] || SUDO="sudo"
+  $SUDO install -m 755 "$tmp/Godot_v${VERSION}-stable_linux.x86_64" /usr/local/bin/godot
   rm -rf "$tmp"
 fi
 
