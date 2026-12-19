@@ -8,6 +8,7 @@ const Data := preload("res://src/data.gd")
 const Run := preload("res://src/logic/run.gd")
 const Arena := preload("res://src/ui/arena.gd")
 const Sfx := preload("res://src/sound/sfx.gd")
+const Yacht := preload("res://src/logic/yacht.gd")
 
 const SPEEDS := [1, 2, 4]
 
@@ -90,6 +91,21 @@ var btn_pause: Button
 var btn_choices: Array[Button] = []
 var _choice_row: HBoxContainer
 var _choice := -1
+var _yl: Control
+var _dice: Array = []
+var _held_tags: Array[Label] = []
+var _rows: Array[Dictionary] = []
+var _stop_title: Label
+var _stop_body: Label
+var _got_body: Label
+var _got_unit := ""
+var _bet_label: Label
+var _bet_note: Label
+var btn_roll: Button
+var btn_take: Button
+var btn_bet_up: Button
+var btn_bet_down: Button
+var _essence: Label
 var btn_sound: Button
 var btn_result: Button
 
@@ -233,6 +249,8 @@ func _build_game() -> void:
 	_lives.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_gold = _label(left, "", T.FONT_TITLE, 18, T.GOLD_BRIGHT)
 	_gold.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_essence = _label(left, "", T.FONT_TITLE, 18, T.BLOOD_BRIGHT)
+	_essence.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 
 	btn_sound = _button(_game, "small", Vector2(1168, 18))
 	btn_sound.custom_minimum_size = Vector2(80, 34)
@@ -308,6 +326,8 @@ func _build_game() -> void:
 		paused = not paused
 		_refresh())
 
+	_build_yacht()
+
 	# 결과
 	_result = ColorRect.new()
 	(_result as ColorRect).color = Color(T.INK, 0.72)
@@ -341,10 +361,12 @@ func _build_game() -> void:
 	btn_result.pressed.connect(func() -> void:
 		_sfx.play("click")
 		if run.phase in ["won", "lost"]:
+			_got_unit = ""
+			if _choice >= 0 and run.can_take():
+				_got_unit = Data.t("yacht.gotUnit", {"name": Data.t("unit.%s.name" % run.choices[_choice]["type"]), "pip": run.choices[_choice]["pip"]})
 			run.pick_reward(_choice)
 			_choice = -1
-			run.next_floor()
-			_arena.reset()
+			run.to_yacht()
 			_refresh()
 		else:
 			start_run())
@@ -416,7 +438,7 @@ func _build_info() -> void:
 func _build_strip() -> void:
 	_clear(_strip)
 	_st.clear()
-	if run.phase == "deploy":
+	if run.phase in ["deploy", "yacht"]:
 		_label(_strip, Data.t("deploy.bench"), T.FONT_BODY_BOLD, 13, T.BONE, Vector2(32, 608))
 		var count := _label(_strip, Data.t("deploy.count", {"n": run.deployed_count(), "max": Run.deploy_slots()}), T.FONT_BODY_BOLD, 13, T.GOLD_BRIGHT, Vector2(96, 608))
 		count.name = "count"
@@ -556,11 +578,14 @@ func _refresh() -> void:
 	_floor_max.text = Data.t("hud.floorMax", {"n": int(r["floors"])})
 	_lives.text = Data.t("hud.lives", {"pips": _pips(run.lives, int(r["lives"]))})
 	_gold.text = Data.t("hud.gold", {"n": run.gold})
+	_essence.text = Data.t("hud.essence", {"n": run.essence})
 	btn_sound.text = Data.t("hud.soundOn" if _sfx.on else "hud.soundOff")
 	_ver.text = Data.t("hud.seed", {"v": Data.meta()["version"], "seed": run.seed_value})
 	_ver.position = Vector2(868, 576)
 
-	_score.visible = not deploy
+	var yacht_on := run.phase == "yacht"
+	_score.visible = not deploy and not yacht_on
+	_info.visible = not yacht_on
 	btn_fight.visible = deploy
 	btn_fight.disabled = run.deployed_count() == 0
 	_hint.visible = deploy
@@ -573,7 +598,7 @@ func _refresh() -> void:
 		else:
 			_hint.text = Data.t("deploy.hint")
 	for i in btn_speeds.size():
-		btn_speeds[i].visible = not deploy
+		btn_speeds[i].visible = not deploy and not yacht_on
 		T.style_button(btn_speeds[i], "small")
 		if i == speed_idx:  # 고른 배속은 채워서 보여 준다
 			for st: String in ["normal", "hover", "pressed"]:
@@ -586,7 +611,8 @@ func _refresh() -> void:
 			for fc: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
 				btn_speeds[i].add_theme_color_override(fc, T.INK)
 		btn_speeds[i].add_theme_font_override("font", T.FONT_BODY_BOLD)
-	btn_pause.visible = not deploy
+	btn_pause.visible = not deploy and not yacht_on
+	_refresh_yacht()
 	btn_pause.text = Data.t("hud.resume" if paused else "hud.pause")
 	_debug.visible = debug_on
 	_build_info()
@@ -616,7 +642,7 @@ func _refresh() -> void:
 			lines.append(Data.t("result.gold", {"gold": run.last_gold}) + " · " + Data.t("result.rolls", {"n": run.yacht_rolls()}))
 			lines.append(Data.t("result.pick" if run.can_take() else "result.benchFull"))
 		_result_body.text = "\n".join(lines)
-		btn_result.text = Data.t("result.%s.btn" % kind)
+		btn_result.text = Data.t("result.toYacht") if kind in ["wipe", "win", "lose"] else Data.t("result.%s.btn" % kind)
 		_build_choices()
 		btn_result.disabled = run.can_take() and _choice < 0
 	_arena.selected = selected
@@ -695,6 +721,206 @@ func _feed_kill(e: Dictionary) -> void:
 	while _feed.size() > 4:
 		_feed.pop_front()
 	_build_info()
+
+
+# ---------------------------------------------------------------- 요트(정산 뒤)
+
+## 요트 주사위 한 개. 누르면 고정을 바꾼다.
+class Die:
+	extends Control
+	var value := 0
+	var held := false
+	signal toggled_die
+
+	func _gui_input(e: InputEvent) -> void:
+		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+			toggled_die.emit()
+
+	func _draw() -> void:
+		var sb := T.box(T.BONE if value > 0 else T.INK_2, T.GOLD_BRIGHT if held else T.STONE_2, 4 if held else 2)
+		sb.set_corner_radius_all(14)
+		sb.anti_aliasing = true
+		draw_style_box(sb, Rect2(Vector2.ZERO, size))
+		if value <= 0:
+			return
+		var c := size / 2.0
+		var d := size.x * 0.24
+		var spots := {1: [Vector2.ZERO], 2: [Vector2(-d, -d), Vector2(d, d)], 3: [Vector2(-d, -d), Vector2.ZERO, Vector2(d, d)],
+			4: [Vector2(-d, -d), Vector2(d, -d), Vector2(-d, d), Vector2(d, d)],
+			5: [Vector2(-d, -d), Vector2(d, -d), Vector2.ZERO, Vector2(-d, d), Vector2(d, d)],
+			6: [Vector2(-d, -d), Vector2(d, -d), Vector2(-d, 0), Vector2(d, 0), Vector2(-d, d), Vector2(d, d)]}
+		for s: Vector2 in spots[value]:
+			draw_circle(c + s, size.x * 0.085, T.BLOOD if value == 1 else T.INK)
+
+
+func _build_yacht() -> void:
+	_yl = ColorRect.new()
+	(_yl as ColorRect).color = Color(T.INK, 0.97)
+	_yl.position = Vector2(0, 72)
+	_yl.size = Vector2(1280, 524)
+	_yl.visible = false
+	_game.add_child(_yl)
+	_label(_yl, Data.t("yacht.title"), T.FONT_TITLE, 24, T.BONE, Vector2(330, 18))
+	_label(_yl, Data.t("yacht.sub"), T.FONT_BODY, 13, T.BONE_DIM, Vector2(330, 54))
+	for i in 5:
+		var die := Die.new()
+		die.size = Vector2(92, 92)
+		die.position = Vector2(330 + i * 108, 100)
+		die.toggled_die.connect(func() -> void:
+			if run.phase == "yacht" and run.yacht.toggle(i):
+				_sfx.play("click")
+				_refresh())
+		_yl.add_child(die)
+		_dice.append(die)
+		var tag := _label(_yl, Data.t("yacht.held"), T.FONT_BODY_BOLD, 12, T.GOLD_BRIGHT, Vector2(330 + i * 108, 182))
+		tag.size = Vector2(92, 16)
+		tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_held_tags.append(tag)
+	btn_roll = _button(_yl, "primary", Vector2(330, 236))
+	btn_roll.custom_minimum_size = Vector2(300, 60)
+	btn_roll.pressed.connect(func() -> void:
+		if run.yacht_roll():
+			_sfx.play("skill")
+			_refresh())
+	btn_take = _button(_yl, "small", Vector2(646, 236))
+	btn_take.custom_minimum_size = Vector2(208, 60)
+	btn_take.text = Data.t("yacht.take")
+	btn_take.pressed.connect(func() -> void:
+		if run.yacht_take():
+			_sfx.play("win")
+			_arena.reset()
+			_refresh())
+	var stop := Panel.new()
+	stop.add_theme_stylebox_override("panel", T.box(T.INK_2, T.STONE_2))
+	stop.position = Vector2(330, 316)
+	stop.size = Vector2(524, 120)
+	stop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_yl.add_child(stop)
+	_label(stop, Data.t("yacht.stop"), T.FONT_BODY, 12, T.BONE_DIM, Vector2(14, 10))
+	_stop_title = _label(stop, "", T.FONT_TITLE, 18, T.GOLD_BRIGHT, Vector2(14, 30))
+	_stop_body = _label(stop, "", T.FONT_BODY, 13, T.BONE, Vector2(14, 60))
+	_stop_body.size = Vector2(496, 52)
+	_stop_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+	var got := Panel.new()
+	got.add_theme_stylebox_override("panel", T.box(T.INK_2, T.STONE_2))
+	got.position = Vector2(32, 18)
+	got.size = Vector2(268, 190)
+	got.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_yl.add_child(got)
+	_label(got, Data.t("yacht.got"), T.FONT_BODY_BOLD, 13, T.BONE, Vector2(14, 10))
+	_got_body = _label(got, "", T.FONT_BODY, 14, T.GOLD_BRIGHT, Vector2(14, 40))
+	var note := _label(got, Data.t("yacht.gotNote"), T.FONT_BODY, 12, T.BONE_DIM, Vector2(14, 120))
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note.custom_minimum_size = Vector2(240, 0)
+	note.size = Vector2(240, 50)
+
+	var jp := Panel.new()
+	jp.add_theme_stylebox_override("panel", T.box(T.INK_2, T.GOLD))
+	jp.position = Vector2(32, 222)
+	jp.size = Vector2(268, 214)
+	_yl.add_child(jp)
+	_label(jp, Data.t("yacht.jackpot"), T.FONT_TITLE, 17, T.GOLD_BRIGHT, Vector2(14, 10))
+	btn_bet_down = _button(jp, "small", Vector2(14, 46))
+	btn_bet_down.custom_minimum_size = Vector2(52, 44)
+	btn_bet_down.text = "−"
+	btn_bet_down.pressed.connect(func() -> void: _bet(-1))
+	_bet_label = _label(jp, "0", T.FONT_TITLE, 24, T.BONE, Vector2(74, 50))
+	_bet_label.size = Vector2(120, 34)
+	_bet_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	btn_bet_up = _button(jp, "small", Vector2(202, 46))
+	btn_bet_up.custom_minimum_size = Vector2(52, 44)
+	btn_bet_up.text = "+"
+	btn_bet_up.pressed.connect(func() -> void: _bet(1))
+	_bet_note = _label(jp, "", T.FONT_BODY, 12, T.BONE_DIM, Vector2(14, 104))
+	_bet_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_bet_note.custom_minimum_size = Vector2(240, 0)
+	_bet_note.size = Vector2(240, 96)
+
+	var tbl := Panel.new()
+	tbl.add_theme_stylebox_override("panel", T.box(T.INK_2, T.STONE_2))
+	tbl.position = Vector2(890, 18)
+	tbl.size = Vector2(358, 418)
+	tbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_yl.add_child(tbl)
+	_label(tbl, Data.t("yacht.table"), T.FONT_BODY_BOLD, 13, T.BONE, Vector2(14, 10))
+	for i in range(1, Yacht.ORDER.size()):
+		var k: String = Yacht.ORDER[i]
+		var row := Panel.new()
+		row.position = Vector2(12, 36 + (i - 1) * 62)
+		row.size = Vector2(334, 56)
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tbl.add_child(row)
+		_label(row, Data.t("yacht.kind." + k), T.FONT_BODY_BOLD, 14, T.BONE, Vector2(10, 6))
+		var rw := _label(row, Data.t("yacht.reward." + k), T.FONT_BODY, 12, T.BONE_DIM, Vector2(10, 30))
+		rw.size = Vector2(250, 18)
+		rw.clip_text = true
+		var st := _label(row, "", T.FONT_BODY_BOLD, 12, T.GOLD_BRIGHT, Vector2(250, 6))
+		st.size = Vector2(74, 18)
+		st.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		var m := float(Data.balance()["yacht"]["jackpot"][k])
+		var mult := _label(row, Data.t("yacht.multNone") if m <= 0.0 else Data.t("yacht.mult", {"n": str(int(m)) if m == floorf(m) else str(m)}), T.FONT_BODY, 11, T.BONE_DIM, Vector2(230, 32))
+		mult.size = Vector2(94, 16)
+		mult.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		_rows.append({"kind": k, "panel": row, "state": st})
+
+
+func _bet(step: int) -> void:
+	if run.phase == "yacht" and run.yacht.set_bet(run.yacht.bet + step, run.gold):
+		_sfx.play("click")
+		_refresh()
+
+
+func _refresh_yacht() -> void:
+	var on := run.phase == "yacht"
+	_yl.visible = on
+	if not on:
+		return
+	var y := run.yacht
+	for i in 5:
+		_dice[i].value = y.dice[i] if y.rolled > 0 else 0
+		_dice[i].held = y.held[i]
+		_dice[i].position.y = 84.0 if y.held[i] else 100.0
+		_held_tags[i].visible = y.held[i]
+		_dice[i].queue_redraw()
+	btn_roll.disabled = not y.can_roll()
+	btn_roll.text = Data.t("yacht.noRoll") if not y.can_roll() else Data.t("yacht.rollFirst" if y.rolled == 0 else "yacht.roll", {"n": y.rolls_left})
+	btn_take.disabled = y.rolled == 0
+	var p := run.yacht_preview()
+	if y.rolled == 0:
+		_stop_title.text = Data.t("yacht.notRolled")
+		_stop_body.text = ""
+	else:
+		var kind: String = p["kind"]
+		_stop_title.text = Data.t("yacht.stopNone") if kind == "none" else "%s: %s" % [Data.t("yacht.kind." + kind), Data.t("yacht.reward." + kind)]
+		var bits: PackedStringArray = []
+		if p["units"] > 0:
+			bits.append(Data.t("yacht.unitPip", {"pip": p["pip"]}))
+		if p["lost"] > 0:
+			bits.append(Data.t("yacht.full", {"n": p["lost"]}))
+		if y.bet > 0:
+			bits.append(Data.t("yacht.payout", {"bet": y.bet, "back": p["payout"]}))
+		else:
+			bits.append(Data.t("yacht.interest", {"n": p["interest"]}))
+		_stop_body.text = " · ".join(bits)
+	var got := Data.t("yacht.gotGold", {"n": run.last_gold})
+	if _got_unit != "":
+		got += "\n" + _got_unit
+	_got_body.text = got
+	_bet_label.text = str(y.bet)
+	btn_bet_down.disabled = y.rolled > 0 or y.bet <= 0
+	btn_bet_up.disabled = y.rolled > 0 or y.bet >= mini(y.bet_max, run.gold)
+	_bet_note.text = Data.t("yacht.jackpotNote", {"n": run.interest()}) if y.rolled == 0 else (Data.t("yacht.jackpotLocked", {"n": y.bet}) if y.bet > 0 else Data.t("yacht.jackpotOff", {"n": p["interest"]}))
+	var kind_now := y.kind()
+	for r in _rows:
+		var k: String = r["kind"]
+		var done := y.rolled > 0 and kind_now == k
+		var near := y.rolled > 0 and y.can_roll() and Yacht.near(y.dice, k)
+		(r["panel"] as Panel).add_theme_stylebox_override("panel", T.box(T.GOLD if done else T.INK, T.GOLD_BRIGHT if (done or near) else T.STONE_2, 2 if near else 1))
+		(r["state"] as Label).text = Data.t("yacht.done") if done else (Data.t("yacht.near") if near else "")
+		for l in (r["panel"] as Panel).get_children():
+			if l is Label:
+				(l as Label).add_theme_color_override("font_color", T.INK if done else (T.GOLD_BRIGHT if l == r["state"] else T.BONE))
 
 
 # ---------------------------------------------------------------- 배치 입력(누르기와 끌기 둘 다 된다)

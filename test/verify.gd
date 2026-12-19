@@ -9,6 +9,7 @@ const Run := preload("res://src/logic/run.gd")
 const Data := preload("res://src/data.gd")
 const Bot := preload("res://test/bot.gd")
 
+const Y_KINDS := ["none", "triple", "small", "fullhouse", "large", "four", "yacht"]
 var _failed := 0
 var _error := ""
 
@@ -36,6 +37,7 @@ func _initialize() -> void:
 	_check("배치: 구역 밖은 거절, 겹치면 자리 맞바꿈, 대기석과 출전 칸 수", _check_deploy)
 	_check("전투: 킬 점수, 부활, 승패 판정", _check_battle)
 	_check("주사위 눈: 편성 족보 판정과 효과", _check_pips)
+	_check("요트: 족보 판정, 굴림 횟수, 고정, 잭팟, 보상", _check_yacht)
 
 	var rep := {}
 	_check("봇 %d판: 막힘과 오류 없음" % runs, func() -> String:
@@ -141,6 +143,10 @@ func _check_strings() -> String:
 		used["combo." + k] = true
 		if k != "none":
 			used["combo.%s.desc" % k] = true
+	for k: String in Y_KINDS:
+		used["yacht.kind." + k] = true
+		if k != "none":
+			used["yacht.reward." + k] = true
 	for j: String in ["subj", "obj"]:
 		for e: String in ["c", "v"]:
 			used["josa.%s.%s" % [j, e]] = true
@@ -224,6 +230,49 @@ func _check_deploy() -> String:
 		empty.move_unit(i, -1, i)
 	_expect(not empty.start_battle(), "출전 유닛이 없는데 전투가 시작됨")
 	return ""
+
+
+func _check_yacht() -> String:
+	var Y := preload("res://src/logic/yacht.gd")
+	var cases := [[[1, 1, 1, 2, 4], "triple"], [[1, 2, 3, 4, 6], "small"], [[2, 2, 3, 3, 3], "fullhouse"], [[2, 3, 4, 5, 6], "large"], [[5, 5, 5, 5, 1], "four"], [[6, 6, 6, 6, 6], "yacht"], [[1, 2, 4, 5, 6], "none"], [[1, 1, 2, 2, 6], "none"]]
+	for c: Array in cases:
+		_expect(Y.best(c[0]) == c[1], "%s가 %s가 아니라 %s" % [str(c[0]), c[1], Y.best(c[0])])
+	_expect(Y.near([1, 1, 1, 2, 4], "four") and not Y.near([1, 2, 4, 5, 6], "yacht"), "1개 더 판정이 틀림")
+	var y := Y.new(99, 2, 10)
+	_expect(not y.toggle(0), "굴리기 전에 주사위를 고정할 수 있음")
+	_expect(y.set_bet(50, 30) and y.bet == 10, "잭팟 한도가 적용되지 않음")
+	y.roll()
+	var keep := y.dice[0]
+	_expect(y.toggle(0), "굴린 뒤 고정이 안 됨")
+	_expect(not y.set_bet(1, 30), "굴린 뒤에 잭팟을 바꿀 수 있음")
+	y.roll()
+	_expect(y.dice[0] == keep, "고정한 주사위가 바뀜")
+	_expect(not y.roll() and not y.toggle(1), "굴림 횟수를 넘겨 굴리거나 고정함")
+	# 결과별 굴림 횟수와 보상 받기
+	var rolls := {}
+	for s in range(1, 30):
+		var run := Run.new(s)
+		run.start_battle()
+		while run.phase == "battle":
+			run.tick()
+		if run.phase in ["over", "clear"]:
+			continue
+		var key: String = "wipe" if run.battle.wipe else run.battle.result
+		_expect(run.yacht_rolls() == int(Data.balance()["yachtRolls"][key]), "굴림 횟수가 결과와 맞지 않음")
+		rolls[key] = true
+		run.to_yacht()
+		_expect(not run.yacht_take(), "굴리기 전에 받을 수 있음")
+		var g := run.gold
+		run.yacht.set_bet(2, run.gold)
+		var bet := run.yacht.bet
+		run.yacht_roll()
+		_expect(run.gold == g - bet, "잭팟 금액이 빠지지 않음")
+		var p := run.yacht_preview()
+		var n := run.roster.size()
+		_expect(run.yacht_take() and run.phase == "deploy", "받기 뒤 다음 층 정비로 가지 않음")
+		_expect(run.roster.size() == n + p["units"], "요트 유닛 수가 맞지 않음")
+		_expect(run.gold == g - bet + p["gold"] + p["payout"] + p["interest"], "요트 뒤 금화 계산이 틀림")
+	return "결과: " + ", ".join(rolls.keys())
 
 
 func _check_pips() -> String:

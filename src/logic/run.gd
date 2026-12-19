@@ -1,18 +1,23 @@
 extends RefCounted
 ## 탑 등반 한 판의 상태.
-## 단계: deploy(정비·배치) → battle(전투) → won(승리) / lost(판정패, 목숨 1 감소) → deploy … / over(목숨 소진) / clear(완주)
+## 단계: deploy(정비·배치) → battle(전투) → won(승리) / lost(판정패, 목숨 1 감소) → yacht(요트) → deploy … / over(목숨 소진) / clear(완주)
 ## 편성(roster)의 유닛은 전장 칸(c, r)에 있거나 대기석에 있다. 대기석이면 c = -1, r = 대기석 번호.
 
 const Rng := preload("res://src/logic/rng.gd")
 const Battle := preload("res://src/logic/battle.gd")
 const Data := preload("res://src/data.gd")
 const Pips := preload("res://src/logic/pips.gd")
+const Yacht := preload("res://src/logic/yacht.gd")
 
 var seed_value: int
 var floor_no := 1
 var gold := 0
 var lives := 0
 var last_gold := 0
+var last_base := 0  # 이번 층 기본 수입(잭팟 한도 계산용)
+var essence := 0  # 공물 정수
+var yacht: Yacht = null
+var last_yacht := {}  # 마지막 요트 결과 {kind, units, lost, essence, gold, payout, interest}
 var choices: Array[Dictionary] = []  # 이번 층을 마치고 고를 수 있는 유닛(3택 1) {type, pip}
 var phase := "deploy"
 var battle: Battle = null
@@ -121,6 +126,7 @@ func tick() -> void:
 		return
 	var r: Dictionary = Data.balance()["run"]
 	var base := int(r["incomeBase"]) + (floor_no - 1) / int(r["incomeEveryFloors"])
+	last_base = base
 	var win := battle.result == "win"
 	if win:
 		var diff := maxi(0, battle.score[0] - battle.score[1])
@@ -176,10 +182,66 @@ func pick_reward(i: int) -> bool:
 	return true
 
 
+## 결과 창에서 요트로 넘어간다.
+func to_yacht() -> bool:
+	if not phase in ["won", "lost"]:
+		return false
+	choices.clear()
+	yacht = Yacht.new(Rng.mix(_floor_seed(), 0x7ac), yacht_rolls(), last_base * int(Data.balance()["yacht"]["betMaxIncomeMult"]))
+	phase = "yacht"
+	return true
+
+
+func yacht_roll() -> bool:
+	if phase != "yacht":
+		return false
+	if yacht.rolled == 0:
+		yacht.bet = mini(yacht.bet, gold)
+		gold -= yacht.bet
+	return yacht.roll()
+
+
+func interest() -> int:
+	var y: Dictionary = Data.balance()["yacht"]
+	return mini(int(y["interestMax"]), gold / int(y["interestPer"]))
+
+
+## 지금 족보로 받을 것을 미리 계산한다(화면의 "지금 멈추면"과 받기가 같은 계산을 쓴다).
+func yacht_preview() -> Dictionary:
+	var y: Dictionary = Data.balance()["yacht"]
+	var kind := yacht.kind()
+	var rw: Dictionary = y["rewards"].get(kind, {})
+	var units := int(rw.get("lesser", 0))
+	var free := 0
+	for s in bench_slots():
+		if unit_at(-1, s) < 0:
+			free += 1
+	var payout := roundi(yacht.bet * float(y["jackpot"][kind])) if yacht.bet > 0 else 0
+	return {"kind": kind, "units": mini(units, free), "lost": maxi(0, units - free), "essence": int(rw.get("essence", 0)), "gold": int(rw.get("gold", 0)),
+		"payout": payout, "interest": interest() if yacht.bet == 0 else 0, "pip": Yacht.main_pip(yacht.dice)}
+
+
+## 지금 족보로 받고 다음 층으로 간다. 한 번도 굴리지 않았으면 받을 수 없다.
+func yacht_take() -> bool:
+	if phase != "yacht" or yacht.rolled == 0:
+		return false
+	var p := yacht_preview()
+	var types: Array = Data.balance()["units"].keys()
+	var roll := Rng.new(Rng.mix(_floor_seed(), 0x5e1))
+	for i in p["units"]:
+		roster.append({"type": types[roll.int_below(types.size())], "pip": p["pip"], "c": -1, "r": _free_bench_slot()})
+	essence += p["essence"]
+	gold += p["gold"] + p["payout"] + p["interest"]
+	last_yacht = p
+	phase = "won"
+	return next_floor()
+
+
 func next_floor() -> bool:
 	if phase != "won" and phase != "lost":
 		return false
 	choices.clear()
+	yacht = null
 	floor_no += 1
 	battle = null
 	enemies = Battle.roll_enemies(_floor_seed(), floor_no)

@@ -132,5 +132,44 @@
     "wipe": 3,
     "win": 2,
     "lose": 1
+  },
+  "yacht": {
+    "_note": "요트 보상은 설계 문서 원안. 승급·눈 바꾸기가 아직 없어 large/four/yacht는 임시 보상(strings의 임시 표기). 잭팟 배율·한도·이자는 밸런스 담당 제안값.",
+    "dice": 5,
+    "rewards": {
+      "triple": {
+        "lesser": 1
+      },
+      "small": {
+        "lesser": 1,
+        "essence": 1
+      },
+      "fullhouse": {
+        "lesser": 2
+      },
+      "large": {
+        "lesser": 2,
+        "essence": 1
+      },
+      "four": {
+        "gold": 6
+      },
+      "yacht": {
+        "lesser": 3,
+        "essence": 2
+      }
+    },
+    "jackpot": {
+      "none": 0,
+      "triple": 0,
+      "small": 1,
+      "fullhouse": 1.5,
+      "large": 2.5,
+      "four": 2.5,
+      "yacht": 15
+    },
+    "betMaxIncomeMult": 2,
+    "interestPer": 10,
+    "interestMax": 3
   }
 }

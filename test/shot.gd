@@ -148,6 +148,7 @@ func _play() -> void:
 			_expect(_main.state()["roster"].size() == before + 1, "고른 유닛이 합류하지 않음")
 		else:
 			await _click_button(_main.btn_result)
+		await _yacht(i == 0)
 		await _click_button(_main.btn_fight)
 		if not mid_shot and _main.state()["floor"] >= 5:
 			mid_shot = true
@@ -162,6 +163,29 @@ func _play() -> void:
 	s = _main.state()
 	_expect(s["phase"] == "deploy" and s["floor"] == 1, "다시 시작이 1층 배치로 돌아가지 않음")
 	_finish(last_floor)
+
+
+## 요트: 첫 층에서는 잭팟을 1 걸고, 굴리고, 주사위 하나를 고정해 다시 굴린 뒤 받는다.
+func _yacht(first: bool) -> void:
+	_expect(_main.state()["phase"] == "yacht", "결과 다음이 요트가 아님: %s" % _main.state()["phase"])
+	if _main.state()["phase"] != "yacht":
+		return
+	if first:
+		await _shot("4b-요트-굴리기전")
+		await _click_button(_main.btn_bet_up)
+		_expect(_main.run.yacht.bet == 1, "잭팟 + 버튼이 눌리지 않음")
+	await _click_button(_main.btn_roll)
+	_expect(_main.run.yacht.rolled == 1, "굴리기 버튼이 눌리지 않음")
+	if _main.run.yacht.can_roll():
+		await _click(_main._dice[0].get_global_rect().get_center())
+		_expect(_main.run.yacht.held[0], "주사위를 눌러도 고정되지 않음")
+		if first:
+			await _shot("4c-요트-고정")
+		await _click_button(_main.btn_roll)
+	if first:
+		await _shot("4d-요트-굴린뒤")
+	await _click_button(_main.btn_take)
+	_expect(_main.state()["phase"] == "deploy", "받기 뒤 정비 화면으로 가지 않음")
 
 
 func _finish(last_floor: int) -> void:

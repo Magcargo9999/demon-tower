@@ -5,6 +5,7 @@ extends RefCounted
 const Rng := preload("res://src/logic/rng.gd")
 const Run := preload("res://src/logic/run.gd")
 const Data := preload("res://src/data.gd")
+const Yacht := preload("res://src/logic/yacht.gd")
 
 
 static func play_run(run_seed: int) -> Dictionary:
@@ -55,7 +56,21 @@ static func play_run(run_seed: int) -> Dictionary:
 			if run.can_take():
 				if not run.pick_reward(rng.int_below(run.choices.size())):
 					out["problems"].append("%d층: 3택 1을 고를 수 없음" % run.floor_no)
-			run.next_floor()
+			run.to_yacht()
+			run.yacht.set_bet(rng.int_below(3), run.gold)
+			if not run.yacht_roll():
+				out["problems"].append("%d층: 요트를 굴릴 수 없음" % run.floor_no)
+			while run.yacht.can_roll() and Yacht.best(run.yacht.dice) in ["none", "triple"]:
+				for i in 5:
+					if run.yacht.dice.count(run.yacht.dice[i]) >= 2 and not run.yacht.held[i]:
+						run.yacht.toggle(i)
+				run.yacht_roll()
+			var g := run.gold
+			if not run.yacht_take():
+				out["problems"].append("%d층: 요트 보상을 받을 수 없음" % run.floor_no)
+				break
+			if run.gold < 0 or run.gold < g:
+				out["problems"].append("%d층: 요트 뒤 금화가 이상함 %d" % [run.floor_no, run.gold])
 
 	out["floor"] = run.floor_no
 	out["phase"] = run.phase
