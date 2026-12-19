@@ -52,6 +52,9 @@ static func play_run(run_seed: int) -> Dictionary:
 			break
 		out["battles"].append({"floor": run.floor_no, "ticks": ticks, "timeout": run.battle.wipe})
 		if run.phase in ["won", "lost"]:
+			if run.can_take():
+				if not run.pick_reward(rng.int_below(run.choices.size())):
+					out["problems"].append("%d층: 3택 1을 고를 수 없음" % run.floor_no)
 			run.next_floor()
 
 	out["floor"] = run.floor_no

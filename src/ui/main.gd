@@ -84,6 +84,9 @@ var btn_start: Button
 var btn_fight: Button
 var btn_speeds: Array[Button] = []
 var btn_pause: Button
+var btn_choices: Array[Button] = []
+var _choice_row: HBoxContainer
+var _choice := -1
 var btn_sound: Button
 var btn_result: Button
 
@@ -312,8 +315,8 @@ func _build_game() -> void:
 	var psb := T.box(T.INK_2, T.GOLD)
 	psb.set_content_margin_all(24)
 	panel.add_theme_stylebox_override("panel", psb)
-	panel.position = Vector2(420, 190)
-	panel.size = Vector2(440, 320)
+	panel.position = Vector2(400, 150)
+	panel.size = Vector2(480, 400)
 	_result.add_child(panel)
 	var col := VBoxContainer.new()
 	col.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -323,6 +326,10 @@ func _build_game() -> void:
 	_result_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_result_body = _label(col, "", T.FONT_BODY, 16, T.BONE)
 	_result_body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_choice_row = HBoxContainer.new()
+	_choice_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_choice_row.add_theme_constant_override("separation", 10)
+	col.add_child(_choice_row)
 	var gap2 := Control.new()
 	gap2.custom_minimum_size.y = 6
 	col.add_child(gap2)
@@ -331,6 +338,8 @@ func _build_game() -> void:
 	btn_result.pressed.connect(func() -> void:
 		_sfx.play("click")
 		if run.phase in ["won", "lost"]:
+			run.pick_reward(_choice)
+			_choice = -1
 			run.next_floor()
 			_arena.reset()
 			_refresh()
@@ -505,6 +514,7 @@ func _new_seed() -> int:
 
 func start_run() -> void:
 	run = Run.new(_new_seed())
+	_choice = -1
 	selected = -1
 	_acc = 0.0
 	paused = false
@@ -591,10 +601,11 @@ func _refresh() -> void:
 			if kind == "lose":
 				lines.append(Data.t("result.life", {"n": run.lives}))
 			lines.append(Data.t("result.gold", {"gold": run.last_gold}))
-			if run.last_unit != "":
-				lines.append(Data.t("result.unit", {"name": Data.t("unit.%s.name" % run.last_unit)}))
+			lines.append(Data.t("result.pick" if run.can_take() else "result.benchFull"))
 		_result_body.text = "\n".join(lines)
 		btn_result.text = Data.t("result.%s.btn" % kind)
+		_build_choices()
+		btn_result.disabled = run.can_take() and _choice < 0
 	_arena.selected = selected
 	_arena.queue_redraw()
 
@@ -613,6 +624,30 @@ func _update_battle_hud() -> void:
 		(s["hp"] as ColorRect).size.x = 80.0 * u.hp / u.max_hp
 		(s["txt"] as Label).text = "" if u.alive else Data.t("battle.respawn", {"n": ceili(maxf(0.0, u.respawn))})
 		(s["card"] as Control).modulate.a = 1.0 if u.alive else 0.55
+
+
+## 결과 창의 3택 1. 하나를 눌러 고른 뒤 아래 버튼으로 확정한다.
+func _build_choices() -> void:
+	_clear(_choice_row)
+	btn_choices.clear()
+	if not run.can_take():
+		_choice = -1
+		return
+	for i in run.choices.size():
+		var type: String = run.choices[i]
+		var b := _button(_choice_row, "small")
+		b.custom_minimum_size = Vector2(128, 64)
+		b.text = Data.t("result.choice", {"name": Data.t("unit.%s.name" % type), "role": Data.t("role." + Data.balance()["units"][type]["role"])})
+		if i == _choice:
+			for st: String in ["normal", "hover", "pressed"]:
+				b.add_theme_stylebox_override(st, T.box(T.GOLD, T.GOLD_BRIGHT))
+			for fc: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
+				b.add_theme_color_override(fc, T.INK)
+		b.pressed.connect(func() -> void:
+			_choice = i
+			_sfx.play("click")
+			_refresh())
+		btn_choices.append(b)
 
 
 ## 받침이 있으면 c, 없으면 v 쪽 조사를 고른다.

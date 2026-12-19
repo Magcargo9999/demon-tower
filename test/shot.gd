@@ -137,9 +137,17 @@ func _play() -> void:
 			break
 		await _frames(3)
 		if first_win:
+			_expect(_main.btn_result.disabled, "유닛을 고르기 전인데 다음 층 버튼이 켜져 있음")
+			await _click_button(_main.btn_choices[1])
 			await _shot("4-결과")
 			first_win = false
-		await _click_button(_main.btn_result)
+		if not _main.btn_choices.is_empty():
+			var before: int = _main.state()["roster"].size()
+			await _click_button(_main.btn_choices[i % 3])
+			await _click_button(_main.btn_result)
+			_expect(_main.state()["roster"].size() == before + 1, "고른 유닛이 합류하지 않음")
+		else:
+			await _click_button(_main.btn_result)
 		await _click_button(_main.btn_fight)
 		if not mid_shot and _main.state()["floor"] >= 5:
 			mid_shot = true

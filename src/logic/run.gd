@@ -12,7 +12,7 @@ var floor_no := 1
 var gold := 0
 var lives := 0
 var last_gold := 0
-var last_unit := ""  # 이번 층을 마치고 받은 유닛(없으면 "")
+var choices: Array[String] = []  # 이번 층을 마치고 고를 수 있는 유닛(3택 1)
 var phase := "deploy"
 var battle: Battle = null
 var enemies: Array[Dictionary] = []
@@ -129,13 +129,13 @@ func tick() -> void:
 		last_gold = int(base * float(r["loseIncomeMult"]))
 		lives -= 1
 	gold += last_gold
-	# 임시: 3택 1 화면이 생기기 전까지는 층을 마칠 때마다 하급 유닛 1마리를 대기석에 넣어 준다.
-	last_unit = ""
-	var slot := _free_bench_slot()
-	if slot >= 0 and lives > 0:
+	# 층을 마치면 하급 유닛 3택 1(유닛이 3종뿐이라 지금은 같은 것이 겹쳐 나올 수 있다).
+	choices.clear()
+	if lives > 0:
 		var types: Array = Data.balance()["units"].keys()
-		last_unit = types[Rng.new(Rng.mix(_floor_seed(), 0x91f7)).int_below(types.size())]
-		roster.append({"type": last_unit, "c": -1, "r": slot})
+		var roll := Rng.new(Rng.mix(_floor_seed(), 0x91f7))
+		for i in int(r["rewardChoices"]):
+			choices.append(types[roll.int_below(types.size())])
 	if lives <= 0:
 		phase = "over"
 	elif floor_no >= int(r["floors"]):
@@ -144,9 +144,23 @@ func tick() -> void:
 		phase = "won" if win else "lost"
 
 
+func can_take() -> bool:
+	return not choices.is_empty() and _free_bench_slot() >= 0
+
+
+## 3택 1에서 하나를 골라 대기석에 넣는다. 대기석이 가득 차면 받을 수 없다.
+func pick_reward(i: int) -> bool:
+	if not phase in ["won", "lost"] or i < 0 or i >= choices.size() or not can_take():
+		return false
+	roster.append({"type": choices[i], "c": -1, "r": _free_bench_slot()})
+	choices.clear()
+	return true
+
+
 func next_floor() -> bool:
 	if phase != "won" and phase != "lost":
 		return false
+	choices.clear()
 	floor_no += 1
 	battle = null
 	enemies = Battle.roll_enemies(_floor_seed(), floor_no)

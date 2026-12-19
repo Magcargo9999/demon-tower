@@ -251,5 +251,15 @@ func _check_battle() -> String:
 			_expect(bt.score[0] <= bt.score[1], "시드 %d: 점수가 높은데 패배" % s)
 			_expect(run.lives == lives - 1, "패배했는데 목숨이 줄지 않음")
 			kinds["패배"] = true
+	var pick := Run.new(3)
+	pick.start_battle()
+	while pick.phase == "battle":
+		pick.tick()
+	if pick.phase in ["won", "lost"]:
+		var n := pick.roster.size()
+		_expect(pick.choices.size() == int(Data.balance()["run"]["rewardChoices"]), "3택 1 선택지 수가 틀림")
+		_expect(not pick.pick_reward(9), "없는 선택지를 고를 수 있음")
+		_expect(pick.pick_reward(0) and pick.roster.size() == n + 1 and pick.roster[n]["c"] == -1, "고른 유닛이 대기석에 들어가지 않음")
+		_expect(not pick.pick_reward(1), "3택 1에서 두 번 고를 수 있음")
 	_expect(respawns > 0, "40판 동안 부활이 한 번도 없음")
 	return "40판: " + ", ".join(kinds.keys())

@@ -48,7 +48,8 @@
     "wipeBonusMult": 1.0,
     "loseIncomeMult": 0.5,
     "killDiffPer": 5,
-    "killDiffMaxGold": 3
+    "killDiffMaxGold": 3,
+    "rewardChoices": 3
   },
   "units": {
     "goblin": {

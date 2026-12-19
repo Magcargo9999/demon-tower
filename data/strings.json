@@ -62,7 +62,6 @@
   "result.over.title": "등반 종료",
   "result.score": "킬 {a} : {b}",
   "result.gold": "금화 +{gold}",
-  "result.unit": "{name} 합류 (대기석)",
   "result.life": "목숨 1 감소 (남은 {n})",
   "result.over.body": "{n}층에서 목숨을 모두 잃었습니다.",
   "result.clear.body": "{n}개 층을 모두 올랐습니다.",
@@ -73,5 +72,8 @@
   "josa.subj.c": "이",
   "josa.subj.v": "가",
   "josa.obj.c": "을",
-  "josa.obj.v": "를"
+  "josa.obj.v": "를",
+  "result.pick": "합류할 유닛을 하나 고르세요.",
+  "result.benchFull": "대기석이 가득 차서 유닛을 받을 수 없습니다.",
+  "result.choice": "{name}\n{role}"
 }
