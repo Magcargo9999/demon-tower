@@ -1162,6 +1162,7 @@ func _draw_ground(ci: CanvasItem) -> void:
 				ci.draw_set_transform(Vector2.ZERO)
 
 	_draw_zones(ci)
+	_draw_named(ci)
 
 
 ## 상태 표시: 기절(머리 위 도는 별), 방패(몸을 두른 반투명 테), 가속(옆으로 흐르는 선). 돌진 잔상과 줄 공격 빛도 여기서.
@@ -1217,6 +1218,35 @@ func _draw_status(ci: CanvasItem) -> void:
 				var y := v.position.y - v.height * (0.25 + 0.2 * j)
 				var x := v.position.x + side * (v.height * 0.32 + fmod(_time * 120.0 + j * 17.0, 24.0))
 				ci.draw_line(Vector2(x, y), Vector2(x + side * 14.0, y), _a(T.GOLD_BRIGHT, 0.6), 2.0)
+
+
+## 72악마 표식: 발밑에 천천히 도는 금빛 인장(그림을 빌려 써도 72악마인 게 보이게).
+func _draw_named(ci: CanvasItem) -> void:
+	var feet: Array = []
+	var units: Dictionary = Data.balance()["units"]
+	if run.battle != null:
+		for u in run.battle.units:
+			if u.alive and u.named and _views.has("b%d" % u.id):
+				feet.append([(_views["b%d" % u.id] as UnitView).position, u.team])
+	else:
+		for i in run.roster.size():
+			var r: Dictionary = run.roster[i]
+			var key := "a%d:%s" % [i, r["type"]]
+			if r["c"] >= 0 and _views.has(key) and int(units.get(r["type"], {}).get("tier", 0)) >= 3:
+				feet.append([(_views[key] as UnitView).position, 0])
+	for f: Array in feet:
+		var col := T.GOLD_BRIGHT if int(f[1]) == 0 else T.BLOOD_BRIGHT
+		ci.draw_set_transform(f[0], 0.0, Vector2(1.0, 0.5))
+		ci.draw_circle(Vector2.ZERO, 36.0, _a(col, 0.1))
+		ci.draw_arc(Vector2.ZERO, 36.0, 0.0, TAU, 48, _a(col, 0.85), 2.5, true)
+		ci.draw_arc(Vector2.ZERO, 27.0, 0.0, TAU, 48, _a(col, 0.3), 1.0, true)
+		for j in 7:
+			var a := _time * 0.6 + j * TAU / 7.0
+			var d := Vector2(cos(a), sin(a))
+			ci.draw_line(d * 27.0, d * 36.0, _a(col, 0.9), 2.5, true)
+			var b := a + TAU / 14.0
+			ci.draw_circle(Vector2(cos(b), sin(b)) * 30.5, 1.6, _a(col, 0.7))
+		ci.draw_set_transform(Vector2.ZERO)
 
 
 ## 장판: 진영 색으로 번지는 타원, 가장자리 고리가 숨쉬고 끝날 때 옅어진다.
