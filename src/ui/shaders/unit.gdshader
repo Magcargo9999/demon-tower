@@ -34,6 +34,8 @@ uniform vec4 pin_b[4];   // 방향 xy, 세기, 종류(0 흔들림, 1 부풀기)
 uniform int eye_n = 0;
 uniform vec4 eye[2];     // 중심 xy, 반지름
 uniform float blink = 0.0;
+uniform float sharpen = 0.0;   // 작게 줄였을 때 흐려지는 잔장식을 또렷하게(언샤프, 색·형태는 그대로)
+uniform float texel_k = 1.0;   // 화면 1px이 그림 몇 텍셀인지
 
 varying vec2 wpos;
 
@@ -74,6 +76,18 @@ void fragment() {
 		}
 	}
 	vec4 c = texture(TEXTURE, uv);
+	if (sharpen > 0.0 && c.a > 0.01) {
+		vec2 o = TEXTURE_PIXEL_SIZE * texel_k;
+		vec4 s1 = texture(TEXTURE, uv + vec2(o.x, 0.0));
+		vec4 s2 = texture(TEXTURE, uv - vec2(o.x, 0.0));
+		vec4 s3 = texture(TEXTURE, uv + vec2(0.0, o.y));
+		vec4 s4 = texture(TEXTURE, uv - vec2(0.0, o.y));
+		float wa = s1.a + s2.a + s3.a + s4.a;
+		if (wa > 0.01) {
+			vec3 blur = (s1.rgb * s1.a + s2.rgb * s2.a + s3.rgb * s3.a + s4.rgb * s4.a) / wa;
+			c.rgb = clamp(c.rgb + (c.rgb - blur) * sharpen * min(1.0, wa * 0.25), 0.0, 1.0);
+		}
+	}
 	// 눈 깜빡임: 위아래 눈꺼풀(눈 위쪽 살색)이 덮고 가운데 가는 줄만 남는다
 	for (int i = 0; i < eye_n; i++) {
 		if (blink <= 0.001) {
