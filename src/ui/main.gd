@@ -2539,6 +2539,7 @@ func _battle_fx(e: Dictionary) -> void:
 			_arena._text(_arena._unit_screen(bt.units[e["to"]]) - Vector2(0, 46), str(e["dmg"]), Color(1.0, 0.55, 0.2), 12, 0.5)
 		"stun":
 			_arena._text(_arena._unit_screen(bt.units[e["id"]]) - Vector2(0, 92), Data.t("fx.stun"), T.BONE, 15)
+			_sfx.play("stun")
 		"revive":
 			_arena._text(_arena._unit_screen(bt.units[e["id"]]) - Vector2(0, 92), Data.t("fx.revive"), T.GOLD_BRIGHT, 18, 1.0)
 			_sfx.play("respawn")
@@ -2549,40 +2550,42 @@ func _battle_fx(e: Dictionary) -> void:
 			_sfx.play("skill")
 		"warn":
 			_warns.append({"cells": e["cells"], "t": float(e["sec"]), "sec": float(e["sec"]), "kind": e["kind"]})
-			_sfx.play("tick")
+			_sfx.play("warn")
 		"bell":
 			_arena._text(_arena._unit_screen(bt.units[e["id"]]) - Vector2(0, 60), Data.t("fx.bell"), T.GOLD_BRIGHT, 20, 0.9, true)
-			_sfx.play("hold")
+			_sfx.play("boss_bell")
 			_arena.shake(0.15)
 		"phase":
 			var bu := bt.units[e["id"]]
 			_arena.burst(_arena._world.get_global_transform() * (_arena._unit_screen(bu) - Vector2(0, 90)), Data.t("boss.phase", {"n": e["n"]}), 30)
-			_sfx.play("skill")
+			_sfx.play("boss_phase")
 		"closing":
 			_arena._text(Arena.PIVOT - Vector2(0, 80), Data.t("fx.close"), T.BLOOD_BRIGHT, 34, 1.4, true)
 			_arena.shake(0.6)
-			_sfx.play("lose")
+			_sfx.play("closing")
 		"heal":
 			for i: int in e["to"]:
 				_arena._text(_arena._unit_screen(bt.units[i]) - Vector2(0, 70), Data.t("fx.heal"), Color(0.55, 1.0, 0.55), 13, 0.7)
-			_sfx.play("respawn")
+			_sfx.play("heal")
 		"buff":
 			var bu2 := bt.units[e["id"]]
 			_arena._text(_arena._unit_screen(bu2) - Vector2(0, 92), Data.t("fx.crown" if e.get("crown", false) else "fx.buff"), T.GOLD_BRIGHT, 14, 0.8)
 			for i: int in e["to"]:
 				if i != e["id"]:
 					_arena._text(_arena._unit_screen(bt.units[i]) - Vector2(0, 70), "▲", T.GOLD_BRIGHT, 14, 0.6)
-			_sfx.play("skill")
+			_sfx.play("buff")
 		"taunt":
 			_arena._text(_arena._unit_screen(bt.units[e["id"]]) - Vector2(0, 92), Data.t("fx.taunt"), T.BLOOD_BRIGHT, 16, 0.9, true)
-			_sfx.play("hold")
+			_sfx.play("taunt")
 		"root":
 			_arena._text(_arena._unit_screen(bt.units[e["id"]]) - Vector2(0, 80), Data.t("fx.root"), T.BONE, 13)
 		"blast":
 			_arena._text(_arena._unit_screen(bt.units[e["id"]]) - Vector2(0, 60), Data.t("fx.blast"), Color(1.0, 0.55, 0.2), 18, 0.9, true)
 			_arena.shake(0.2)
+			_sfx.play("blast")
 		"dodge":
 			_arena._text(_arena._unit_screen(bt.units[e["id"]]) - Vector2(0, 92), Data.t("fx.dodge"), T.BONE_DIM, 12, 0.6)
+			_sfx.play("dodge")
 		"ult":
 			var u := bt.units[e["id"]]
 			_arena.burst(_arena._world.get_global_transform() * (_arena._unit_screen(u) - Vector2(0, 60)), Data.t("ult.%s.name" % str(e["kind"])), 40)
