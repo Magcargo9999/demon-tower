@@ -1,2 +1,2 @@
-사운드 담당 시안에서 가져옴: /mnt/project-files/sound/v0.3/wav
+사운드 담당 시안에서 가져옴: /mnt/project-files/sound/v0.4/wav
 다시 가져오려면 python tools/sync_audio.py <wav 폴더>

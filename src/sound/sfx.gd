@@ -19,46 +19,46 @@ const TONES := {
 	"coin": [1200.0, 0.08, 0.10, 0],
 	"hold": [700.0, 0.05, 0.10, 0],
 }
-# 게임 속 이름 → 파일 이름(sfx_ 뒤), 음량(dB), 음높이 흔들림, 종류("hit"는 동시 4개 제한, "big"은 음악을 낮춤)
+# 게임 속 이름 → 파일 이름(sfx_ 뒤), 음량 보정(dB, 사운드 v0.4부터 파일 안에서 4단계로 맞춰 0), 음높이 흔들림, 종류("hit"는 동시 4개 제한, "big"은 음악을 낮춤)
 const FILES := {
-	"hit": ["hit_melee", -5.0, 0.08, "hit"],
-	"hit_melee": ["hit_melee", -5.0, 0.08, "hit"],
-	"hit_mid": ["hit_mid", -6.0, 0.08, "hit"],
-	"hit_ranged": ["hit_range", -7.0, 0.08, "hit"],
-	"skill": ["skill", -4.0, 0.04, "big"],
-	"death": ["kill", -3.0, 0.05, "big"],
-	"win": ["win", -2.0, 0.0, "big"],
-	"wipe": ["wipe", -3.0, 0.0, "big"],
-	"lose": ["lose", -2.0, 0.0, "big"],
-	"click": ["click", -6.0, 0.03, ""],
-	"dice": ["dice_land", -3.0, 0.12, ""],
-	"roll": ["dice_roll", -3.0, 0.05, ""],
-	"hold": ["hold", -4.0, 0.03, ""],
-	"coin": ["coin", -4.0, 0.05, ""],
-	"chips": ["chips", -4.0, 0.03, ""],
-	"jackpot": ["jackpot", -2.0, 0.0, "big"],
-	"multiply": ["multiply", -3.0, 0.0, ""],
-	"tick": ["score_tick", -8.0, 0.0, ""],
-	"contract": ["contract", -3.0, 0.0, "big"],   # 72악마 계약(밀랍 도장)
-	"sponsor": ["sponsor", -4.0, 0.0, "big"],     # 성좌 후원 알림
-	"merge": ["merge", -3.0, 0.0, "big"],     # 합성 "빠밤"
-	"twinkle": ["twinkle", -8.0, 0.06, ""],   # 합칠 짝에 끌어다 댈 때 반짝
-	"respawn": ["respawn", -6.0, 0.05, ""],
-	"press": ["press", -8.0, 0.04, ""],       # 버튼·기물을 누르는 순간(떼면 원래 소리)
-	"deny": ["deny", -6.0, 0.0, ""],          # 못 누르는 버튼
-	"boss_bell": ["boss_bell", -3.0, 0.03, "big"],
-	"boss_phase": ["boss_phase", -3.0, 0.0, "big"],
-	"closing": ["closing", -3.0, 0.0, "big"],
-	"warn": ["warn", -6.0, 0.04, ""],         # 1초 전 예고 칸
-	"heal": ["heal", -6.0, 0.05, ""],
-	"buff": ["buff", -4.0, 0.04, ""],
-	"taunt": ["taunt", -4.0, 0.04, ""],
-	"blast": ["blast", -3.0, 0.05, "big"],
-	"stun": ["stun", -6.0, 0.06, ""],
-	"dodge": ["dodge", -8.0, 0.08, ""],
-	"pack_open": ["pack_open", -3.0, 0.0, "big"],   # 카드팩 뜯기
-	"summon": ["summon", -6.0, 0.05, ""],
-	"ult": ["ult", -2.0, 0.0, "big"],
+	"hit": ["hit_melee", 0.0, 0.08, "hit"],
+	"hit_melee": ["hit_melee", 0.0, 0.08, "hit"],
+	"hit_mid": ["hit_mid", 0.0, 0.08, "hit"],
+	"hit_ranged": ["hit_range", 0.0, 0.08, "hit"],
+	"skill": ["skill", 0.0, 0.04, "big"],
+	"death": ["kill", 0.0, 0.05, "big"],
+	"win": ["win", 0.0, 0.0, "big"],
+	"wipe": ["wipe", 0.0, 0.0, "big"],
+	"lose": ["lose", 0.0, 0.0, "big"],
+	"click": ["click", 0.0, 0.03, ""],
+	"dice": ["dice_land", 0.0, 0.12, ""],
+	"roll": ["dice_roll", 0.0, 0.05, ""],
+	"hold": ["hold", 0.0, 0.03, ""],
+	"coin": ["coin", 0.0, 0.05, ""],
+	"chips": ["chips", 0.0, 0.03, ""],
+	"jackpot": ["jackpot", 0.0, 0.0, "big"],
+	"multiply": ["multiply", 0.0, 0.0, ""],
+	"tick": ["score_tick", 0.0, 0.0, ""],
+	"contract": ["contract", 0.0, 0.0, "big"],   # 72악마 계약(밀랍 도장)
+	"sponsor": ["sponsor", 0.0, 0.0, "big"],     # 성좌 후원 알림
+	"merge": ["merge", 0.0, 0.0, "big"],     # 합성 "빠밤"
+	"twinkle": ["twinkle", 0.0, 0.06, ""],   # 합칠 짝에 끌어다 댈 때 반짝
+	"respawn": ["respawn", 0.0, 0.05, ""],
+	"press": ["press", 0.0, 0.04, ""],       # 버튼·기물을 누르는 순간(떼면 원래 소리)
+	"deny": ["deny", 0.0, 0.0, ""],          # 못 누르는 버튼
+	"boss_bell": ["boss_bell", 0.0, 0.03, "big"],
+	"boss_phase": ["boss_phase", 0.0, 0.0, "big"],
+	"closing": ["closing", 0.0, 0.0, "big"],
+	"warn": ["warn", 0.0, 0.04, ""],         # 1초 전 예고 칸
+	"heal": ["heal", 0.0, 0.05, ""],
+	"buff": ["buff", 0.0, 0.04, ""],
+	"taunt": ["taunt", 0.0, 0.04, ""],
+	"blast": ["blast", 0.0, 0.05, "big"],
+	"stun": ["stun", 0.0, 0.06, ""],
+	"dodge": ["dodge", 0.0, 0.08, ""],
+	"pack_open": ["pack_open", 0.0, 0.0, "big"],   # 카드팩 뜯기
+	"summon": ["summon", 0.0, 0.05, ""],
+	"ult": ["ult", 0.0, 0.0, "big"],
 }
 const MUSIC_DB := -11.0
 
