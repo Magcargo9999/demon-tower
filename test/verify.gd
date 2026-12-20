@@ -1279,12 +1279,14 @@ func _check_cards_items() -> String:
 	for c: Dictionary in hp["cards"]:
 		has_ep = has_ep or int(c["rarity"]) == 2
 	_expect(has_ep and run.pity < int(pd["pity"]), "천장에서 에픽이 안 나옴")
+	run.packs_bought = 0
 	run.golden_chip = true
 	hp = run.buy_pack()
 	has_ep = false
 	for c: Dictionary in hp["cards"]:
 		has_ep = has_ep or int(c["rarity"]) == 2
 	_expect(has_ep and not run.golden_chip, "황금 칩이 에픽을 확정하지 않음")
+	run.buy_pack()
 	_expect(not run.can_buy_pack() and run.buy_pack().is_empty(), "층당 팩 한도를 넘어 삼")
 	# 중복 카드 단련: 이미 가진 에픽은 단련 +1
 	var tr := Run.new(81)
