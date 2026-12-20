@@ -277,10 +277,10 @@ func _follow_field() -> void:
 	_bg.texture = Art.tex("bg/arena" + _bg_tag())
 	_build_torches()
 	for v in _views.values():
-		(v as Node2D).scale = Vector2(vs, vs)
+		(v as UnitView).rescale()
 	for v in _decor:
 		v.position = to_screen(v.get_meta("fx", 0.0), v.get_meta("fy", 0.0)) if v.has_meta("fx") else v.position
-		v.scale = Vector2(vs, vs)
+		v.rescale()
 	for k in _props.keys():
 		(_props[k] as Node).queue_free()
 	_props.clear()
@@ -302,6 +302,7 @@ static func set_field(w: int, h: int) -> void:
 	field_w = w
 	field_h = h
 	vs = view_scale(w, h)
+	UnitView.world_k = vs
 
 
 static func to_screen(x: float, y: float) -> Vector2:
@@ -523,7 +524,6 @@ func _view(key: String, kind: String, team: int) -> UnitView:
 	var v := UnitView.new()
 	_units.add_child(v)
 	v.setup(kind, team)
-	v.scale = Vector2(vs, vs)
 	_views[key] = v
 	return v
 
@@ -903,9 +903,29 @@ func add_event(e: Dictionary, battle: Battle) -> void:
 ## 스킬 부가 효과·궁극기의 그림 연출(v.0.18 전투 이벤트). 글과 소리는 main.gd가 붙인다.
 func _effect_event(e: Dictionary, battle: Battle) -> void:
 	var kind := str(e["type"])
+	if kind == "item":  # 소모품을 썼다: 전장 가운데 금빛 글자와 번쩍임
+		var it := str(e["id"])
+		_text(PIVOT - Vector2(0, 120), Data.t("item.%s.name" % it), T.GOLD_BRIGHT, 26, 1.2, true)
+		_light(PIVOT - Vector2(0, 60), T.GOLD_BRIGHT, 0.5, 420.0)
+		for k in 10:
+			_spawn_fx("spark_ally", PIVOT - Vector2(0, 80) + Vector2(cos(k * 0.63) * 120.0, sin(k * 0.63) * 40.0), 2.0, 0.0, 0.03 * k)
+		return
 	var u: Battle.Unit = battle.units[int(e["id"])] if e.has("id") else null
 	var v: UnitView = _views.get("b%d" % u.id) if u != null else null
 	match kind:
+		"engine":  # 72악마 엔진 중첩: 머리 위 금빛 ×n(늘 보이는 숫자는 _draw_status)
+			if v != null:
+				var head := _unit_screen(u) - Vector2(0, v.top() + 18.0)
+				_text(head, "×%d" % int(e["n"]), T.GOLD_BRIGHT, 18, 0.7, false)
+				_spawn_fx("spark_ally" if u.team == 0 else "spark_enemy", head + Vector2(0, 10), 1.8)
+		"roulette":  # 룰렛 마녀: 0 피해 2배 · 1 아군 회복 · 2 적 기절
+			if v != null:
+				var head := _unit_screen(u) - Vector2(0, v.top() + 22.0)
+				var n := int(e["n"])
+				var col: Color = [T.BLOOD_BRIGHT, Color(0.5, 0.95, 0.55), Color(0.75, 0.8, 1.0)][clampi(n, 0, 2)]
+				_text(head, Data.t("fx.roulette.%d" % clampi(n, 0, 2)), col, 20, 0.9, false)
+				_ring(_unit_screen(u) - Vector2(0, 4), col, 2, 46.0 * vs)
+				_light(head, col, 0.35, 160.0)
 		"dash":   # 돌진: 출발점에서 지금 자리까지 잔상 줄과 먼지
 			var a := to_screen(float(e["fx"]), float(e["fy"]))
 			var b := _unit_screen(u)
@@ -1499,6 +1519,16 @@ func _draw_status(ci: CanvasItem) -> void:
 					ci.draw_rect(Rect2(px.round(), Vector2(2, 4)), _a(T.GOLD_BRIGHT, 1.0 - yy / 28.0))
 		elif _crowned.has(u.id):
 			_crowned.erase(u.id)
+		if u.elite:  # 정예: 발밑 금빛 이중 테
+			ci.draw_set_transform(v.position, 0.0, Vector2(1.0, 0.5))
+			ci.draw_arc(Vector2.ZERO, v.height * 0.42, 0.0, TAU, 40, _a(T.GOLD_BRIGHT, 0.75 + 0.2 * sin(_time * 4.0)), 2.5, true)
+			ci.draw_arc(Vector2.ZERO, v.height * 0.42 + 5.0, 0.0, TAU, 40, _a(T.GOLD, 0.45), 1.5, true)
+			ci.draw_set_transform(Vector2.ZERO)
+		if not u.engine.is_empty() and u.stacks > 0:  # 72악마 엔진 중첩 숫자(머리 오른쪽)
+			var bp := (top + Vector2(v.height * 0.32 + 10.0, -4.0)).round()
+			ci.draw_circle(bp, 9.0, _a(T.INK, 0.85))
+			ci.draw_arc(bp, 9.0, 0.0, TAU, 20, T.GOLD_BRIGHT, 1.5, true)
+			_text_center(ci, T.FONT_BODY_BOLD, bp, str(u.stacks), 12, T.GOLD_BRIGHT)
 		if u.haste > 0.0:
 			var side := -1.0 if v.facing > 0.0 else 1.0
 			for j in 3:

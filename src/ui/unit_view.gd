@@ -50,13 +50,18 @@ var _alpha := 1.0
 
 
 var is_static := false  # 설치물·하우스 함정(숨쉬기·돌아서기·걷기 없음)
+## 맵이 커서 전장을 줄일 때의 배율(Arena.set_field가 정한다). 키(height)에 곱해 그림·그림자·머리 위 표시가 함께 줄어든다.
+static var world_k := 1.0
+var _base_h := 80.0
+var _net_h := 1.0
 
 
 func setup(unit_kind: String, unit_team: int) -> void:
 	kind = unit_kind
 	team = unit_team
 	var info := Art.info(kind)
-	height = float(info.get("h", 80))
+	_base_h = float(info.get("h", 80))
+	height = _base_h * world_k
 	_art_face = -1.0 if info.get("face", "right") == "left" else 1.0
 	facing = -1.0 if team == 1 else 1.0
 	is_static = bool(info.get("static", false))
@@ -68,7 +73,8 @@ func setup(unit_kind: String, unit_team: int) -> void:
 	var t := Art.unit_tex(kind, poly)
 	var th: float = info["th"]
 	var pad: float = info["pad"]
-	_scale = height / (th - pad * 2.0)
+	_net_h = th - pad * 2.0
+	_scale = height / _net_h
 
 	_shadow = Sprite2D.new()
 	_shadow.texture = t
@@ -134,6 +140,12 @@ func setup(unit_kind: String, unit_team: int) -> void:
 ## 그림 꼭대기까지의 높이(체력 막대 자리).
 func top() -> float:
 	return height + hover_y
+
+
+## 맵 배율이 바뀌었을 때(같은 유닛을 그대로 두고 키만 맞춘다).
+func rescale() -> void:
+	height = _base_h * world_k
+	_scale = height / _net_h
 
 
 func face(dir: float) -> void:

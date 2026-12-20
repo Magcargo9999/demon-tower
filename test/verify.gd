@@ -227,6 +227,8 @@ func _check_strings() -> String:
 		used["card.rarity.%d" % n] = true
 	for k: String in ["start", "start_epic", "shop", "vault"]:
 		used["card.src." + k] = true
+	for n in 3:
+		used["fx.roulette.%d" % n] = true
 	for k: String in ["card.material", "card.gearItem", "card.consumable"]:
 		used[k] = true
 	var strings := Data.strings()

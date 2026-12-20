@@ -1034,6 +1034,24 @@
       "h": 2.0,
       "pins": [],
       "static": true
+    },
+    "astaroth": {
+      "tex": "named_paimon_b",
+      "face": "right",
+      "body": "giant",
+      "pins": [],
+      "tier": 3,
+      "sharpen": 0.7,
+      "_note": "임시: 파이몬 다른 안을 빌림(봉인 공작 그림은 사용자와 정할 것)"
+    },
+    "agares": {
+      "tex": "ogre_b",
+      "face": "right",
+      "body": "giant",
+      "pins": [],
+      "tier": 3,
+      "sharpen": 0.7,
+      "_note": "임시: 오우거 다른 안을 빌림(봉인 공작 그림은 사용자와 정할 것)"
     }
   },
   "decor": {
