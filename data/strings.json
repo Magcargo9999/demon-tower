@@ -512,5 +512,21 @@
   "boss.3.name": "대금고지기",
   "boss.4.name": "천장의 감시 눈",
   "boss.5.name": "하우스 주인",
-  "boss.intro": "보스 · {name}"
+  "boss.intro": "보스 · {name}",
+  "unit.bellboy.name": "벨보이장",
+  "unit.bellboy.mark": "벨",
+  "unit.bellboy.skill": "—",
+  "unit.bellboy.skillDesc": "프런트 벨을 울려 기절과 손님을 부른다",
+  "unit.bell.name": "프런트 벨",
+  "unit.bell.mark": "종",
+  "unit.bell.skill": "—",
+  "unit.bell.skillDesc": "부수면 기절·손님 입장이 멈춘다",
+  "unit.guest.name": "손님",
+  "unit.guest.mark": "손",
+  "unit.guest.skill": "—",
+  "unit.guest.skillDesc": "빚진 영혼. 쓰러져도 킬 점수 0",
+  "fx.bell": "딩—",
+  "fx.close": "마감 벨!",
+  "boss.phase": "{n}페이즈",
+  "result.bossCut": "보스 체력 {n}% 깎음"
 }

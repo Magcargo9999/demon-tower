@@ -45,6 +45,7 @@ func _initialize() -> void:
 	_check("맵 전환: 계승 의식 칸·정수 환산·퍽·완충 층·저장", _check_ritual)
 	_check("고유 스킬: 돌진·관통·화상·뼈 잡몹, 72악마 궁극기", _check_skills)
 	_check("유닛 상점·출전 칸·72악마 교환", _check_shop_demons)
+	_check("10층 보스 벨보이장: 벨 기절·손님·마감 벨·보스 판정", _check_bellboy)
 
 	var rep := {}
 	_check("봇 %d판: 막힘과 오류 없음" % runs, func() -> String:
@@ -626,6 +627,78 @@ func _check_skills() -> String:
 	var lc := Battle.lineage_count([{"type": "goblin"}, {"type": "hobgoblin"}, {"type": "skeleton"}, {"type": "malphas"}])
 	_expect(int(lc["goblin"]["n"]) == 3 and int(lc["goblin"]["level"]) == 2 and int(lc["skeleton"]["level"]) == 0, "혈통 수 세기가 틀림")
 	return "스킬 효과 %s" % ", ".join(seen.keys())
+
+
+func _check_bellboy() -> String:
+	var Battle := preload("res://src/logic/battle.gd")
+	var per := int(Data.balance()["run"]["floorsPerMap"])
+	_expect(Battle.boss_of_floor(per) == 1 and Battle.boss_of_floor(per - 1) == 0, "10층에 벨보이장이 안 나오거나 다른 층에 나옴")
+	var foes := Battle.roll_enemies(11, per)
+	var n_bells := 0
+	var has_boss := false
+	for e: Dictionary in foes:
+		n_bells += 1 if e["type"] == "bell" else 0
+		has_boss = has_boss or int(e.get("boss", 0)) == 1
+	_expect(has_boss and n_bells == 4, "10층 적 구성에 보스나 벨 4개가 없음")
+	# 아군 하나를 첫 벨 줄(0행)에 세우고 1페이즈 기절이 오는지
+	var bt := Battle.new(9, [_u("skeleton", 2.0, 0.5, 1)], foes)
+	var bells := bt.bells.duplicate()
+	var bell_pos := Vector2(bt.units[bells[0]].x, bt.units[bells[0]].y)
+	var kinds := {}
+	var stunned := false
+	for i in int(Data.balance()["battle"]["tickRate"]) * 12:
+		bt.step()
+		for e in bt.events:
+			kinds[e["type"]] = true
+			if e["type"] == "stun" and bt.units[e["id"]].team == 0:
+				stunned = true
+		if bt.result != "":
+			break
+	_expect(kinds.has("warn") and kinds.has("bell"), "벨이 예고하고 울리지 않음")
+	_expect(stunned, "1페이즈 벨 십자 줄의 아군이 기절하지 않음")
+	_expect(Vector2(bt.units[bells[0]].x, bt.units[bells[0]].y).distance_to(bell_pos) < 0.001, "벨이 움직임")
+	# 2페이즈: 보스 체력을 60%로 → 벨이 울리면 손님 입장
+	var b2 := Battle.new(9, [_u("skeleton", 1.0, 3.0, 1)], foes)
+	var boss := b2.units[b2.boss_id]
+	boss.hp = roundi(boss.max_hp * 0.6)
+	var guests := 0
+	var phases: Array = []
+	for i in int(Data.balance()["battle"]["tickRate"]) * 10:
+		b2.step()
+		for e in b2.events:
+			if e["type"] == "summon":
+				guests += 1
+			if e["type"] == "phase":
+				phases.append(e["n"])
+		if b2.result != "":
+			break
+	_expect(phases.has(2) and guests >= 2, "2페이즈에 손님이 들어오지 않음(페이즈 %s, 손님 %d)" % [phases, guests])
+	# 3페이즈: 마감 벨(남은 벨마다 전원 기절), 벨이 다 부서져 있으면 취소
+	for cut_bells: bool in [false, true]:
+		var b3 := Battle.new(9, [_u("skeleton", 1.0, 3.0, 1)], foes)
+		var bs := b3.units[b3.boss_id]
+		bs.hp = roundi(bs.max_hp * 0.3)
+		if cut_bells:
+			for i in b3.bells:
+				b3.units[i].alive = false
+				b3.units[i].gone = true
+		var closing := false
+		for i in int(Data.balance()["battle"]["tickRate"]) * 25:
+			b3.step()
+			for e in b3.events:
+				closing = closing or e["type"] == "closing"
+			if b3.result != "":
+				break
+		_expect(closing != cut_bells, "마감 벨이 %s" % ("벨이 다 부서졌는데 울림" if cut_bells else "울리지 않음"))
+	# 보스를 쓰러뜨리면 전멸승, 보스는 부활하지 않음
+	var b4 := Battle.new(9, [_u("skeleton", 9.5, 3.0, 1)], foes)
+	b4.units[b4.boss_id].hp = 1
+	for i in 600:
+		b4.step()
+		if b4.result != "":
+			break
+	_expect(b4.result == "win" and b4.wipe, "보스를 쓰러뜨렸는데 전멸승이 아님(%s)" % b4.result)
+	return "벨 %d개, 이벤트 %s" % [n_bells, ", ".join(kinds.keys())]
 
 
 func _check_shop_demons() -> String:

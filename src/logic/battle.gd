@@ -11,6 +11,9 @@ extends RefCounted
 ## 스킬은 유닛마다 다르다(설계 문서 '기물 풀·조합·배치 전략' 기물 풀 표): 고블린 계통 돌진·기절, 해골 계통 관통·둔화·뼈 잡몹, 데빌 계통 화상·화염 장판·화염 길.
 ## 72악마(네임드)는 판당 한 번 궁극기를 쓴다. 언제 쓸지는 악마 AI가 정한다(확정 규칙). 수치는 전부 임시.
 ## 혈통 시너지(같은 계통 2·4마리)는 data/balance.json lineage.enabled가 켜져 있을 때만 붙는다(사용자 결정 대기).
+## 10층 보스(balance bosses): 보스는 부활하지 않고, 쓰러뜨리면 전멸승. 시간(90초)이 끝나면 보스 체력을 절반 이상 깎았는지로 판정(가정).
+##   1 벨보이장(사용자 선택 A+B): 1페이즈 벨이 울리면 그 벨의 십자 줄에 1.5초 예고 뒤 1초 기절, 2페이즈 벨 두 개가 울리며 손님 입장,
+##   3페이즈 20초 뒤 마감 벨(남은 벨마다 전원 기절 1초와 손님 2명). 벨은 부술 수 있고 부서진 벨은 울리지 않는다.
 
 const Rng := preload("res://src/logic/rng.gd")
 const Data := preload("res://src/data.gd")
@@ -70,6 +73,8 @@ class Unit:
 	var dealt := 0  # 이 판에 준 피해(결과 창 "가장 많이 때린 유닛")
 	var taken := 0  # 이 판에 받은 피해(결과 창 "가장 많이 맞은 자리")
 	var start := Vector2i.ZERO  # 처음 선 칸
+	var boss := 0  # 10층 보스 번호(1~5). 화면은 Arena.boss_of로 읽는다
+	var structure := false  # 움직이지도 치지도 않는 구조물(벨)
 
 	## 스킬 충전 비율(0~1). 화면의 스킬 막대에 쓴다.
 	func skill_ratio() -> float:
@@ -92,6 +97,15 @@ var altar_essence := 0  # 피의 제단에서 나온 정수
 var _trap_seen := {}  # 함정마다 적이 밟을지 한 번만 정한다
 var zones: Array[Dictionary] = []  # 화염 장판 {x, y, r, t, dps, src, team}
 var lineage := {}  # 계통 → 켜진 단계(2 또는 4). 혈통 시너지가 꺼져 있으면 비어 있다
+var boss_no := 0  # 이 판의 보스 번호(0이면 보스 층 아님)
+var boss_id := -1
+var phase := 0  # 보스 페이즈 1~3
+var bells: Array[int] = []  # 벨 유닛 번호
+var _ring_t := 0.0
+var _ring_next := 0
+var _warns: Array[Dictionary] = []  # 예고 중인 기믹 {t, kind, bell, cells}
+var _close_t := -1.0  # 마감 벨까지 남은 초(3페이즈)
+var _close_warned := false
 
 
 ## 이 층의 적 구성을 시드로 정한다. 배치 화면에서 미리 보여 주는 데도 쓴다.
@@ -116,7 +130,24 @@ static func roll_enemies(floor_seed: int, floor_no: int) -> Array[Dictionary]:
 		var map_no := (floor_no - 1) / int(r["floorsPerMap"])
 		var intel := clampi(int(Data.balance()["units"][type]["int"]) + roll.int_below(spread * 2 + 1) - spread + map_no, 1, 10)
 		out.append({"type": type, "x": cell.x + 0.5, "y": cell.y + 0.5, "scale": scale, "intel": intel})
+	var bn := boss_of_floor(floor_no)
+	if bn > 0:  # 보스 층: 호위 몇 명 + 보스 + 벨
+		var bs: Dictionary = Data.balance()["bosses"]
+		var bd: Dictionary = bs[str(bn)]
+		out.resize(mini(out.size(), int(bs["guards"])))
+		out.append({"type": bd["type"], "x": float(bd["at"][0]), "y": float(bd["at"][1]), "scale": scale, "intel": int(Data.balance()["units"][bd["type"]]["int"]), "boss": bn})
+		for p: Array in bd.get("bells", []):
+			out.append({"type": "bell", "x": float(p[0]), "y": float(p[1]), "scale": scale, "intel": 1})
 	return out
+
+
+## 이 층의 보스 번호(맵 마지막 층이고 규칙이 있는 보스만, 아니면 0).
+static func boss_of_floor(floor_no: int) -> int:
+	var per := int(Data.balance()["run"]["floorsPerMap"])
+	if floor_no % per != 0:
+		return 0
+	var n := floor_no / per
+	return n if (Data.balance()["bosses"] as Dictionary).has(str(n)) else 0
 
 
 ## 적 강도를 정하는 층. 새 맵의 처음 몇 층(완충 구간)은 앞 맵 중간 층 강도로 낮춘다.
@@ -139,7 +170,7 @@ static func types_of_tier(tier: int) -> Array:
 	var out: Array = []
 	for k: String in Data.balance()["units"]:
 		var d: Dictionary = Data.balance()["units"][k]
-		if int(d["tier"]) == tier and not d.get("minion", false) and not d.get("named", false):
+		if int(d["tier"]) == tier and not d.get("minion", false) and not d.get("named", false) and not d.get("boss", false):
 			out.append(k)
 	return out
 
@@ -185,6 +216,15 @@ func _spawn(team: int, src: Dictionary) -> void:
 	if u.named and Data.balance()["demons"]["types"].has(u.type):
 		u.ult = Data.balance()["demons"]["types"][u.type]["ult"]
 	u.start = Vector2i(int(floorf(u.x)), int(floorf(u.y)))
+	u.structure = bool(d.get("structure", false))
+	u.boss = int(src.get("boss", 0))
+	if u.boss > 0:
+		boss_no = u.boss
+		boss_id = u.id
+		phase = 1
+		_ring_t = float(Data.balance()["bosses"][str(u.boss)].get("ringSec", 8.0))
+	if u.structure:
+		bells.append(u.id)
 	u.intel = int(src.get("intel", d["int"]))
 	u.band = band_of(u.intel)
 	if team == 0:
@@ -273,7 +313,16 @@ static func respawn_x(team: int) -> float:
 
 func time_limit_ticks() -> int:
 	var b: Dictionary = Data.balance()["battle"]
-	return int(b["timeLimitSec"]) * int(b["tickRate"])
+	var sec := int(Data.balance()["bosses"]["timeSec"]) if boss_no > 0 else int(b["timeLimitSec"])
+	return sec * int(b["tickRate"])
+
+
+## 보스 체력을 얼마나 깎았나(0~1). 보스 층이 아니면 0.
+func boss_cut() -> float:
+	if boss_id < 0:
+		return 0.0
+	var bu := units[boss_id]
+	return 1.0 - float(bu.hp) / float(bu.max_hp) if bu.alive else 1.0
 
 
 ## 남은 시간(초). 연장 중에는 0.
@@ -393,6 +442,118 @@ func _hold_back(u: Unit) -> bool:
 	return false
 
 
+# ---------------------------------------------------------------- 10층 보스
+
+## 보스 페이즈와 기믹을 한 틱 진행한다. 화면에는 phase, warn, bell, closing 이벤트로 알린다.
+func _boss_step(dt: float) -> void:
+	var bu := units[boss_id]
+	if not bu.alive:
+		return
+	var bd: Dictionary = Data.balance()["bosses"][str(boss_no)]
+	var at: Array = Data.balance()["bosses"]["phaseAt"]
+	var ratio := float(bu.hp) / float(bu.max_hp)
+	var np := 1 if ratio > float(at[0]) else (2 if ratio > float(at[1]) else 3)
+	if np > phase:
+		phase = np
+		events.append({"type": "phase", "id": bu.id, "n": phase})
+		if phase == 3:
+			_close_t = float(bd["closeAfterSec"])
+	# 예고가 끝난 기믹을 터뜨린다
+	for w in _warns:
+		w["t"] = float(w["t"]) - dt
+		if float(w["t"]) <= 0.0:
+			_resolve_warn(w, bd)
+	_warns = _warns.filter(func(w: Dictionary) -> bool: return float(w["t"]) > 0.0)
+	if boss_no == 1:
+		_bellboy(dt, bd)
+
+
+func _live_bells() -> Array[Unit]:
+	var out: Array[Unit] = []
+	for i in bells:
+		if units[i].alive:
+			out.append(units[i])
+	return out
+
+
+## 벨보이장: 정해진 간격으로 살아 있는 벨을 돌아가며 울린다. 3페이즈엔 마감 벨.
+func _bellboy(dt: float, bd: Dictionary) -> void:
+	_ring_t -= dt
+	if _ring_t <= 0.0:
+		_ring_t = float(bd["ringSec"])
+		var live := _live_bells()
+		var n := mini(1 if phase == 1 else 2, live.size())
+		for k in n:
+			var bell := live[(_ring_next + k) % live.size()]
+			if phase == 1:
+				var cells: Array = []
+				var bc := int(floorf(bell.x))
+				var br := int(floorf(bell.y))
+				var b: Dictionary = Data.balance()["battle"]
+				for c in int(b["fieldW"]):
+					cells.append([c, br])
+				for r in int(b["fieldH"]):
+					if r != br:
+						cells.append([bc, r])
+				_warns.append({"t": float(bd["warnSec"]), "kind": "cross", "bell": bell.id, "cells": cells})
+				events.append({"type": "warn", "kind": "cross", "id": bell.id, "cells": cells, "sec": float(bd["warnSec"])})
+			else:
+				events.append({"type": "bell", "id": bell.id})
+				_guests(bell, int(bd["guestsPerBell"]), bd)
+		_ring_next += n
+	if _close_t >= 0.0:
+		_close_t -= dt
+		if not _close_warned and _close_t <= float(bd["closeWarnSec"]):
+			_close_warned = true
+			if not _live_bells().is_empty():
+				events.append({"type": "warn", "kind": "close", "id": boss_id, "cells": [], "sec": float(bd["closeWarnSec"])})
+		if _close_t <= 0.0:
+			_close_t = -1.0
+			var live := _live_bells()
+			if not live.is_empty():  # 남은 벨 하나마다 전원 기절 1초와 손님
+				events.append({"type": "closing", "id": boss_id, "n": live.size()})
+				for a in units:
+					if a.alive and a.team == 0:
+						_stun(a, float(bd["stunSec"]) * live.size())
+				for bell in live:
+					_guests(bell, int(bd["guestsPerBell"]), bd)
+
+
+func _resolve_warn(w: Dictionary, bd: Dictionary) -> void:
+	if w["kind"] != "cross":
+		return
+	var bell := units[int(w["bell"])]
+	if not bell.alive:  # 예고 중에 부서진 벨은 울리지 않는다
+		return
+	events.append({"type": "bell", "id": bell.id})
+	for a in units:
+		if not a.alive or a.team != 0:
+			continue
+		var c := int(floorf(a.x))
+		var r := int(floorf(a.y))
+		for cell: Array in w["cells"]:
+			if int(cell[0]) == c and int(cell[1]) == r:
+				_stun(a, float(bd["stunSec"]))
+				break
+
+
+## 벨 앞(가운데 쪽)으로 손님(소환 잡몹)이 들어온다. 살아 있는 손님은 guestMax까지.
+func _guests(bell: Unit, n: int, bd: Dictionary) -> void:
+	var alive := 0
+	for u in units:
+		if u.alive and u.type == str(bd["guestType"]):
+			alive += 1
+	var b: Dictionary = Data.balance()["battle"]
+	var centre := Vector2(float(b["fieldW"]) * 0.5, float(b["fieldH"]) * 0.5)
+	var dir := (centre - Vector2(bell.x, bell.y)).normalized()
+	for k in n:
+		if alive >= int(bd["guestMax"]):
+			return
+		var at := Vector2(bell.x, bell.y) + dir * 0.9 + Vector2(-dir.y, dir.x) * (0.4 * (k - (n - 1) * 0.5))
+		_summon(1, str(bd["guestType"]), at, -1.0)
+		alive += 1
+
+
 ## 원거리·중거리는 쏘는 사이사이 자리를 고친다(롤체처럼 가만히 서 있지 않게).
 ## 바짝 붙은 적이 있으면 뒤로 빠지고, 아니면 사거리의 일정 비율까지 다가가며 노리는 적과 줄을 맞춘다.
 func _reposition(u: Unit, t: Unit, dist: float, reach: float, move: float, dt: float) -> void:
@@ -444,7 +605,7 @@ func _kill(t: Unit, by: Unit) -> void:
 	t.hp = 0
 	t.alive = false
 	t.deaths += 1
-	t.gone = not t.soul or t.minion
+	t.gone = not t.soul or t.minion or t.boss > 0
 	t.burn = 0.0
 	t.stun = 0.0
 	if t.gone:  # 피의 제단 옆에서 쓰러진 결사는 정수가 된다
@@ -733,6 +894,8 @@ func step() -> void:
 			if e.alive and e.team != int(z["team"]) and Vector2(e.x, e.y).distance_to(Vector2(z["x"], z["y"])) <= float(z["r"]):
 				_burn(units[int(z["src"])], e, 0.5, float(z["dps"]))
 	zones = zones.filter(func(z: Dictionary) -> bool: return float(z["t"]) > 0.0)
+	if boss_no > 0:
+		_boss_step(dt)
 
 	for u in units:
 		if not u.alive:
@@ -774,6 +937,8 @@ func step() -> void:
 			u.rooted -= dt
 		if u.stun > 0.0:
 			u.stun -= dt
+			continue
+		if u.structure:
 			continue
 		_try_ult(u)
 		var t := _pick_target(u)
@@ -845,10 +1010,12 @@ func step() -> void:
 				dy = 0.5 if a.id % 2 == 1 else -0.5
 				d = sqrt(dx * dx + dy * dy)
 			var push := (separation - d) / 2.0
-			a.x -= dx / d * push
-			a.y -= dy / d * push
-			c.x += dx / d * push
-			c.y += dy / d * push
+			var ka := 0.0 if a.structure else (2.0 if c.structure else 1.0)  # 벨(구조물)은 밀리지 않는다
+			var kc := 0.0 if c.structure else (2.0 if a.structure else 1.0)
+			a.x -= dx / d * push * ka
+			a.y -= dy / d * push * ka
+			c.x += dx / d * push * kc
+			c.y += dy / d * push * kc
 			_clamp_to_field(a)
 			_clamp_to_field(c)
 
@@ -860,6 +1027,16 @@ func step() -> void:
 		if u.team == 0 and not u.gone and not u.minion:
 			allies_left = true
 	var limit := time_limit_ticks()
+	if boss_no > 0:  # 보스 층: 보스를 쓰러뜨리면 전멸승, 시간이 끝나면 깎은 체력으로 판정
+		if not units[boss_id].alive:
+			result = "win"
+			wipe = true
+		elif not allies_left:
+			result = "lose"
+			ally_wiped = true
+		elif tick >= limit:
+			result = "win" if boss_cut() >= float(Data.balance()["bosses"]["judgeCut"]) else "lose"
+		return
 	if not enemies_left:
 		result = "win"
 		wipe = true

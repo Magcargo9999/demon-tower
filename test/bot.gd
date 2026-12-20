@@ -12,7 +12,7 @@ static func play_run(run_seed: int) -> Dictionary:
 	var b: Dictionary = Data.balance()["battle"]
 	var cols := int(b["deployCols"])
 	var rows := int(b["fieldH"])
-	var tick_cap := (int(b["timeLimitSec"]) + int(b["overtimeSec"])) * int(b["tickRate"]) + 5
+	var tick_cap := (maxi(int(b["timeLimitSec"]), int(Data.balance()["bosses"]["timeSec"])) + int(b["overtimeSec"])) * int(b["tickRate"]) + 5
 	var rng := Rng.new(Rng.mix(run_seed, 0xb07))
 	var run := Run.new(run_seed)
 	var out := {"seed": run_seed, "battles": [], "problems": [], "refreshes": 0, "bought": 0, "slots": 0, "demons": 0, "ults": 0}
@@ -104,7 +104,8 @@ static func play_run(run_seed: int) -> Dictionary:
 		if run.phase == "battle":
 			out["problems"].append("%d층: %d틱이 지나도 전투가 끝나지 않음" % [run.floor_no, ticks])
 			break
-		out["battles"].append({"floor": run.floor_no, "ticks": ticks, "timeout": run.battle.wipe})
+		out["battles"].append({"floor": run.floor_no, "ticks": ticks, "timeout": run.battle.wipe, "boss": run.battle.boss_no,
+			"bossWin": run.battle.result == "win", "bossKill": run.battle.boss_no > 0 and run.battle.wipe, "cut": run.battle.boss_cut()})
 		if run.phase in ["won", "lost"]:
 			if run.can_take():
 				if not run.pick_reward(rng.int_below(run.choices.size())):
@@ -178,7 +179,7 @@ static func _exchange(run: Run, out: Dictionary) -> void:
 
 static func simulate(runs: int, first_seed: int = 1) -> Dictionary:
 	var tick_rate := float(Data.balance()["battle"]["tickRate"])
-	var rep := {"runs": runs, "problems": [], "battles": 0, "timeouts": 0, "clears": 0, "reached": {}, "lengths": [], "refreshes": 0, "bought": 0, "slots": 0, "demons": 0, "ults": 0}
+	var rep := {"runs": runs, "problems": [], "battles": 0, "timeouts": 0, "clears": 0, "reached": {}, "lengths": [], "refreshes": 0, "bought": 0, "slots": 0, "demons": 0, "ults": 0, "bossFights": 0, "bossWins": 0, "bossKills": 0, "bossCut": 0.0}
 	for i in runs:
 		var r := play_run(first_seed + i)
 		for k: String in ["refreshes", "bought", "slots", "demons", "ults"]:
@@ -190,6 +191,11 @@ static func simulate(runs: int, first_seed: int = 1) -> Dictionary:
 			if bt["timeout"]:
 				rep["timeouts"] += 1
 			rep["lengths"].append(bt["ticks"] / tick_rate)
+			if int(bt["boss"]) > 0:
+				rep["bossFights"] += 1
+				rep["bossWins"] += 1 if bt["bossWin"] else 0
+				rep["bossKills"] += 1 if bt["bossKill"] else 0
+				rep["bossCut"] += float(bt["cut"])
 		var key: String = "완주" if r["phase"] == "clear" else "%d층" % r["floor"]
 		if r["phase"] == "clear":
 			rep["clears"] += 1
@@ -220,6 +226,8 @@ static func report_markdown(rep: Dictionary) -> String:
 		"| 완주한 판 | %d (%s) |" % [rep["clears"], _pct(rep["clears"], rep["runs"])],
 		"| 유닛 상점 구매 / 새로고침 / 출전 칸 | %d / %d / %d |" % [rep["bought"], rep["refreshes"], rep["slots"]],
 		"| 72악마 교환 / 궁극기 | %d / %d |" % [rep["demons"], rep["ults"]],
+		"| 10층 보스전 / 이김 / 처치 / 평균 깎은 체력 | %d / %s / %s / %s |" % [rep["bossFights"], _pct(rep["bossWins"], rep["bossFights"]), _pct(rep["bossKills"], rep["bossFights"]),
+			"%.0f%%" % (rep["bossCut"] * 100.0 / rep["bossFights"]) if rep["bossFights"] > 0 else "-"],
 		"", "## 판이 끝난 곳", "", "| 끝난 곳 | 판 수 | 비율 |", "|---|---|---|",
 	]
 	var keys: Array = rep["reached"].keys()

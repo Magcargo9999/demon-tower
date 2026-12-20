@@ -5,6 +5,7 @@ extends SceneTree
 
 const Arena := preload("res://src/ui/arena.gd")
 const Run := preload("res://src/logic/run.gd")
+const Data := preload("res://src/data.gd")
 
 var _main: Control
 var _tag := "shot"
@@ -239,6 +240,8 @@ func _play() -> void:
 		await _yacht(i == 0)
 		if i == 0:
 			await _merge()
+		if not _ritual_done:
+			_main.run.lives = int(Data.balance()["run"]["lives"])  # 검증용: 판정패가 쌓여도 10층 계승 의식 화면까지 간다
 		await _click_button(_main.btn_fight)
 		if not mid_shot and _main.state()["floor"] >= 5:
 			mid_shot = true

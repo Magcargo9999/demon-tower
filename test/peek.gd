@@ -85,6 +85,27 @@ func _play() -> void:
 		await _frames(16)
 		if _want("battle"):
 			await _shot("3-battle-%d" % i)
+	if _floor > 0 and _main.run.battle != null and _main.run.battle.boss_no > 0:
+		# 보스 층: 첫 예고 칸이 뜰 때, 그다음 2페이즈(손님 입장)를 찍는다
+		_main.debug_speed = 1.0
+		var g0 := 0
+		while _main._warns.is_empty() and _main.run.phase == "battle" and g0 < 2000:
+			await process_frame
+			g0 += 1
+		await _frames(8)
+		await _shot("3-boss-warn")
+		var bu = _main.run.battle.units[_main.run.battle.boss_id]
+		bu.hp = mini(bu.hp, roundi(bu.max_hp * 0.6))
+		var g1 := 0
+		var guests := 0
+		while guests == 0 and _main.run.phase == "battle" and g1 < 2000:
+			await process_frame
+			g1 += 1
+			for u in _main.run.battle.units:
+				if u.alive and u.type == "guest":
+					guests += 1
+		await _frames(30)
+		await _shot("3-boss-guests")
 	_main.debug_speed = 1.0
 	_main.speed_idx = 2
 	var guard := 0

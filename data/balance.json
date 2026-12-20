@@ -389,6 +389,55 @@
       "int": 10,
       "art": "balrog",
       "named": true
+    },
+    "bellboy": {
+      "role": "melee",
+      "hp": 1600,
+      "atk": 30,
+      "range": 1.2,
+      "atkCd": 0.9,
+      "move": 1.6,
+      "skill": {
+        "cd": 99,
+        "mult": 1.0
+      },
+      "tier": 2,
+      "boss": true,
+      "art": "ogre",
+      "int": 5
+    },
+    "bell": {
+      "role": "melee",
+      "hp": 260,
+      "atk": 1,
+      "range": 0.5,
+      "atkCd": 9,
+      "move": 0.01,
+      "skill": {
+        "cd": 99,
+        "mult": 1.0
+      },
+      "tier": 0,
+      "minion": true,
+      "structure": true,
+      "art": "furball",
+      "int": 1
+    },
+    "guest": {
+      "role": "melee",
+      "hp": 90,
+      "atk": 8,
+      "range": 1.0,
+      "atkCd": 0.8,
+      "move": 2.2,
+      "skill": {
+        "cd": 99,
+        "mult": 1.0
+      },
+      "tier": 0,
+      "minion": true,
+      "art": "skeleton",
+      "int": 1
     }
   },
   "pips": {
@@ -776,6 +825,49 @@
           "spread": 1.2
         }
       }
+    }
+  },
+  "bosses": {
+    "_note": "10층 보스 규칙(적 설계 문서, 사용자 선택). 1 = 벨보이장(벨 기절 + 손님 입장 + 마감 벨). 수치는 초안. 보스는 부활하지 않고, 쓰러뜨리면 전멸승, 시간이 끝나면 보스 체력을 judgeCut 이상 깎았을 때 판정승(가정).",
+    "timeSec": 90,
+    "judgeCut": 0.5,
+    "phaseAt": [
+      0.66,
+      0.33
+    ],
+    "guards": 2,
+    "1": {
+      "type": "bellboy",
+      "at": [
+        10.5,
+        3.0
+      ],
+      "bells": [
+        [
+          4.5,
+          0.5
+        ],
+        [
+          4.5,
+          5.5
+        ],
+        [
+          11.5,
+          0.5
+        ],
+        [
+          11.5,
+          5.5
+        ]
+      ],
+      "ringSec": 8.0,
+      "warnSec": 1.5,
+      "stunSec": 1.0,
+      "guestType": "guest",
+      "guestsPerBell": 2,
+      "guestMax": 8,
+      "closeAfterSec": 20.0,
+      "closeWarnSec": 2.0
     }
   }
 }

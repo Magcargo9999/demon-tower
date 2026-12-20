@@ -240,6 +240,7 @@ var _clue_hot := [-1, -1]
 var _clue_text: Label
 var _drag_layer: Control  # 끄는 동안 바닥 표시(사거리·스킬·사거리 안 적)
 var _drag_tip: Label
+var _warns: Array[Dictionary] = []  # 보스 기믹 예고 칸(붉게 칠해지고 남은 시간이 줄어든다)
 var _drop_ghost: Sprite2D  # 끄는 유닛이 놓일 칸에 서는 투명 빨간 실루엣
 var _press_layer: Control  # 누른 자리에서 퍼지는 고리(맨 위)
 var _rings: Array[Dictionary] = []
@@ -1184,6 +1185,8 @@ func _refresh() -> void:
 				for t: String in run.last_lost:
 					names.append(Data.t("unit.%s.name" % t))
 				lines.append(Data.t("result.lostUnits", {"names": ", ".join(names)}))
+			if run.battle.boss_no > 0:
+				lines.append(Data.t("result.bossCut", {"n": roundi(run.battle.boss_cut() * 100.0)}))
 			if run.is_boss_floor() and kind != "clear":
 				lines.append(Data.t("result.boss" if run.last_boss > 0 else "result.bossLost", {"g": run.last_boss, "e": int(r["bossEssence"]), "n": int(Data.balance()["ritual"]["slotsWipe" if run.boss_wipe else "slots"])}))
 			lines.append(Data.t("result.gold", {"gold": run.last_gold}) + " · " + Data.t("result.rolls", {"n": run.yacht_rolls()}))
@@ -1861,6 +1864,12 @@ func _process(delta: float) -> void:
 				_acc = minf(_acc, tick_len)
 				break
 		_update_battle_hud()
+		if not _warns.is_empty():
+			var k: float = minf(delta, 0.1) * SPEEDS[speed_idx] * debug_speed
+			for w in _warns:
+				w["t"] = float(w["t"]) - k
+			_warns = _warns.filter(func(w: Dictionary) -> bool: return float(w["t"]) > 0.0)
+			_drag_layer.queue_redraw()
 		if run.phase == "battle":
 			_sfx.music(_battle_track())
 		if run.phase != "battle":
@@ -2060,6 +2069,7 @@ func _drag_info() -> Dictionary:
 
 
 func _draw_drag() -> void:
+	_draw_warns()
 	var d := _drag_info()
 	_place_drop_ghost(not d.is_empty())
 	if d.is_empty():
@@ -2112,6 +2122,28 @@ func _place_drop_ghost(on: bool) -> void:
 	_drop_ghost.texture = Art.unit_tex(kind)
 	_drop_ghost.scale = Vector2(k, k)
 	_drop_ghost.position = Arena.to_screen(cell.x + 0.5, cell.y + 0.5) - Vector2(float(info["footX"]), th - pad) * k
+
+
+## 보스 기믹 예고: 칠해질 칸이 붉게 깜빡이며 차오른다. 마감 벨은 전장 전체.
+func _draw_warns() -> void:
+	if run == null or run.phase != "battle":
+		_warns.clear()
+		return
+	var b: Dictionary = Data.balance()["battle"]
+	for w in _warns:
+		var k := 1.0 - float(w["t"]) / maxf(0.01, float(w["sec"]))
+		var a := 0.18 + 0.32 * k + 0.1 * sin(float(w["t"]) * 18.0)
+		var cells: Array = w["cells"]
+		if w["kind"] == "close":
+			cells = []
+			for c in int(b["fieldW"]):
+				for r in int(b["fieldH"]):
+					cells.append([c, r])
+		for cell: Array in cells:
+			var poly := _tile_poly(Vector2i(int(cell[0]), int(cell[1])))
+			_drag_layer.draw_colored_polygon(poly, Color(T.BLOOD_BRIGHT, a))
+			poly.append(poly[0])
+			_drag_layer.draw_polyline(poly, Color(T.BLOOD_BRIGHT, 0.5 + 0.4 * k), 1.5, true)
 
 
 func _tile_poly(v: Vector2i) -> PackedVector2Array:
@@ -2219,6 +2251,21 @@ func _battle_fx(e: Dictionary) -> void:
 			_sfx.play("summon")
 		"dash":
 			_sfx.play("skill")
+		"warn":
+			_warns.append({"cells": e["cells"], "t": float(e["sec"]), "sec": float(e["sec"]), "kind": e["kind"]})
+			_sfx.play("tick")
+		"bell":
+			_arena._text(_arena._unit_screen(bt.units[e["id"]]) - Vector2(0, 60), Data.t("fx.bell"), T.GOLD_BRIGHT, 20, 0.9, true)
+			_sfx.play("hold")
+			_arena.shake(0.15)
+		"phase":
+			var bu := bt.units[e["id"]]
+			_arena.burst(_arena._world.get_global_transform() * (_arena._unit_screen(bu) - Vector2(0, 90)), Data.t("boss.phase", {"n": e["n"]}), 30)
+			_sfx.play("skill")
+		"closing":
+			_arena._text(Arena.PIVOT - Vector2(0, 80), Data.t("fx.close"), T.BLOOD_BRIGHT, 34, 1.4, true)
+			_arena.shake(0.6)
+			_sfx.play("lose")
 		"ult":
 			var u := bt.units[e["id"]]
 			_arena.burst(_arena._world.get_global_transform() * (_arena._unit_screen(u) - Vector2(0, 60)), Data.t("ult.%s.name" % str(e["kind"])), 40)
