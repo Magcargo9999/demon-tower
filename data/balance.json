@@ -81,7 +81,7 @@
     "benchSlots": 4,
     "incomeBase": 6,
     "incomeEveryFloors": 10,
-    "wipeBonusMult": 1.0,
+    "wipeBonusMult": 0.5,
     "killDiffPer": 5,
     "killDiffMaxGold": 3,
     "rewardChoices": 3,

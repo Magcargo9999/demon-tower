@@ -101,6 +101,24 @@ func _play() -> void:
 	_expect(s["phase"] == "deploy", "시작 버튼을 눌러도 배치 단계가 아님: %s" % s["phase"])
 	if s["phase"] != "deploy":
 		return _finish(0)
+	# 시작 팩 3개: 하나 까고, 나머지 모두 까고, 닫는다(팩 까기 창이 정비 화면을 덮는다)
+	await _frames(10)
+	_expect(_main._inv.btn_reveal_next.visible, "시작 팩 까기 창이 안 뜸")
+	if _main._inv.btn_reveal_next.visible:
+		await _click_button(_main._inv.btn_reveal_next)
+		await _frames(50)
+		await _shot("1c-시작팩")
+		for k in 12:  # 뒤집는 연출 중엔 버튼이 안 먹으니 끝날 때까지 기다리며 누른다
+			if _main._inv.btn_reveal_close.visible and _main.run.pending_packs.is_empty():
+				break
+			if _main._inv.btn_reveal_all.visible:
+				await _click_button(_main._inv.btn_reveal_all)
+			await _frames(40)
+		await _shot("1d-시작팩-모두")
+		await _click_button(_main._inv.btn_reveal_close)
+		await _frames(10)
+	_expect(not _main._inv.btn_reveal_close.visible and _main.run.pending_packs.is_empty(), "시작 팩을 다 까고 닫아도 창이 남음")
+	s = _main.state()
 
 	# 첫 유닛을 눌러 고른 뒤 (0,5) 칸으로 옮긴다.
 	var first: Vector2i = s["roster"][0]
