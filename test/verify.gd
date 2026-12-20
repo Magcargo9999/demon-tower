@@ -41,6 +41,7 @@ func _initialize() -> void:
 	_check("승급: 같은 유닛 2마리, 눈 남기기와 강화", _check_merge)
 	_check("스킬 쿨타임과 지능 3구간 AI", _check_ai)
 	_check("결사와 혼 계약: 부활 없음, 런에서 사라짐, 아군 전멸 판정패", _check_soul)
+	_check("설치물: 상점·한도·옮기기·판매, 망루·가시 함정·피의 제단, 적 지능", _check_installs)
 
 	var rep := {}
 	_check("봇 %d판: 막힘과 오류 없음" % runs, func() -> String:
@@ -140,6 +141,9 @@ func _check_strings() -> String:
 	for id: String in Data.balance()["units"]:
 		for f: String in ["name", "mark", "skill"]:
 			used["unit.%s.%s" % [id, f]] = true
+	for id: String in Data.balance()["installs"]["types"]:
+		for f: String in ["name", "mark", "desc"]:
+			used["inst.%s.%s" % [id, f]] = true
 	for r: String in ["melee", "mid", "ranged"]:
 		used["role." + r] = true
 	for p in range(1, 7):
@@ -360,6 +364,48 @@ func _check_soul() -> String:
 	m.roster = [Run._unit("goblin", 2, 0, 0), Run._unit("goblin", 2, -1, 0)]
 	m.roster[0]["soul"] = true
 	_expect(m.merge(1, 0) and m.roster[0]["soul"], "계약 재료로 승급했는데 결과가 결사임")
+	return ""
+
+
+func _check_installs() -> String:
+	var Battle := preload("res://src/logic/battle.gd")
+	var types: Dictionary = Data.balance()["installs"]["types"]
+	var run := Run.new(21)
+	_expect(run.shop.size() == int(Data.balance()["installs"]["shopSlots"]) and run.shop[0] != run.shop[1], "상점 진열이 2개의 서로 다른 설치물이 아님")
+	for e in run.enemies:
+		_expect(int(e["intel"]) >= 1 and int(e["intel"]) <= 10, "적 지능이 1~10이 아님")
+	run.gold = 0
+	_expect(not run.buy(0), "금화가 없는데 설치물을 삼")
+	run.gold = 100
+	var first := run.shop[0]
+	_expect(run.buy(0) and run.installs.size() == 1 and run.gold == 100 - int(types[first]["cost"]), "설치물을 산 값이나 개수가 틀림")
+	var i0: Dictionary = run.installs[0]
+	_expect(Run.can_place(i0["c"], i0["r"]), "설치물이 내 진영 밖에 놓임")
+	_expect(run.buy(0) and run.installs.size() == run.install_limit(), "두 번째 설치물을 살 수 없음")
+	run.shop.append("tower")
+	_expect(not run.buy(0), "설치 한도를 넘어 삼")
+	_expect(not run.move_install(0, run.installs[1]["c"], run.installs[1]["r"]), "다른 설치물 칸으로 옮겨짐")
+	_expect(not run.move_install(0, int(Data.balance()["battle"]["deployCols"]), 0), "내 진영 밖으로 옮겨짐")
+	var g := run.gold
+	var paid: int = run.installs[0]["paid"]
+	_expect(run.sell(0) and run.gold == g + int(paid * float(Data.balance()["installs"]["sellRatio"])), "판매 값이 산 값의 절반이 아님")
+
+	# 망루: 위에 선 아군 사거리 +1
+	var tb := Battle.new(1, [_u("devil", 1.5, 2.5)], [_u("goblin", 11.5, 2.5)], [{"type": "tower", "c": 1, "r": 2}])
+	_expect(is_equal_approx(tb._range(tb.units[0]), tb.units[0].attack_range + float(types["tower"]["rangeAdd"])), "망루 위인데 사거리가 늘지 않음")
+	# 가시 함정: 지능 낮은 적은 밟고, 높은 적은 피한다
+	for c: Array in [[1, true], [9, false]]:
+		var sb := Battle.new(3, [_u("goblin", 0.5, 2.5, 1)], [_u("goblin", 2.95, 2.5, c[0])], [{"type": "spikes", "c": 2, "r": 2}])
+		for k in 10:
+			sb.step()
+		_expect(sb.installs[0]["used"] == c[1], "지능 %d 적의 가시 함정 결과가 틀림" % c[0])
+	# 피의 제단: 옆에서 쓰러진 결사는 정수
+	var ab := Battle.new(4, [{"type": "goblin", "x": 0.5, "y": 2.5, "soul": false, "intel": 1}], [{"type": "ogre", "x": 1.6, "y": 2.5, "scale": 4.0}], [{"type": "altar", "c": 0, "r": 2}])
+	var guard := 0
+	while ab.result == "" and guard < 2000:
+		ab.step()
+		guard += 1
+	_expect(ab.units[0].gone and ab.altar_essence == int(types["altar"]["essencePer"]), "제단 옆 결사가 쓰러졌는데 정수가 안 나옴")
 	return ""
 
 

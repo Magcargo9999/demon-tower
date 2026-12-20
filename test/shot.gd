@@ -113,6 +113,15 @@ func _play() -> void:
 	s = _main.state()
 	_expect(s["roster"][1] == Vector2i(1, 3), "대기석에서 전장으로 올라가지 않음: %s" % s["roster"][1])
 
+	# 설치물: 상점에서 하나 사서(자동으로 놓이고 골라진 상태) 다른 칸으로 옮긴다.
+	_main.run.gold += 10  # 검증용
+	_main._refresh()
+	await _click_button(_main.btn_buys[0])
+	_expect(_main.run.installs.size() == 1 and _main.sel_inst == 0, "설치물을 사도 놓이지 않음")
+	_expect(_main.btn_contract.visible, "설치물을 골랐는데 팔기 버튼이 없음")
+	await _shot("2c-설치물")
+	await _click(_main.cell_center(3, 5))
+	_expect(_main.run.installs[0]["c"] == 3 and _main.run.installs[0]["r"] == 5, "설치물을 눌러 옮기지 못함")
 	await _click_button(_main.btn_fight)
 	_expect(_main.state()["phase"] == "battle", "전투 시작 버튼이 눌리지 않음")
 	await create_timer(3.0).timeout

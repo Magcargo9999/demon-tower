@@ -48,7 +48,8 @@
     "wipeBonusMult": 1.0,
     "killDiffPer": 5,
     "killDiffMaxGold": 3,
-    "rewardChoices": 3
+    "rewardChoices": 3,
+    "floorsPerMap": 10
   },
   "units": {
     "goblin": {
@@ -300,7 +301,8 @@
     "midFocusReach": 2.0,
     "highFocusReach": 3.0,
     "retreatHp": 0.3,
-    "highDiveReach": 0.5
+    "highDiveReach": 0.5,
+    "enemyIntelSpread": 1
   },
   "contract": {
     "_note": "결사와 혼 계약(설계 '영구 사망·설치물·맵 계승', 2026-12-20 확정). 계약금은 등급별 하급·중급·상급, 한 번 맺으면 영구.",
@@ -310,5 +312,45 @@
       8
     ],
     "pactAtk": 0.2
+  },
+  "installs": {
+    "_note": "설치물(설계 '영구 사망·설치물·맵 계승' 2단계). 정비 상점에 매 층 2개 진열, 내 진영 칸에 놓음. 맵마다 한도. 팔면 산 값의 절반. 수치는 초안.",
+    "limitByMap": [
+      2,
+      3,
+      4
+    ],
+    "shopSlots": 2,
+    "sellRatio": 0.5,
+    "pool": [
+      "tower",
+      "spikes",
+      "altar"
+    ],
+    "types": {
+      "tower": {
+        "kind": "structure",
+        "cost": 6,
+        "rangeAdd": 1
+      },
+      "spikes": {
+        "kind": "trap",
+        "cost": 3,
+        "rootSec": 1,
+        "dmg": 40,
+        "stepChanceByBand": [
+          1.0,
+          0.5,
+          0.0
+        ]
+      },
+      "altar": {
+        "kind": "structure",
+        "cost": 6,
+        "radius": 2,
+        "essencePer": 1,
+        "maxPerBattle": 2
+      }
+    }
   }
 }

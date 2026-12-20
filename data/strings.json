@@ -188,5 +188,22 @@
   "soul.buy": "혼 계약 · 금화 {n}",
   "battle.gone": "전사",
   "result.lostUnits": "잃은 결사 유닛: {names}",
-  "result.allyWiped": "아군이 모두 쓰러졌습니다."
+  "result.allyWiped": "아군이 모두 쓰러졌습니다.",
+  "inst.tower.name": "망루",
+  "inst.tower.mark": "망",
+  "inst.tower.desc": "위에 선 아군 사거리 +1",
+  "inst.spikes.name": "가시 함정",
+  "inst.spikes.mark": "가",
+  "inst.spikes.desc": "밟은 적 1초 속박과 피해. 지능 3 이하는 밟고 8 이상은 피함",
+  "inst.altar.name": "피의 제단",
+  "inst.altar.mark": "제",
+  "inst.altar.desc": "주변 2칸에서 쓰러진 결사 1마리당 정수 +1 (판당 2)",
+  "shop.title": "상점 · 설치물 {n}/{max}",
+  "shop.buy": "사기",
+  "shop.empty": "다음 층에 새로 진열됩니다.",
+  "shop.price": "금화 {n}",
+  "inst.sell": "팔기 · 금화 {n}",
+  "inst.hint": "다른 칸을 누르면 옮깁니다. 유닛은 설치물 칸에도 설 수 있습니다.",
+  "info.intel": "지능 {n}",
+  "result.altar": "피의 제단: 정수 +{n}"
 }

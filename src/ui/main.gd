@@ -121,6 +121,9 @@ var btn_merge_ok: Button
 var btn_merge_cancel: Button
 var btn_merge_pips: Array[Button] = []
 var btn_contract: Button
+var sel_inst := -1
+var _shop: Panel
+var btn_buys: Array[Button] = []
 
 
 func _ready() -> void:
@@ -316,15 +319,25 @@ func _build_game() -> void:
 	btn_contract.custom_minimum_size = Vector2(176, 36)
 	btn_contract.size = Vector2(176, 36)
 	btn_contract.pressed.connect(func() -> void:
-		if run.contract(selected):
+		if sel_inst >= 0:
+			if run.sell(sel_inst):
+				_sfx.play("click")
+			sel_inst = -1
+		elif run.contract(selected):
 			_sfx.play("win")
 		_refresh())
+	_shop = Panel.new()
+	_shop.add_theme_stylebox_override("panel", T.box(Color(T.INK_2, 0.92), T.STONE_2))
+	_shop.position = Vector2(32, 380)  # 전장 왼쪽 아래 빈 곳
+	_shop.size = Vector2(300, 204)
+	_game.add_child(_shop)
 	btn_fight = _button(_game, "primary", Vector2(1072, 644))
 	btn_fight.custom_minimum_size = Vector2(176, 56)
 	btn_fight.text = Data.t("deploy.start")
 	btn_fight.pressed.connect(func() -> void:
 		if run.start_battle():
 			selected = -1
+			sel_inst = -1
 			_drop_drag()
 			_acc = 0.0
 			paused = false
@@ -472,12 +485,15 @@ func _build_info() -> void:
 			mark.role = Data.balance()["units"][type]["role"]
 			mark.text = Data.t("unit.%s.mark" % type)
 			mark.enemy = true
-			mark.position = Vector2(14 + i * 42, 128)
+			mark.position = Vector2(14 + i * 42, 126)
 			mark.size = Vector2(34, 34)
 			mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			_info.add_child(mark)
-		_rect(_info, T.STONE_2, Vector2(14, 176), Vector2(252, 1))
-		_combo_lines(_info, run.deploy_combo(), Vector2(14, 184))
+			var il := _label(_info, Data.t("info.intel", {"n": run.enemies[i]["intel"]}), T.FONT_BODY, 10, T.BONE_DIM, Vector2(10 + i * 42, 162))
+			il.size = Vector2(42, 14)
+			il.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_rect(_info, T.STONE_2, Vector2(14, 184), Vector2(252, 1))
+		_combo_lines(_info, run.deploy_combo(), Vector2(14, 190))
 	else:
 		_label(_info, Data.t("feed.title"), T.FONT_TITLE, 17, T.BONE, Vector2(14, 10))
 		if _feed.is_empty():
@@ -486,6 +502,35 @@ func _build_info() -> void:
 			var line: Dictionary = _feed[i]
 			var l := _label(_info, line["text"], T.FONT_BODY, 13, T.GOLD_BRIGHT if line["ally"] else T.BLOOD_BRIGHT, Vector2(14, 44 + i * 30))
 			l.modulate.a = 1.0 if i == _feed.size() - 1 else 0.7
+
+
+## 상점: 이번 층 설치물 2개. 사면 내 진영 빈 칸에 놓이고, 눌러서 옮기거나 판다.
+func _build_shop() -> void:
+	_clear(_shop)
+	btn_buys.clear()
+	_label(_shop, Data.t("shop.title", {"n": run.installs.size(), "max": run.install_limit()}), T.FONT_TITLE, 16, T.BONE, Vector2(14, 10))
+	if run.shop.is_empty():
+		_label(_shop, Data.t("shop.empty"), T.FONT_BODY, 13, T.BONE_DIM, Vector2(14, 44))
+	for i in run.shop.size():
+		var type := run.shop[i]
+		var y := 42 + i * 76
+		_label(_shop, Data.t("inst.%s.name" % type), T.FONT_BODY_BOLD, 14, T.GOLD_BRIGHT, Vector2(14, y))
+		var desc := _label(_shop, Data.t("inst.%s.desc" % type), T.FONT_BODY, 11, T.BONE_DIM, Vector2(14, y + 22))
+		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		desc.custom_minimum_size = Vector2(196, 0)
+		desc.size = Vector2(196, 46)
+		var b := _button(_shop, "small", Vector2(218, y + 6))
+		b.custom_minimum_size = Vector2(70, 50)
+		b.size = Vector2(70, 50)
+		b.text = Data.t("shop.buy") + "\n" + Data.t("shop.price", {"n": Run.install_cost(type)})
+		b.disabled = not run.can_buy(i)
+		b.pressed.connect(func() -> void:
+			if run.buy(i):
+				_sfx.play("click")
+				sel_inst = run.installs.size() - 1
+				selected = -1
+			_refresh())
+		btn_buys.append(b)
 
 
 ## 아래쪽 줄을 지금 단계에 맞게 다시 만든다. 정비: 대기석 / 전투: 출전 유닛 상태.
@@ -639,10 +684,19 @@ func _refresh() -> void:
 	_score.visible = not deploy and not yacht_on
 	_info.visible = not yacht_on
 	btn_fight.visible = deploy
-	btn_contract.visible = deploy and selected >= 0 and not run.roster[selected]["soul"]
-	if btn_contract.visible:
+	if sel_inst >= run.installs.size():
+		sel_inst = -1
+	btn_contract.visible = deploy and ((selected >= 0 and not run.roster[selected]["soul"]) or sel_inst >= 0)
+	if btn_contract.visible and sel_inst >= 0:
+		btn_contract.text = Data.t("inst.sell", {"n": run.sell_value(sel_inst)})
+		btn_contract.disabled = false
+	elif btn_contract.visible:
 		btn_contract.text = Data.t("soul.buy", {"n": run.contract_cost(selected)})
 		btn_contract.disabled = not run.can_contract(selected)
+	_shop.visible = deploy
+	if deploy:
+		_build_shop()
+	_arena.sel_inst = sel_inst
 	btn_fight.disabled = run.deployed_count() == 0
 	_hint.visible = deploy
 	if deploy:
@@ -661,6 +715,9 @@ func _refresh() -> void:
 			elif not run.roster[selected]["soul"]:
 				second = "soul.hint"
 			_hint.text = line + "\n" + Data.t(second)
+		elif sel_inst >= 0:
+			var it: String = run.installs[sel_inst]["type"]
+			_hint.text = Data.t("inst.%s.name" % it) + " · " + Data.t("inst.%s.desc" % it) + "\n" + Data.t("inst.hint")
 		else:
 			_hint.text = Data.t("deploy.hint")
 	for i in btn_speeds.size():
@@ -707,6 +764,8 @@ func _refresh() -> void:
 				if run.battle.ally_wiped:
 					lines.append(Data.t("result.allyWiped"))
 				lines.append(Data.t("result.life", {"n": run.lives}))
+			if run.last_altar > 0:
+				lines.append(Data.t("result.altar", {"n": run.last_altar}))
 			if not run.last_lost.is_empty():
 				var names: PackedStringArray = []
 				for t: String in run.last_lost:
@@ -1162,6 +1221,13 @@ func _on_arena_input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		var t := _target_at(event.position)
 		var at := run.unit_at(t.x, t.y) if t.x > -2 else -1
+		if event.pressed and sel_inst >= 0:
+			# 설치물을 고른 상태: 다른 전장 칸을 누르면 옮긴다.
+			if t.x >= 0 and run.move_install(sel_inst, t.x, t.y):
+				_sfx.play("click")
+			sel_inst = -1
+			_refresh()
+			return
 		if event.pressed:
 			_press_pos = event.position
 			_deselect_on_release = false
@@ -1180,6 +1246,9 @@ func _on_arena_input(event: InputEvent) -> void:
 				_sfx.play("click")
 			else:
 				selected = -1
+				if t.x >= 0 and run.install_at(t.x, t.y) >= 0:
+					sel_inst = run.install_at(t.x, t.y)
+					_sfx.play("click")
 		else:
 			if _dragging:
 				if at >= 0 and run.can_merge(selected, at):
@@ -1213,6 +1282,8 @@ func _process(delta: float) -> void:
 				if e["type"] == "hit":
 					_arena.add_hit(e, run.battle)
 					_sfx.play("skill" if e["skill"] else "hit")
+				elif e["type"] == "trap":
+					_sfx.play("skill")
 				elif e["type"] == "death":
 					_sfx.play("death")
 					_feed_kill(e)

@@ -24,6 +24,9 @@ var phase := "deploy"
 var battle: Battle = null
 var enemies: Array[Dictionary] = []
 var roster: Array[Dictionary] = []  # {type, pip, boost, pip2, boost2, intel, soul(혼 계약), c, r}  pip2는 상급의 둘째 눈(없으면 0)
+var installs: Array[Dictionary] = []  # 놓은 설치물 {type, c, r, paid}. 맵 안에서 층이 바뀌어도 남는다
+var shop: Array[String] = []  # 이번 층 상점에 진열된 설치물 종류
+var last_altar := 0  # 이번 판 피의 제단 정수
 var battle_ids: Array[int] = []  # 편성 순서 → 전투 유닛 id(출전하지 않았으면 -1)
 
 
@@ -37,6 +40,7 @@ func _init(run_seed: int) -> void:
 		roster.append(_unit(r["startUnits"][i], 1 + roll.int_below(6), int(cell[0]), int(cell[1])))
 		roster[-1]["soul"] = true  # 시작 3마리는 계약을 맺은 채 온다
 	enemies = Battle.roll_enemies(_floor_seed(), floor_no)
+	_roll_shop()
 
 
 static func _unit(type: String, pip: int, c: int, r: int) -> Dictionary:
@@ -112,7 +116,7 @@ func start_battle() -> bool:
 			allies.append({"type": u["type"], "pip": u["pip"], "boost": u["boost"], "pip2": u["pip2"], "boost2": u["boost2"], "intel": u["intel"], "soul": u["soul"], "x": u["c"] + 0.5, "y": u["r"] + 0.5})
 		else:
 			battle_ids.append(-1)
-	battle = Battle.new(_floor_seed(), allies, enemies)
+	battle = Battle.new(_floor_seed(), allies, enemies, installs)
 	phase = "battle"
 	return true
 
@@ -151,6 +155,8 @@ func tick() -> void:
 			roster.remove_at(i)
 			battle_ids.remove_at(i)
 	gold += last_gold
+	last_altar = battle.altar_essence
+	essence += last_altar
 	# 층을 마치면 하급 유닛 3택 1(유닛이 3종뿐이라 지금은 같은 것이 겹쳐 나올 수 있다).
 	choices.clear()
 	if lives > 0:
@@ -330,5 +336,90 @@ func next_floor() -> bool:
 	floor_no += 1
 	battle = null
 	enemies = Battle.roll_enemies(_floor_seed(), floor_no)
+	_roll_shop()
 	phase = "deploy"
+	return true
+
+
+# ---------------------------------------------------------------- 설치물
+
+func _roll_shop() -> void:
+	var d: Dictionary = Data.balance()["installs"]
+	var pool: Array = d["pool"].duplicate()
+	var roll := Rng.new(Rng.mix(_floor_seed(), 0x5409))
+	shop.clear()
+	for i in mini(int(d["shopSlots"]), pool.size()):
+		shop.append(pool.pop_at(roll.int_below(pool.size())))
+
+
+func map_no() -> int:
+	return (floor_no - 1) / int(Data.balance()["run"]["floorsPerMap"])
+
+
+func install_limit() -> int:
+	var lim: Array = Data.balance()["installs"]["limitByMap"]
+	return int(lim[mini(map_no(), lim.size() - 1)])
+
+
+static func install_cost(type: String) -> int:
+	return int(Data.balance()["installs"]["types"][type]["cost"])
+
+
+func install_at(c: int, r: int) -> int:
+	for i in installs.size():
+		if installs[i]["c"] == c and installs[i]["r"] == r:
+			return i
+	return -1
+
+
+## 설치물을 놓을 빈 칸: 유닛도 설치물도 없는 칸을 먼저, 없으면 설치물만 없는 칸.
+func _free_install_cell() -> Vector2i:
+	var b: Dictionary = Data.balance()["battle"]
+	var fallback := Vector2i(-1, -1)
+	for c in int(b["deployCols"]):
+		for r in int(b["fieldH"]):
+			if install_at(c, r) >= 0:
+				continue
+			if unit_at(c, r) < 0:
+				return Vector2i(c, r)
+			if fallback.x < 0:
+				fallback = Vector2i(c, r)
+	return fallback
+
+
+func can_buy(i: int) -> bool:
+	return phase == "deploy" and i >= 0 and i < shop.size() and gold >= install_cost(shop[i]) and installs.size() < install_limit() and _free_install_cell().x >= 0
+
+
+func buy(i: int) -> bool:
+	if not can_buy(i):
+		return false
+	var cell := _free_install_cell()
+	var type := shop[i]
+	gold -= install_cost(type)
+	installs.append({"type": type, "c": cell.x, "r": cell.y, "paid": install_cost(type)})
+	shop.remove_at(i)
+	return true
+
+
+func move_install(i: int, c: int, r: int) -> bool:
+	if phase != "deploy" or i < 0 or i >= installs.size() or not can_place(c, r):
+		return false
+	var other := install_at(c, r)
+	if other >= 0 and other != i:
+		return false
+	installs[i]["c"] = c
+	installs[i]["r"] = r
+	return true
+
+
+func sell_value(i: int) -> int:
+	return int(installs[i]["paid"] * float(Data.balance()["installs"]["sellRatio"]))
+
+
+func sell(i: int) -> bool:
+	if phase != "deploy" or i < 0 or i >= installs.size():
+		return false
+	gold += sell_value(i)
+	installs.remove_at(i)
 	return true

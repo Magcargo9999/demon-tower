@@ -41,6 +41,21 @@ static func play_run(run_seed: int) -> Dictionary:
 				var g0 := run.gold
 				if run.contract(i) and run.gold != g0 - run.contract_cost(i):
 					out["problems"].append("%d층: 혼 계약 값이 맞지 않음" % run.floor_no)
+		# 설치물: 가끔 사고, 옮기고, 판다.
+		if not run.shop.is_empty() and rng.int_below(2) == 0:
+			var lim := run.install_limit()
+			if run.buy(rng.int_below(run.shop.size())) and run.installs.size() > lim:
+				out["problems"].append("%d층: 설치 한도를 넘음" % run.floor_no)
+		for k in run.installs.size():
+			if rng.int_below(3) == 0:
+				run.move_install(k, rng.int_below(cols), rng.int_below(rows))
+		if not run.installs.is_empty() and rng.int_below(8) == 0:
+			run.sell(rng.int_below(run.installs.size()))
+		var spots := {}
+		for it in run.installs:
+			spots[Vector2i(it["c"], it["r"])] = true
+		if spots.size() != run.installs.size():
+			out["problems"].append("%d층: 설치물이 같은 칸에 겹침" % run.floor_no)
 		if run.roster.is_empty():
 			out["problems"].append("%d층: 유닛이 하나도 남지 않음" % run.floor_no)
 			break

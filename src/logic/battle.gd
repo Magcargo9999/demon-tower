@@ -38,6 +38,7 @@ class Unit:
 	var band := 0  # 0 본능형, 1 전술형, 2 책략형
 	var soul := true  # 혼 계약(부활함). 결사는 false
 	var gone := false  # 결사가 쓰러져 이 판에서 빠짐
+	var rooted := 0.0  # 가시 함정에 묶여 못 움직이는 남은 초
 	var skill_hit_tick := -100000  # 이 유닛이 마지막으로 스킬에 맞은 틱(책략형 연계용)
 	var alive := true
 	var respawn := 0.0  # 부활까지 남은 초
@@ -62,6 +63,9 @@ var wipe := false  # 적을 전멸시켜 이겼는가
 var overtime := false  # 동점이라 다음 킬을 기다리는 중
 var combo := {"kind": "none", "p": 0, "q": 0}  # 아군 편성 족보
 var ally_wiped := false  # 결사가 모두 쓰러져 진 판
+var installs: Array[Dictionary] = []  # 아군 설치물 {type, c, r, used(함정), count(제단)}
+var altar_essence := 0  # 피의 제단에서 나온 정수
+var _trap_seen := {}  # 함정마다 적이 밟을지 한 번만 정한다
 
 
 ## 이 층의 적 구성을 시드로 정한다. 배치 화면에서 미리 보여 주는 데도 쓴다.
@@ -80,7 +84,11 @@ static func roll_enemies(floor_seed: int, floor_no: int) -> Array[Dictionary]:
 	for i in count:
 		var cell: Vector2i = cells.pop_at(roll.int_below(cells.size()))
 		var type: String = types[roll.int_below(types.size())]
-		out.append({"type": type, "x": cell.x + 0.5, "y": cell.y + 0.5, "scale": scale})
+		# 적 지능은 층마다 흔들리고 맵이 깊어질수록 오른다. 함정을 살지 이걸 보고 정한다.
+		var spread := int(Data.balance()["ai"]["enemyIntelSpread"])
+		var map_no := (floor_no - 1) / int(r["floorsPerMap"])
+		var intel := clampi(int(Data.balance()["units"][type]["int"]) + roll.int_below(spread * 2 + 1) - spread + map_no, 1, 10)
+		out.append({"type": type, "x": cell.x + 0.5, "y": cell.y + 0.5, "scale": scale, "intel": intel})
 	return out
 
 
@@ -97,9 +105,11 @@ static func types_of_tier(tier: int) -> Array:
 	return out
 
 
-func _init(battle_seed: int, allies: Array, enemies: Array) -> void:
+func _init(battle_seed: int, allies: Array, enemies: Array, inst: Array = []) -> void:
 	seed_value = battle_seed & Rng.MASK
 	rng = Rng.new(seed_value)
+	for i: Dictionary in inst:
+		installs.append({"type": i["type"], "c": int(i["c"]), "r": int(i["r"]), "used": false, "count": 0})
 	var pips: Array = []
 	for u: Dictionary in allies:
 		pips.append(int(u.get("pip", 0)))
@@ -200,6 +210,37 @@ func _nearest_enemy(u: Unit) -> Unit:
 	return best
 
 
+## 사거리. 아군이 망루 칸에 서 있으면 늘어난다.
+func _range(u: Unit) -> float:
+	if u.team == 0:
+		for i in installs:
+			if i["type"] == "tower" and int(floorf(u.x)) == i["c"] and int(floorf(u.y)) == i["r"]:
+				return u.attack_range + float(Data.balance()["installs"]["types"]["tower"]["rangeAdd"])
+	return u.attack_range
+
+
+## 적이 가시 함정 칸에 들어서면 지능에 따라 밟는다(판마다 한 번). 피해로는 죽지 않는다.
+func _traps(u: Unit) -> void:
+	if u.team != 1:
+		return
+	var d: Dictionary = Data.balance()["installs"]["types"]["spikes"]
+	for k in installs.size():
+		var i := installs[k]
+		if i["type"] != "spikes" or i["used"] or int(floorf(u.x)) != i["c"] or int(floorf(u.y)) != i["r"]:
+			continue
+		var key := k * 1000 + u.id
+		if _trap_seen.has(key):
+			continue
+		_trap_seen[key] = true
+		if rng.next() >= float(d["stepChanceByBand"][u.band]):
+			continue
+		i["used"] = true
+		u.rooted = float(d["rootSec"])
+		var dmg := mini(int(d["dmg"]), u.hp - 1)
+		u.hp -= dmg
+		events.append({"type": "trap", "id": u.id, "dmg": dmg})
+
+
 func _dist(a: Unit, b: Unit) -> float:
 	return sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y))
 
@@ -218,7 +259,7 @@ func _pick_target(u: Unit) -> Unit:
 			continue
 		var key := float(t.hp) / float(t.max_hp)
 		# 책략형은 원거리부터 노리되, 사거리 안에 들어온 적만(뒷줄로 뛰어들지 않는다).
-		if u.band == 2 and Data.balance()["units"][t.type]["role"] == "ranged" and _dist(u, t) <= u.attack_range + float(ai["highDiveReach"]):
+		if u.band == 2 and Data.balance()["units"][t.type]["role"] == "ranged" and _dist(u, t) <= _range(u) + float(ai["highDiveReach"]):
 			key -= 1.0
 		if key < best_key:
 			best_key = key
@@ -243,7 +284,7 @@ func _use_skill(u: Unit, t: Unit) -> bool:
 		return true
 	var n := 0
 	for e in units:
-		if e.alive and e.team != u.team and _dist(u, e) <= u.attack_range + float(ai["midSkillReach"]):
+		if e.alive and e.team != u.team and _dist(u, e) <= _range(u) + float(ai["midSkillReach"]):
 			n += 1
 	if n >= int(ai["midSkillEnemies"]):
 		return true
@@ -276,6 +317,14 @@ func _kill(t: Unit, by: Unit) -> void:
 	t.alive = false
 	t.deaths += 1
 	t.gone = not t.soul
+	if t.gone:  # 피의 제단 옆에서 쓰러진 결사는 정수가 된다
+		var ad: Dictionary = Data.balance()["installs"]["types"]["altar"]
+		for i in installs:
+			if i["type"] == "altar" and i["count"] < int(ad["maxPerBattle"]) and Vector2(t.x, t.y).distance_to(Vector2(i["c"] + 0.5, i["r"] + 0.5)) <= float(ad["radius"]):
+				i["count"] += 1
+				altar_essence += int(ad["essencePer"])
+				events.append({"type": "altar", "id": t.id})
+				break
 	t.respawn = float(b["respawnSec"]) + (float(b["enemyRespawnAddSec"]) * (t.deaths - 1) if t.team == 1 else 0.0) - _pip(t, 5, "respawnCut")
 	by.kills += 1
 	score[by.team] += 1
@@ -317,13 +366,18 @@ func step() -> void:
 			u.skill_t -= dt
 		else:
 			u.hold += dt
+		if u.rooted > 0.0:
+			u.rooted -= dt
 		var t := _pick_target(u)
 		if t == null:
 			continue
 		var dx := t.x - u.x
 		var dy := t.y - u.y
 		var dist := sqrt(dx * dx + dy * dy)
-		if dist > u.attack_range:
+		var reach := _range(u)
+		if dist > reach and u.rooted > 0.0:
+			continue
+		if dist > reach:
 			if _hold_back(u):
 				# 자기 진영 쪽으로 물러난다(배치 구역 끝까지).
 				var home := respawn_x(u.team)
@@ -333,10 +387,11 @@ func step() -> void:
 					u.x += signf(home - u.x) * u.move * dt
 					_clamp_to_field(u)
 				continue
-			var step_len := minf(u.move * dt, dist - u.attack_range * 0.95)
+			var step_len := minf(u.move * dt, dist - reach * 0.95)
 			u.x += dx / dist * step_len
 			u.y += dy / dist * step_len
 			_clamp_to_field(u)
+			_traps(u)
 		elif u.cd <= 0.0:
 			var skill := _use_skill(u, t)
 			var hits := 1

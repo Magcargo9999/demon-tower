@@ -17,6 +17,7 @@ var selected := -1
 var hover := Vector2i(-1, -1)
 var dim := false
 var drag_idx := -1  # 끌고 있는 유닛의 편성 번호
+var sel_inst := -1  # 고른 설치물 번호
 var drag_pos := Vector2.ZERO
 
 var _drawn: Dictionary = {}  # 유닛 id → {pos, fade, flash}: 화면용으로 부드럽게 따라가는 값
@@ -105,6 +106,7 @@ func _draw() -> void:
 	if run == null:
 		return
 
+	_draw_installs()
 	var list: Array[Dictionary] = []
 	var ghosts: Array[Battle.Unit] = []
 	if run.battle != null:
@@ -136,6 +138,28 @@ func _draw() -> void:
 		_draw_unit({"type": run.roster[drag_idx]["type"], "team": 0, "pos": f, "hp": -1.0, "gauge": 0.0, "alpha": 0.8, "flash": false, "selected": true})
 
 
+## 설치물: 칸 안쪽에 색 판과 글자 하나. 판마다 한 번 쓰는 함정은 쓰고 나면 흐려진다.
+func _draw_installs() -> void:
+	var list: Array = run.battle.installs if run.battle != null else run.installs
+	for k in list.size():
+		var i: Dictionary = list[k]
+		var c := float(i["c"])
+		var r := float(i["r"])
+		var m := 0.14
+		var pts: PackedVector2Array = [to_screen(c + m, r + m), to_screen(c + 1 - m, r + m), to_screen(c + 1 - m, r + 1 - m), to_screen(c + m, r + 1 - m)]
+		var fill := T.GOLD
+		if i["type"] == "spikes":
+			fill = T.BONE_DIM
+		elif i["type"] == "altar":
+			fill = T.BLOOD
+		var alpha := 0.25 if i.get("used", false) else 0.6
+		draw_colored_polygon(pts, _a(fill, alpha))
+		pts.append(pts[0])
+		var lit := run.battle == null and k == sel_inst
+		draw_polyline(pts, T.GOLD_BRIGHT if lit else _a(T.INK, 0.8), 2.0 if lit else 1.0, true)
+		_text_center(T.FONT_TITLE, to_screen(c + 0.5, r + 0.5), Data.t("inst.%s.mark" % i["type"]), 13, _a(T.BONE, 0.5 if i.get("used", false) else 0.95))
+
+
 ## 죽은 유닛이 부활할 자리와 남은 시간.
 func _draw_ghost(u: Battle.Unit) -> void:
 	var foot := to_screen(Battle.respawn_x(u.team), u.home_y)
@@ -165,7 +189,7 @@ func _draw_field(w: int, h: int, deploy_cols: int, deploy_on: bool, alpha: float
 			var light := (c + r) % 2 == 0
 			draw_colored_polygon(pts, _a(T.STONE_2 if light else T.STONE, alpha * (0.72 if light else 1.0)))
 			if deploy_on and c < deploy_cols:
-				draw_colored_polygon(pts, _a(T.GOLD, 0.42 if selected >= 0 and hover == Vector2i(c, r) else 0.16))
+				draw_colored_polygon(pts, _a(T.GOLD, 0.42 if (selected >= 0 or sel_inst >= 0) and hover == Vector2i(c, r) else 0.16))
 			elif deploy_on and c >= w - deploy_cols:
 				draw_colored_polygon(pts, _a(T.BLOOD, 0.1))
 			pts.append(pts[0])
