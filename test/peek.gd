@@ -7,6 +7,7 @@ var _main: Control
 var _only: PackedStringArray = []
 var _out := "res://test/peek"
 var _burst := false    # --burst: 전투를 2프레임마다 60장(움짤용)
+var _newunits := false   # --new: 새 계통(회복·버프·도발·속박·폭발) 셋으로 싸움
 var _demons := false   # --demons: 72악마 셋으로 싸움(궁극기·새 효과 확인)
 var _lineup := false   # --lineup: 9종을 단계별로 세워 크기 비교
 var _floor := 0     # --floor=N: 그 층부터(보스 층 확인용)
@@ -18,6 +19,8 @@ func _initialize() -> void:
 			_only = a.get_slice("=", 1).split(",")
 		elif a == "--burst":
 			_burst = true
+		elif a == "--new":
+			_newunits = true
 		elif a == "--demons":
 			_demons = true
 		elif a == "--lineup":
@@ -59,6 +62,14 @@ func _play() -> void:
 				_main.run.roster.append(_main.run._unit(kinds[t][j], 1 + j, 2 + k, 9 - k))
 				k += 1
 		_main.run.enemies.clear()
+		_main._refresh()
+	if _newunits:
+		_main.run.roster.clear()
+		var ns := ["flameram", "bandmaster", "bigfur", "furgiant", "hellsheep", "drummer", "batlord", "emberlamb"]
+		for j in ns.size():
+			_main.run.roster.append(_main.run._unit(ns[j], 1 + j % 6, j % 4, 1 + (j / 4) * 3 + j % 2))
+		_main.run.floor_no = 6
+		_main.run.enemies = Battle.roll_enemies(_main.run._floor_seed(), 6)
 		_main._refresh()
 	if _demons:
 		_main.run.roster.clear()
