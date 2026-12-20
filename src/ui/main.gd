@@ -1773,7 +1773,7 @@ func _target_at(pos: Vector2) -> Vector2i:
 		if bench_rect(s).has_point(pos):
 			return Vector2i(-1, s)
 	var cell := Arena.cell_at(pos)
-	return cell if Run.can_place(cell.x, cell.y) else Vector2i(-2, -2)
+	return cell if run.can_place(cell.x, cell.y) else Vector2i(-2, -2)
 
 
 ## 화면 좌표의 칸에 서 있는 적 번호(없으면 -1).
@@ -2379,10 +2379,9 @@ func _drag_info() -> Dictionary:
 		tower = true
 	var reach := float(info["range"]) + (float(Data.balance()["installs"]["types"]["tower"]["rangeAdd"]) if tower else 0.0)
 	var me := Vector2(cell.x + 0.5, cell.y + 0.5)
-	var b: Dictionary = Data.balance()["battle"]
 	var tiles: Array[Vector2i] = []
-	for c in int(b["fieldW"]):
-		for r in int(b["fieldH"]):
+	for c in run.field_w():
+		for r in run.field_h():
 			if Vector2(c + 0.5, r + 0.5).distance_to(me) <= reach + 0.01 and Vector2i(c, r) != cell:
 				tiles.append(Vector2i(c, r))
 	var foes: Array[int] = []
@@ -2398,7 +2397,7 @@ func _drag_info() -> Dictionary:
 			near = i
 	# 스킬 칸: 가장 가까운 적 쪽으로(적이 없으면 앞쪽으로)
 	var sk: Dictionary = info["skill"]
-	var aim := Vector2i(mini(cell.x + maxi(1, roundi(reach)), int(b["fieldW"]) - 1), cell.y)
+	var aim := Vector2i(mini(cell.x + maxi(1, roundi(reach)), run.field_w() - 1), cell.y)
 	if near >= 0:
 		aim = Vector2i(int(floor(float(run.enemies[near]["x"]))), int(floor(float(run.enemies[near]["y"]))))
 	var skill: Array[Vector2i] = []
@@ -2417,10 +2416,10 @@ func _drag_info() -> Dictionary:
 				skill.append(Vector2i(aim.x, aim.y + 1))
 				skill.append(Vector2i(aim.x + 1, aim.y + 1))
 			if sk.has("row"):
-				for c in range(cell.x + 1, int(b["fieldW"])):
+				for c in range(cell.x + 1, run.field_w()):
 					if not skill.has(Vector2i(c, aim.y)):
 						skill.append(Vector2i(c, aim.y))
-	skill = skill.filter(func(v: Vector2i) -> bool: return v.x >= 0 and v.y >= 0 and v.x < int(b["fieldW"]) and v.y < int(b["fieldH"]))
+	skill = skill.filter(func(v: Vector2i) -> bool: return v.x >= 0 and v.y >= 0 and v.x < run.field_w() and v.y < run.field_h())
 	return {"tiles": tiles, "skill": skill, "foes": foes, "tower": tower}
 
 
@@ -2486,15 +2485,14 @@ func _draw_warns() -> void:
 	if run == null or run.phase != "battle":
 		_warns.clear()
 		return
-	var b: Dictionary = Data.balance()["battle"]
 	for w in _warns:
 		var k := 1.0 - float(w["t"]) / maxf(0.01, float(w["sec"]))
 		var a := 0.18 + 0.32 * k + 0.1 * sin(float(w["t"]) * 18.0)
 		var cells: Array = w["cells"]
 		if w["kind"] == "close":
 			cells = []
-			for c in int(b["fieldW"]):
-				for r in int(b["fieldH"]):
+			for c in run.field_w():
+				for r in run.field_h():
 					cells.append([c, r])
 		for cell: Array in cells:
 			var poly := _tile_poly(Vector2i(int(cell[0]), int(cell[1])))
@@ -2555,9 +2553,8 @@ func _build_clue(col: VBoxContainer) -> void:
 
 ## 4×6 작은 지도: 내 진영 칸마다 받은 피해(진할수록 많이), 가장 많이 맞은 칸은 테두리.
 func _draw_heat(grid: Control) -> void:
-	var b: Dictionary = Data.balance()["battle"]
-	var cols := int(b["deployCols"])
-	var rows := int(b["fieldH"])
+	var cols := run.deploy_cols()
+	var rows := run.field_h()
 	var top := 1
 	for k: String in _clue_heat:
 		top = maxi(top, int(_clue_heat[k]))

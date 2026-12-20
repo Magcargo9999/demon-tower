@@ -7,6 +7,34 @@
     "fieldW": 12,
     "fieldH": 6,
     "deployCols": 4,
+    "_fieldNote": "fieldW·fieldH·deployCols는 1맵 값(옛 호출용). 맵별 크기는 fields(명세 9절): 맵이 깊을수록 넓어지고 배치 열도 는다.",
+    "fields": [
+      {
+        "w": 12,
+        "h": 6,
+        "deploy": 4
+      },
+      {
+        "w": 13,
+        "h": 7,
+        "deploy": 4
+      },
+      {
+        "w": 14,
+        "h": 8,
+        "deploy": 5
+      },
+      {
+        "w": 15,
+        "h": 8,
+        "deploy": 5
+      },
+      {
+        "w": 16,
+        "h": 9,
+        "deploy": 5
+      }
+    ],
     "separation": 0.7,
     "respawnSec": 3,
     "respawnSafeSec": 0.8,
@@ -1648,6 +1676,138 @@
       "warnSec": 1.0,
       "radius": 2.0,
       "stunSec": 0.8
+    }
+  },
+  "terrain": {
+    "_note": "지형 11종(명세 9절, 운반 벨트는 사용자가 뺌). byMap = 맵마다 처음 나오는 지형. 맵 1~3층 하나씩, 4~6층 섞기, 7~9층 앞 맵 지형과 엮기, 보스방(bossRoom) 고정. 한 층 최대 maxKinds종. cells = [최소, 최대] 칸 수. 수치는 초안.",
+    "enabled": true,
+    "byMap": [
+      [
+        "high",
+        "spikes",
+        "cover"
+      ],
+      [
+        "float",
+        "pool",
+        "scale"
+      ],
+      [
+        "elevator"
+      ],
+      [
+        "vent",
+        "dark"
+      ],
+      [
+        "rotor",
+        "crumble"
+      ]
+    ],
+    "bossRoom": {
+      "1": [
+        "high",
+        "spikes"
+      ],
+      "2": [
+        "scale",
+        "float"
+      ],
+      "3": [
+        "elevator",
+        "high"
+      ],
+      "4": [
+        "dark",
+        "vent"
+      ],
+      "5": [
+        "rotor",
+        "crumble"
+      ]
+    },
+    "maxKinds": 3,
+    "high": {
+      "rangeAdd": 1.0,
+      "minRange": 2.0,
+      "cells": [
+        2,
+        3
+      ]
+    },
+    "spikes": {
+      "dpsMaxHp": 0.03,
+      "cells": [
+        3,
+        4
+      ]
+    },
+    "cover": {
+      "rangedCut": 0.5,
+      "coverDist": 1.3,
+      "cells": [
+        2,
+        3
+      ]
+    },
+    "float": {
+      "everySec": 6.0,
+      "warnSec": 1.0,
+      "upSec": 1.5,
+      "pip5Add": 0.5,
+      "cells": [
+        2,
+        3
+      ]
+    },
+    "pool": {
+      "moveCut": 0.4,
+      "cells": [
+        3,
+        4
+      ]
+    },
+    "scale": {
+      "everySec": 6.0,
+      "warnSec": 1.0,
+      "stunSec": 2.0,
+      "panCells": 2
+    },
+    "elevator": {
+      "delaySec": 1.0,
+      "cdSec": 3.0,
+      "shortcut": 3.0
+    },
+    "vent": {
+      "everySec": 8.0,
+      "warnSec": 1.0,
+      "blowSec": 3.0,
+      "push": 1.0,
+      "cells": [
+        1,
+        2
+      ]
+    },
+    "dark": {
+      "revealSec": 1.0,
+      "cells": [
+        3,
+        4
+      ]
+    },
+    "rotor": {
+      "everySec": 10.0,
+      "warnSec": 1.0
+    },
+    "crumble": {
+      "secMin": 12,
+      "secMax": 30,
+      "warnSec": 2.0,
+      "stunSec": 1.0,
+      "cells": [
+        3,
+        5
+      ]
     }
   }
 }
