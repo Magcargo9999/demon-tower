@@ -628,7 +628,8 @@ def page_header(mat, drop, title, sub, count):
         tx = 80 + dw + 22
     mat.paint(text_mask(title, F_SERIF(36), w=PW, h=PH, xy=(tx, 82), anchor="lm"), color=IVORY)
     mat.paint(text_mask(sub, F_SANS(18), w=PW, h=PH, xy=(tx + 2, 120), anchor="lm"), color=MUTE * 0.9)
-    mat.gold(text_mask(count, F_ROMAN(22), w=PW, h=PH, xy=(PW - 86, 92), anchor="rm"), 0.5)
+    if count:
+        mat.gold(text_mask(count, F_ROMAN(22), w=PW, h=PH, xy=(PW - 86, 92), anchor="rm"), 0.5)
 
 
 def slot_frame(mat, i, locked_txt=None):
@@ -647,16 +648,14 @@ def slot_frame(mat, i, locked_txt=None):
         yy, xx = np.mgrid[0:PH, 0:PW]
         dash *= (((xx + yy) // 7) % 2).astype(np.float32)
         mat.gold(dash * 0.5, 0.15)
-        mat.engrave(text_mask("?", F_DECO(70), w=PW, h=PH, xy=(cx, cy - 26), anchor="mm"), 0.5, color=(0.2, 0.16, 0.12))
-        for k, ln in enumerate(wrap(locked_txt, F_SANS(17), SLOT_W - 24)):
+        for k, ln in enumerate(wrap(locked_txt, F_SANS(17), SLOT_W - 24) if locked_txt else []):
             mat.paint(text_mask(ln, F_SANS(17), w=PW, h=PH, xy=(cx, cy + 48 + k * 22), anchor="mm"), color=MUTE * 0.75)
 
 
 def page_seal(mat, i, done, total, roman):
     cx, cy = slot_pos(i)
     emb = text_mask(roman, F_ROMAN(30), w=PW, h=PH, xy=(cx, cy - 34), anchor="mm")
-    wax(mat, cx, cy - 34, 52, (0.55, 0.09, 0.07) if done >= total else (0.18, 0.13, 0.11), emb, seed=i + 3)
-    mat.gold(text_mask(f"{done} / {total}", F_ROMAN(28), w=PW, h=PH, xy=(cx, cy + 44), anchor="mm"), 0.5)
+    wax(mat, cx, cy - 34, 52, (0.55, 0.09, 0.07), emb, seed=i + 3)
     mat.paint(text_mask("완성하면 칩 +10", F_SANS(17), w=PW, h=PH, xy=(cx, cy + 80), anchor="mm"), color=MUTE)
     mat.paint(text_mask("뒷면 문양 해금", F_SANS(17), w=PW, h=PH, xy=(cx, cy + 102), anchor="mm"), color=MUTE)
 
@@ -688,7 +687,7 @@ def sigil_ring(mat, i, roman, name, state, key=None):
     mat.gold(sg * (0.55 if own else 0.22), 0.25)
     mat.gold(text_mask(roman, F_ROMAN(22), w=PW, h=PH, xy=(cx, cy - rr - 22), anchor="mm"), 0.6)
     mat.paint(text_mask(name, F_SERIF(24), w=PW, h=PH, xy=(cx, cy + rr + 2), anchor="mm"), color=GOLD_PALE if own else MUTE)
-    sub = {"own": "조합식 열림", "seal": "봉인", "env": "계약 봉투 IV"}[state]
+    sub = {"own": "조합식 열림", "seal": "봉인 · 열쇠 필요", "env": "계약 봉투 IV"}[state]
     mat.paint(text_mask(sub, F_SANS(16), w=PW, h=PH, xy=(cx, cy + rr + 28), anchor="mm"), color=MUTE * 0.8)
     if key:
         w = place(text_mask("열쇠 · " + key, F_SANS_B(15), w=300, h=40, xy=(150, 20), anchor="mm"), PW, PH, int(cx - 150), int(cy + 30))
@@ -710,35 +709,80 @@ def roman(n):
     return out
 
 
-BOOK = json.load(open(os.path.join(ROOT, "data/binder_demo.json"), encoding="utf-8"))
+def roman_n(n):
+    out = ""
+    for v, sy in [(40, "XL"), (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I")]:
+        while n >= v:
+            out += sy
+            n -= v
+    return out
+
+
+G72_ALL = G72 + ['푸르손', '마락스', '이포스', '아임', '나베리우스', '글라시아라볼라스', '부네', '로노베', '베리스', '아스타로트',
+                 '포르네우스', '포라스', '아스모데우스', '가프', '푸르푸르', '마르코시아스', '스톨라스', '페넥스', '할파스', '말파스',
+                 '라움', '포칼로르', '베파르']
+SUIT_TITLE = {"spade": "기물", "club": "함정 · 설치물", "diamond": "아이템 · 장비", "heart": "퍽 · 하우스 룰"}
+
+
+def page_list():
+    """카드 표(data/cards.json)로 마도서 면을 정한다. 한 면 8장 + 페이지 인장, 72악마는 한 면 9명."""
+    pages = []
+    for suit in ["spade", "club", "diamond", "heart"]:
+        ks = [k for k, d in CARDS.items() if d["s"] == suit and d["r"] < 4]
+        ks.sort(key=lambda k: CARDS[k]["r"])
+        chunks = [ks[i:i + 8] for i in range(0, len(ks), 8)]
+        for n, ch in enumerate(chunks):
+            pages.append({"id": f"{suit}{n + 1}", "kind": "cards", "suit": suit, "folio": roman_n(n + 1),
+                          "title": SUIT_TITLE[suit] + (f" · {roman_n(n + 1)}" if len(chunks) > 1 else ""), "slots": ch})
+    nos = {}
+    for k, d in CARDS.items():
+        if d["r"] == 4 and d.get("no"):
+            v = 0
+            rest = d["no"]
+            for sy, val in [("XL", 40), ("X", 10), ("IX", 9), ("V", 5), ("IV", 4), ("I", 1)]:
+                while rest.startswith(sy):
+                    v += val
+                    rest = rest[len(sy):]
+            nos[v] = k
+    starts = sorted({(n - 1) // 9 * 9 + 1 for n in nos})
+    for a in starts:
+        own = {str(n): nos[n] for n in range(a, a + 9) if n in nos}
+        pages.append({"id": f"lx{a}", "kind": "seals", "from": a, "title": ("왕과 공작" if a == 1 else "72악마") + f" · {roman_n(a)}–{roman_n(a + 8)}", "cards": own})
+    spreads = [[pages[i]["id"], pages[i + 1]["id"] if i + 1 < len(pages) else None] for i in range(0, len(pages), 2)]
+    return pages, spreads
+
+
+KEY_OF = {}   # 72악마 번호 → 열쇠 에픽 이름(에픽 카드의 key)
+for _k, _d in CARDS.items():
+    if _d.get("key"):
+        KEY_OF[_d["key"]] = _d["n"]
 
 
 def pages():
-    """마도서 면들. 빈 면(카드는 3D로 올림)과 카드까지 찍은 면(넘어갈 때) 두 벌."""
-    for p in BOOK["pages"]:
-        for full in (False, True):
-            mat = page_base(hash(p["id"]) % 1000)
-            if p["kind"] == "cards":
-                page_header(mat, p["drop"], p["title"], p["sub"], f'{sum(1 for s in p["slots"] if s.get("card"))} / 8')
-                for i, s in enumerate(p["slots"]):
-                    if i == 8:
-                        page_seal(mat, i, sum(1 for s in p["slots"] if s.get("card")), 8, p["folio"])
-                        continue
-                    slot_frame(mat, i, None if s.get("card") else s.get("lock", "계약 봉투"))
-                    if full and s.get("card"):
-                        paste_card(mat, s["card"], i)
-            else:
-                a = p["from"]
-                own = p["own"]
-                page_header(mat, roman(a), p["title"], "시길 원에 카드가 꽂히면 조합식이 열린다", f'{sum(1 for n in range(a, a + 9) if str(n) in own)} / 9')
-                for i in range(9):
-                    n = a + i
-                    st = "own" if str(n) in own else ("seal" if str(n) in p["keys"] else "env")
-                    sigil_ring(mat, i, roman(n), G72[n - 1], st, p["keys"].get(str(n)))
-                    if full and str(n) in own:
-                        paste_card(mat, own[str(n)], i)
-            mat.save(f'page_{p["id"]}' + ("_full" if full else ""), 4.0)
-            print("면", p["id"], full)
+    """마도서 면: 바탕·머리글·빈 칸·인장·시길 원만 굽는다. 카드·장 수·자물쇠는 게임에서 3D로 올린다."""
+    pl, spreads = page_list()
+    json.dump({"pages": pl, "spreads": spreads}, open(os.path.join(ROOT, "data/binder_pages.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    for p in pl:
+        mat = page_base(hash(p["id"]) % 1000)
+        if p["kind"] == "cards":
+            page_header(mat, "s-" + p["suit"], p["title"], f"FOLIVM {p['folio']} · 한 면 8장 + 페이지 인장", "")
+            for i in range(8):
+                slot_frame(mat, i, "" if i < len(p["slots"]) else "확장팩")
+            page_seal(mat, 8, 0, 8, p["folio"])
+        else:
+            a = p["from"]
+            page_header(mat, roman_n(a), p["title"], "시길 원에 카드가 꽂히면 조합식이 열린다", "")
+            for i in range(9):
+                n = a + i
+                nm = G72_ALL[n - 1] if n - 1 < len(G72_ALL) else "?"
+                st = "seal" if nm in KEY_OF else "env"
+                sigil_ring(mat, i, roman_n(n), nm, st, KEY_OF.get(nm))
+        mat.save(f'page_{p["id"]}', 4.0)
+        print("면", p["id"])
+    mat = page_base(5)
+    mat.gold(place(symbol("emblem", (360, 468), stroke=2.0), PW, PH, PW // 2 - 180, 240) * 0.6, 0.4)
+    mat.paint(text_mask("다음 확장팩에서 이어진다", F_SERIF(28), w=PW, h=PH, xy=(PW / 2, 780), anchor="mm"), color=MUTE)
+    mat.save("page_end", 4.0)
 
 
 def page_edge():
@@ -844,16 +888,50 @@ def tally(n_on, total=10):
     mat.save("tally", 5.0)
 
 
+def receipt():
+    w, h = 720, 980
+    mat = Mat(w, h, rough=0.85)
+    n = noise(w, h, 90, 12, 4)
+    mat.alb[:] = np.array([0.13, 0.1, 0.085])[None, None, :] * (0.8 + 0.4 * n[..., None])
+    mat.alpha = rrect(w, h, 0, 0, w - 1, h - 1, 6)
+    mat.gold(rrect(w, h, 22, 22, w - 23, h - 23, 4, width=2), 0.5)
+    mat.gold(rrect(w, h, 32, 32, w - 33, h - 33, 2, width=1), 0.3)
+    mat.gold(text_mask("MARKER", F_DECO(64), w=w, h=h, xy=(w / 2, 100), anchor="mm", spacing=4), 0.9)
+    mat.paint(text_mask("하우스 차용 정산서", F_SANS(20), w=w, h=h, xy=(w / 2, 152), anchor="mm"), color=MUTE)
+    yy = np.zeros((h, w), np.float32)
+    for k in range(6):
+        y = 250 + k * 92
+        yy[y + 40:y + 41, 60:w - 60] = 1
+    mat.gold(yy * 0.4, 0.1)
+    mat.gold(rrect(w, h, 60, 820, w - 60, 822, 1), 0.3)
+    mat.save("receipt", 4.0)
+
+
 def props():
     plaque("plaque_climb", "탑 오르기", "I → L", 620, 170, 60)
     plaque("plaque_vault", "하우스 금고", "", 400, 110, 40)
     plaque("plaque_binder", "LXXII 마도서", "", 400, 110, 40)
-    claim("claim_1", "CLAIM · I", "결사 유닛만으로 10층", "0 / 10층", "+6 칩")
-    claim("claim_2", "CLAIM · II", "요트 족보 3번", "1 / 3", "+4 칩")
-    claim("claim_3", "CLAIM · III", "72악마 없이 20층 보스", "—", "하트 봉투")
-    coin("coin_vip", "V")
+    plaque("plaque_all", "모두 까기", "", 400, 110, 40)
+    rules = json.load(open(os.path.join(ROOT, "data/meta_rules.json"), encoding="utf-8"))
+    for i, c in enumerate(rules["claims"]):
+        claim("claim_" + c["id"], "CLAIM · " + roman_n(i + 1), c["title"], "", c["reward_text"])
+    for v in range(1, 11):
+        coin(f"coin_vip{v}", roman_n(v))
     coin("chip_black", "LXXII", black=True)
-    tally(7)
+    for n in range(11):
+        tally(n)
+        os.replace(os.path.join(OUT, "tally.png"), os.path.join(OUT, f"tally{n}.png"))
+        os.replace(os.path.join(OUT, "tally_m.png"), os.path.join(OUT, f"tally{n}_m.png"))
+        os.replace(os.path.join(OUT, "tally_n.png"), os.path.join(OUT, f"tally{n}_n.png"))
+    for name, col, txt in [("wax_ban", (0.55, 0.09, 0.07), "금지"), ("wax_pin", (0.86, 0.64, 0.26), "고정"), ("wax_perk", (0.36, 0.10, 0.29), "시작")]:
+        sz = 160
+        m2 = Mat(sz, sz)
+        emb = text_mask(txt, F_SERIF(34), w=sz, h=sz, xy=(sz / 2, sz / 2 + 2), anchor="mm")
+        m2.alpha = wax(m2, sz / 2, sz / 2, 70, col, emb, seed=len(name))
+        if name == "wax_pin":
+            m2.metal = m2.alpha * 0.9
+        m2.save(name, 5.0)
+    receipt()
     sg = symbol("sigil", (1024, 1024), stroke=2.2)
     Image.fromarray((np.dstack([sg, sg, sg]) * 255).astype(np.uint8), "RGB").save(os.path.join(OUT, "sigil_glow.png"))
     print("테이블 물건")
