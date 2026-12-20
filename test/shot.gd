@@ -113,6 +113,7 @@ func _play() -> void:
 	s = _main.state()
 	_expect(s["roster"][1] == Vector2i(1, 3), "대기석에서 전장으로 올라가지 않음: %s" % s["roster"][1])
 
+	_expect(not _main.btn_reset.disabled, "유닛을 옮겼는데 배치 초기화가 꺼져 있음")
 	# 설치물: 상점에서 하나 사서(자동으로 놓이고 골라진 상태) 다른 칸으로 옮긴다.
 	_main.run.gold += 10  # 검증용
 	_main._refresh()

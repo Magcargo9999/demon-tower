@@ -142,7 +142,7 @@ func _check_strings() -> String:
 		for f: String in ["name", "mark", "skill"]:
 			used["unit.%s.%s" % [id, f]] = true
 	for id: String in Data.balance()["installs"]["types"]:
-		for f: String in ["name", "mark", "desc"]:
+		for f: String in ["name", "mark", "desc", "short"]:
 			used["inst.%s.%s" % [id, f]] = true
 	for r: String in ["melee", "mid", "ranged"]:
 		used["role." + r] = true

@@ -7,9 +7,9 @@ const Data := preload("res://src/data.gd")
 const Run := preload("res://src/logic/run.gd")
 const Battle := preload("res://src/logic/battle.gd")
 
-const TW := 96.0           # 타일 가로
-const TH := 48.0           # 타일 세로
-const ORIGIN := Vector2(496, 122)  # 전장 (0,0)의 화면 좌표
+const TW := 80.0           # 타일 가로
+const TH := 40.0           # 타일 세로
+const ORIGIN := Vector2(472, 150)  # 전장 (0,0)의 화면 좌표. 왼쪽 버튼과 오른쪽 기둥 사이에 들어간다(와이어프레임 v0.3)
 const BODY := 24.0         # 유닛 몸통 중심의 높이
 
 var run: Run = null
@@ -109,6 +109,7 @@ func _draw() -> void:
 	_draw_installs()
 	var list: Array[Dictionary] = []
 	var ghosts: Array[Battle.Unit] = []
+	var fallen: Array[Vector2] = []  # 쓰러진 결사가 남긴 자리
 	if run.battle != null:
 		for u in run.battle.units:
 			if not _drawn.has(u.id):
@@ -116,20 +117,27 @@ func _draw() -> void:
 			var d: Dictionary = _drawn[u.id]
 			if not u.alive and not u.gone:
 				ghosts.append(u)
+			if u.gone:
+				fallen.append(d["pos"])
 			if d["fade"] <= 0.0:
 				continue
-			list.append({"pip": u.pip, "type": u.type, "team": u.team, "pos": d["pos"], "hp": float(u.hp) / u.max_hp, "gauge": u.skill_ratio(), "alpha": d["fade"], "flash": d["flash"] > 0.0, "selected": false})
+			list.append({"pip": u.pip, "type": u.type, "team": u.team, "pos": d["pos"], "hp": float(u.hp) / u.max_hp, "gauge": u.skill_ratio(), "alpha": d["fade"], "flash": d["flash"] > 0.0, "selected": false, "pact": u.team == 0 and not u.soul})
 	else:
 		for i in run.roster.size():
 			var u := run.roster[i]
 			if u["c"] < 0 or i == drag_idx:
 				continue
-			list.append({"pip": u["pip"], "type": u["type"], "team": 0, "pos": Vector2(u["c"] + 0.5, u["r"] + 0.5), "hp": -1.0, "gauge": 0.0, "alpha": 1.0, "flash": false, "selected": i == selected})
+			list.append({"pip": u["pip"], "type": u["type"], "team": 0, "pos": Vector2(u["c"] + 0.5, u["r"] + 0.5), "hp": -1.0, "gauge": 0.0, "alpha": 1.0, "flash": false, "selected": i == selected, "pact": not u["soul"]})
 		for e in run.enemies:
 			list.append({"type": e["type"], "team": 1, "pos": Vector2(e["x"], e["y"]), "hp": -1.0, "gauge": 0.0, "alpha": 0.85, "flash": false, "selected": false})
 	list.sort_custom(func(p: Dictionary, q: Dictionary) -> bool: return p["pos"].x + p["pos"].y < q["pos"].x + q["pos"].y)
 	for g in ghosts:
 		_draw_ghost(g)
+	for f in fallen:
+		var m := to_screen(f.x, f.y) - Vector2(0, BODY * 0.6)
+		draw_line(m + Vector2(-9, -9), m + Vector2(9, 9), T.BLOOD_BRIGHT, 3.0, true)
+		draw_line(m + Vector2(9, -9), m + Vector2(-9, 9), T.BLOOD_BRIGHT, 3.0, true)
+		_text_center(T.FONT_BODY_BOLD, m - Vector2(0, 20), Data.t("battle.gone"), 13, T.BLOOD_BRIGHT)
 	for u in list:
 		_draw_unit(u)
 	_draw_fx()
@@ -214,6 +222,8 @@ func _draw_unit(u: Dictionary) -> void:
 
 	draw_set_transform(foot, 0.0, Vector2(1.0, 0.45))
 	draw_circle(Vector2.ZERO, 20.0, Color(0, 0, 0, 0.45 * alpha))
+	if u.get("pact", false):  # 결사: 발밑 빨간 테
+		draw_arc(Vector2.ZERO, 22.0, 0.0, TAU, 40, _a(T.BLOOD_BRIGHT, alpha), 3.0, true)
 	if u["selected"]:
 		draw_arc(Vector2.ZERO, 28.0, 0.0, TAU, 40, T.GOLD_BRIGHT, 2.5, true)
 	draw_set_transform(Vector2.ZERO)

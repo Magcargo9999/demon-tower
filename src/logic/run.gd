@@ -28,6 +28,7 @@ var installs: Array[Dictionary] = []  # 놓은 설치물 {type, c, r, paid}. 맵
 var shop: Array[String] = []  # 이번 층 상점에 진열된 설치물 종류
 var last_altar := 0  # 이번 판 피의 제단 정수
 var battle_ids: Array[int] = []  # 편성 순서 → 전투 유닛 id(출전하지 않았으면 -1)
+var _layout: Array = []  # 이번 층 정비를 시작할 때의 유닛 자리 [c, r] (배치 초기화용)
 
 
 func _init(run_seed: int) -> void:
@@ -41,6 +42,7 @@ func _init(run_seed: int) -> void:
 		roster[-1]["soul"] = true  # 시작 3마리는 계약을 맺은 채 온다
 	enemies = Battle.roll_enemies(_floor_seed(), floor_no)
 	_roll_shop()
+	_save_layout()
 
 
 static func _unit(type: String, pip: int, c: int, r: int) -> Dictionary:
@@ -337,7 +339,34 @@ func next_floor() -> bool:
 	battle = null
 	enemies = Battle.roll_enemies(_floor_seed(), floor_no)
 	_roll_shop()
+	_save_layout()
 	phase = "deploy"
+	return true
+
+
+## 정비를 시작할 때의 자리를 적어 둔다.
+func _save_layout() -> void:
+	_layout.clear()
+	for u in roster:
+		_layout.append([u["c"], u["r"]])
+
+
+## 유닛 자리를 이번 층 정비를 시작할 때로 되돌릴 수 있는가. 승급으로 유닛 수가 바뀌면 못 한다.
+func can_reset_layout() -> bool:
+	if phase != "deploy" or _layout.size() != roster.size():
+		return false
+	for i in roster.size():
+		if roster[i]["c"] != _layout[i][0] or roster[i]["r"] != _layout[i][1]:
+			return true
+	return false
+
+
+func reset_layout() -> bool:
+	if not can_reset_layout():
+		return false
+	for i in roster.size():
+		roster[i]["c"] = _layout[i][0]
+		roster[i]["r"] = _layout[i][1]
 	return true
 
 
