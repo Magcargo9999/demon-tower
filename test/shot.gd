@@ -217,6 +217,10 @@ var _ritual_done := false
 func _ritual() -> void:
 	var rt = _main._ritual
 	_expect(rt.visible, "보스 요트 뒤에 계승 의식 화면이 안 뜸")
+	# 디버그 패널(960 검증에서 켬)이 계승 의식의 가진 것 칸을 가려서, 의식 동안은 접는다
+	var dbg: bool = _main.debug_on
+	_main.debug_on = false
+	_main._debug.visible = false
 	await _frames(3)
 	await _shot("6-계승의식")
 	var kept0: int = _main.run.keep.size()
@@ -248,6 +252,7 @@ func _ritual() -> void:
 	_expect(_main.state()["phase"] == "deploy" and _main.state()["floor"] == fl, "이어하기가 저장한 층으로 돌아오지 않음")
 	await _click(Vector2(620, 300))
 	_expect(not rt.banner.visible, "소개 띠를 눌러도 접히지 않음")
+	_main.debug_on = dbg
 	_ritual_done = true
 
 
