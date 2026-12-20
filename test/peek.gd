@@ -42,10 +42,12 @@ func _play() -> void:
 		await _shot("2-deploy")
 	_main.run.gold += 20
 	_main._refresh()
+	_main._tabs.open(2)  # 상점 탭(와이어프레임 v0.5)
 	for k in 2:
-		if _main.btn_buys.size() > 0 and not _main.btn_buys[0].disabled:
-			_main.btn_buys[0].pressed.emit()
+		if _main._tabs.btn_buys.size() > 0 and not _main._tabs.btn_buys[0].disabled:
+			_main._tabs.btn_buys[0].pressed.emit()
 			await _frames(2)
+	_main._tabs.open(0)
 	if _want("deploy"):
 		await _shot("2-deploy-props")
 	_main.btn_fight.pressed.emit()

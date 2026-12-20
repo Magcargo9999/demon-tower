@@ -99,7 +99,32 @@ func _play() -> void:
 	# 첫 유닛을 눌러 고른 뒤 (0,5) 칸으로 옮긴다.
 	var first: Vector2i = s["roster"][0]
 	await _click(_main.cell_center(first.x, first.y))
+	_expect(_main._pop.visible, "유닛을 눌러도 말풍선이 안 뜸")
 	await _shot("2-배치")
+	# 말풍선의 "상세" → 유닛 상세 화면 → "← 배치로"
+	await _click_button(_main.btn_detail)
+	_expect(_main._tabs.covering() and _main._tabs.detail, "상세를 눌러도 유닛 상세 화면이 안 뜸")
+	await _shot("2a-유닛상세")
+	await _click_button(_main._tabs.btn_back)
+	_expect(not _main._tabs.covering() and _main.btn_fight.visible, "유닛 상세에서 배치로 돌아오지 않음")
+	_expect(_main.selected >= 0, "상세에서 돌아오면 고른 유닛이 풀림")
+	# 위쪽 탭: 정찰, 족보(세 쪽), 계약서. 탭 화면에는 전투 시작이 없다.
+	await _click_button(_main._tabs.btn_tabs[1])
+	_expect(_main._tabs.tab == 1 and not _main.btn_fight.visible, "정찰 탭이 안 열리거나 전투 시작이 남아 있음")
+	await _shot("2f-정찰")
+	await _click_button(_main._tabs.btn_tabs[5])
+	await _shot("2g-족보-편성")
+	await _click_button(_main._tabs.btn_books[1])
+	_expect(_main._tabs.book_sub == 1, "족보 탭 안의 요트 쪽이 안 열림")
+	await _shot("2g2-족보-요트")
+	await _click_button(_main._tabs.btn_books[2])
+	await _shot("2g3-족보-눈")
+	await _click_button(_main._tabs.btn_tabs[3])
+	await _shot("2g4-계약서")
+	await _click_button(_main._tabs.btn_tabs[0])
+	_expect(_main._tabs.tab == 0 and _main.btn_fight.visible, "배치 탭으로 돌아오지 않음")
+	if _main.selected < 0:
+		await _click(_main.cell_center(first.x, first.y))
 	await _click(_main.cell_center(0, 5))
 	s = _main.state()
 	_expect(s["roster"][0] == Vector2i(0, 5), "눌러서 옮긴 자리가 틀림: %s" % s["roster"][0])
@@ -120,9 +145,12 @@ func _play() -> void:
 	# 설치물: 상점에서 하나 사서(자동으로 놓이고 골라진 상태) 다른 칸으로 옮긴다.
 	_main.run.gold += 10  # 검증용
 	_main._refresh()
-	await _click_button(_main.btn_buys[0])
+	await _click_button(_main._tabs.btn_tabs[2])
+	await _shot("2h-상점")
+	await _click_button(_main._tabs.btn_buys[0])
 	_expect(_main.run.installs.size() == 1 and _main.sel_inst == 0, "설치물을 사도 놓이지 않음")
-	_expect(_main.btn_contract.visible, "설치물을 골랐는데 팔기 버튼이 없음")
+	await _click_button(_main._tabs.btn_tabs[0])
+	_expect(_main._pop.visible and _main.btn_contract.visible, "설치물을 골랐는데 말풍선에 팔기 버튼이 없음")
 	await _shot("2c-설치물")
 	await _click(_main.cell_center(3, 5))
 	_expect(_main.run.installs[0]["c"] == 3 and _main.run.installs[0]["r"] == 5, "설치물을 눌러 옮기지 못함")
@@ -192,6 +220,11 @@ func _yacht(first: bool) -> void:
 		return
 	if first:
 		await _shot("4b-요트-굴리기전")
+		await _click_button(_main.btn_table)
+		_expect(_main._ytable.visible, "족보표 보기를 눌러도 족보표 화면이 안 뜸")
+		await _shot("4e-요트-족보표")
+		await _click_button(_main.btn_table_back)
+		_expect(not _main._ytable.visible, "족보표에서 주사위로 돌아오지 않음")
 		await _click_button(_main.btn_bet_up)
 		_expect(_main.run.yacht.bet == 1, "잭팟 + 버튼이 눌리지 않음")
 	await _click_button(_main.btn_roll)
@@ -228,6 +261,9 @@ func _ritual() -> void:
 	_expect(_main.run.keep.size() == kept0 + 1, "가진 것을 눌러도 계승 칸에 안 올라감")
 	if rt.btn_items.size() > 1:
 		await _click_button(rt.btn_items[1])
+	await _shot("6a-계승-데려갈것")
+	await _click_button(rt.btn_next)
+	_expect(rt.step == 2 and not rt.btn_perks.is_empty(), "다음: 퍽 보기를 눌러도 퍽 단계로 안 감")
 	for b: Button in rt.btn_perks:
 		if not b.disabled:
 			var g: int = _main.run.gold

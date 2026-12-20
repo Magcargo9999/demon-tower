@@ -1,5 +1,6 @@
 extends Control
-## 계승 의식(S6)과 새 맵 소개 띠(S7). 와이어프레임 v0.4(/mnt/project-files/ui/wireframes-v0.4.html)를 따른다.
+## 계승 의식(S6)과 새 맵 소개 띠(S7). 와이어프레임 v0.4(/mnt/project-files/ui/wireframes-v0.4.html)를 따르고,
+## v0.5(화면 나누기)에 따라 의식을 두 단계로 나눈다: ① 데려갈 것 고르기 → ② 퍽 사기. 남겨질 것 합계는 두 단계 모두 위에 한 줄.
 ## 그리기 도구(_label, _button, _roster_card, _chip)는 main.gd 것을 빌려 쓴다. 규칙은 전부 run.gd에 있다.
 ## 72악마 승천(S6b)은 72악마 교환이 들어올 때 같이 붙인다(지금은 오를 악마가 없다).
 
@@ -8,7 +9,10 @@ const Data := preload("res://src/data.gd")
 const Battle := preload("res://src/logic/battle.gd")
 
 var host: Control  # main.gd
-var btn_finish: Button
+var btn_finish: Button  # ② 퍽 단계의 주 버튼
+var btn_next: Button  # ① 데려갈 것 단계의 주 버튼(다음: 퍽 보기)
+var btn_prev: Button  # ② → ①
+var step := 1
 var btn_perks: Array[Button] = []
 var btn_items: Array[Button] = []  # 가진 것 카드(유닛 먼저, 설치물 뒤)
 var btn_slots: Array[Button] = []
@@ -25,7 +29,7 @@ func setup(main: Control) -> void:
 	size = Vector2(1280, 648)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	var bg := ColorRect.new()
-	bg.color = Color(T.INK, 0.97)
+	bg.color = T.INK  # 불투명: 아래 대기석이 비치지 않게
 	bg.size = size
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(bg)
@@ -36,6 +40,23 @@ func setup(main: Control) -> void:
 	btn_finish.custom_minimum_size = Vector2(416, 84)
 	btn_finish.size = Vector2(416, 84)
 	btn_finish.pressed.connect(_on_finish)
+	btn_next = host._button(self, "primary", Vector2(840, 548))
+	btn_next.custom_minimum_size = Vector2(416, 84)
+	btn_next.size = Vector2(416, 84)
+	btn_next.text = Data.t("ritual.toPerks")
+	btn_next.pressed.connect(func() -> void:
+		step = 2
+		host._sfx.play("click")
+		host._refresh())
+	btn_prev = host._button(self, "small", Vector2(24, 566))
+	btn_prev.custom_minimum_size = Vector2(180, 52)
+	btn_prev.size = Vector2(180, 52)
+	btn_prev.text = Data.t("ritual.prev")
+	btn_prev.pressed.connect(func() -> void:
+		step = 1
+		_confirm = false
+		host._sfx.play("click")
+		host._refresh())
 	visible = false
 
 
@@ -44,6 +65,7 @@ func refresh() -> void:
 	visible = run != null and run.phase == "ritual"
 	if not visible:
 		_confirm = false
+		step = 1
 		return
 	for c in _body.get_children():
 		_body.remove_child(c)
@@ -52,16 +74,47 @@ func refresh() -> void:
 	btn_items.clear()
 	btn_slots.clear()
 	host._label(_body, Data.t("ritual.title"), T.FONT_TITLE, 26, T.BONE, Vector2(24, 8))
-	host._label(_body, Data.t("ritual.sub"), T.FONT_BODY, 13, T.BONE_DIM, Vector2(24, 44))
-	_build_slots(run)
-	_build_owned(run)
+	_build_steps()
 	_build_left(run)
-	_build_perks(run)
+	btn_next.visible = step == 1
+	btn_finish.visible = step == 2
+	btn_prev.visible = step == 2
+	if step == 1:
+		host._label(_body, Data.t("ritual.sub"), T.FONT_BODY, 13, T.BONE_DIM, Vector2(24, 44))
+		_build_slots(run)
+		_build_owned(run)
+		btn_next.disabled = not run.can_finish_ritual()
+	else:
+		_build_perks(run)
 	var empty: int = run.ritual_slots - run.keep.size()
 	btn_finish.disabled = not run.can_finish_ritual()
 	btn_finish.text = Data.t("ritual.finishEmpty", {"n": empty}) if _confirm and empty > 0 else Data.t("ritual.finish", {"n": run.map_no() + 2})
 	var warn := Data.t("ritual.needUnit") if not run.can_finish_ritual() else (Data.t("ritual.emptyWarn", {"n": empty}) if _confirm and empty > 0 else "")
 	_warn = host._label(_body, warn, T.FONT_BODY_BOLD, 12, T.BLOOD_BRIGHT, Vector2(840, 522))
+
+
+## 제목 옆 단계 표시: ① 데려갈 것 → ② 퍽. 지금 단계만 밝게.
+func _build_steps() -> void:
+	var x := 170.0
+	for n in 2:
+		var on := step == n + 1
+		var dot := Panel.new()
+		var sb := T.box(T.BONE if on else Color(0, 0, 0, 0), T.BONE if on else T.STONE_2)
+		sb.set_corner_radius_all(12)
+		dot.add_theme_stylebox_override("panel", sb)
+		dot.position = Vector2(x, 14)
+		dot.size = Vector2(24, 24)
+		dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_body.add_child(dot)
+		var num: Label = host._label(dot, str(n + 1), T.FONT_BODY_BOLD, 13, T.INK if on else T.BONE_DIM)
+		num.size = dot.size
+		num.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		num.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		var l: Label = host._label(_body, Data.t("ritual.step%d" % (n + 1)), T.FONT_BODY_BOLD, 14, T.BONE if on else T.BONE_DIM, Vector2(x + 32, 16))
+		x += 32.0 + l.get_minimum_size().x + 16.0
+		if n == 0:
+			host._label(_body, "→", T.FONT_BODY, 14, T.BONE_DIM, Vector2(x, 16))
+			x += 30.0
 
 
 func _build_slots(run) -> void:
@@ -108,7 +161,7 @@ func _build_owned(run) -> void:
 	var box := Panel.new()
 	box.add_theme_stylebox_override("panel", T.box(Color(T.INK_2, 0.6), T.STONE_2))
 	box.position = Vector2(24, 224)
-	box.size = Vector2(792, 316)
+	box.size = Vector2(1232, 316)
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_body.add_child(box)
 	host._label(box, Data.t("ritual.owned"), T.FONT_BODY_BOLD, 14, T.BONE, Vector2(12, 8))
@@ -121,7 +174,7 @@ func _build_owned(run) -> void:
 	for n in items.size():
 		var k: String = items[n][0]
 		var i: int = items[n][1]
-		var at := Vector2(12 + (n % 5) * 156, 40 + (n / 5) * 92)
+		var at := Vector2(12 + (n % 7) * 172, 40 + (n / 7) * 92)
 		var cell := Control.new()
 		cell.position = at
 		cell.size = Vector2(148, 88)
@@ -147,44 +200,47 @@ func _build_owned(run) -> void:
 		btn_items.append(b)
 
 
+## 남겨질 것 한 줄: 두 단계 모두 위쪽에 따라다닌다.
 func _build_left(run) -> void:
 	var lo: Dictionary = run.leftover()
 	var p := Panel.new()
 	p.add_theme_stylebox_override("panel", T.box(T.INK_2, T.STONE_2, 1))
-	p.position = Vector2(24, 548)
-	p.size = Vector2(792, 84)
+	p.position = Vector2(440, 8)
+	p.size = Vector2(816, 40)
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_body.add_child(p)
-	host._label(p, Data.t("ritual.left"), T.FONT_BODY_BOLD, 14, T.BONE, Vector2(14, 8))
-	var line := Data.t("ritual.leftUnits", {"n": lo["units"], "e": lo["essence"]}) + " " + Data.t("ritual.leftTiers", {"a": lo["byTier"][0], "b": lo["byTier"][1], "c": lo["byTier"][2]}) + "    " + Data.t("ritual.leftInst", {"n": lo["installs"], "g": lo["gold"]})
-	host._label(p, line, T.FONT_BODY, 13, T.GOLD_BRIGHT, Vector2(14, 32))
-	host._label(p, Data.t("ritual.next", {"e0": run.essence, "e1": run.essence + lo["essence"], "g0": run.gold, "g1": run.gold + lo["gold"]}), T.FONT_BODY, 12, T.BONE_DIM, Vector2(14, 56))
+	var l: Label = host._label(p, Data.t("ritual.leftLine", {"n": lo["units"], "e": lo["essence"], "i": lo["installs"], "g": lo["gold"], "e1": run.essence + lo["essence"], "g1": run.gold + lo["gold"]}), T.FONT_BODY, 13, T.GOLD_BRIGHT, Vector2(14, 0))
+	l.size = Vector2(788, 40)
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.clip_text = true
 
 
+## ② 퍽: 세 장을 크게. 하나도 안 사도 된다.
 func _build_perks(run) -> void:
-	host._label(_body, Data.t("ritual.perks"), T.FONT_BODY_BOLD, 14, T.BONE, Vector2(840, 70))
-	host._label(_body, Data.t("ritual.perksHint"), T.FONT_BODY, 12, T.BONE_DIM, Vector2(840, 92))
+	host._label(_body, Data.t("ritual.perks"), T.FONT_BODY_BOLD, 14, T.BONE, Vector2(24, 64))
+	host._label(_body, Data.t("ritual.perksHint"), T.FONT_BODY, 12, T.BONE_DIM, Vector2(250, 66))
 	for i in run.perk_offer.size():
 		var id: String = run.perk_offer[i]
 		var owned: bool = run.has_perk(id)
 		var ok: bool = run.can_buy_perk(i)
 		var p := Panel.new()
 		p.add_theme_stylebox_override("panel", T.box(T.INK_2, T.GOLD if owned else T.STONE_2, 2 if owned else 1))
-		p.position = Vector2(840, 118 + i * 116)
-		p.size = Vector2(416, 106)
+		p.position = Vector2(24 + i * 416, 98)
+		p.size = Vector2(400, 400)
 		p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		p.modulate.a = 1.0 if (owned or ok) else 0.6
 		_body.add_child(p)
-		host._label(p, Data.t("perk.%s.name" % id), T.FONT_TITLE, 17, T.GOLD_BRIGHT if owned else T.BONE, Vector2(14, 10))
-		var d: Label = host._label(p, Data.t("perk.%s.desc" % id), T.FONT_BODY, 12, T.BONE_DIM, Vector2(14, 38))
+		host._label(p, Data.t("perk.%s.name" % id), T.spaced(T.FONT_TITLE, 2), 26, T.GOLD_BRIGHT if owned else T.BONE, Vector2(24, 28))
+		var d: Label = host._label(p, Data.t("perk.%s.desc" % id), T.FONT_BODY, 15, T.BONE, Vector2(24, 84))
 		d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		d.custom_minimum_size = Vector2(256, 0)
-		d.size = Vector2(256, 36)
-		host._label(p, Data.t("ritual.perkKeep"), T.FONT_BODY, 11, Color(T.BONE_DIM, 0.8), Vector2(14, 80))
+		d.custom_minimum_size = Vector2(352, 0)
+		d.size = Vector2(352, 120)
+		host._label(p, Data.t("ritual.perkKeep"), T.FONT_BODY, 12, Color(T.BONE_DIM, 0.8), Vector2(24, 250))
 		if not owned and not ok:
-			host._label(p, Data.t("ritual.poor"), T.FONT_BODY_BOLD, 11, T.BLOOD_BRIGHT, Vector2(290, 40))
-		var b: Button = host._button(p, "small", Vector2(286, 60))
-		b.custom_minimum_size = Vector2(118, 34)
-		b.size = Vector2(118, 34)
+			host._label(p, Data.t("ritual.poor"), T.FONT_BODY_BOLD, 12, T.BLOOD_BRIGHT, Vector2(24, 290))
+		var b: Button = host._button(p, "small", Vector2(24, 320))
+		b.custom_minimum_size = Vector2(352, 52)
+		b.size = Vector2(352, 52)
 		b.text = Data.t("ritual.bought") if owned else Data.t("ritual.buy", {"n": run.perk_cost(id)})
 		b.disabled = owned or not ok
 		b.pressed.connect(func() -> void:

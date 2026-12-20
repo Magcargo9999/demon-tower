@@ -139,6 +139,9 @@ func _check_strings() -> String:
 	for t in 3:
 		used["tier.%d" % t] = true
 		used["intel.%d" % t] = true
+		used["intel.desc.%d" % t] = true
+	for n in [1, 2]:
+		used["ritual.step%d" % n] = true
 	for id: String in Data.balance()["units"]:
 		for f: String in ["name", "mark", "skill"]:
 			used["unit.%s.%s" % [id, f]] = true

@@ -1,6 +1,7 @@
 extends Control
 ## 화면 흐름: 타이틀 → 정비·배치 → 전투 → 결과 → (다음 층 / 다시 등반)
-## 화면 구성은 /mnt/project-files/ui/wireframes-v0.3.html 의 S1, S2, S4를 따른다.
+## 화면 구성은 /mnt/project-files/ui/wireframes-v0.5.html 을 따른다(한 화면 = 한 가지 일).
+## 정비는 위쪽 탭(배치·정찰·상점·계약서·성좌·족보, prep_tabs.gd)으로 나누고, 배치 탭에는 전장·대기석·편성 족보 한 줄·전투 시작만 둔다.
 ## 화면은 1280×720 기준으로 코드에서 조립한다. 색·글꼴은 tokens.gd, 문구는 strings.json에서만 온다.
 
 const T := preload("res://src/ui/tokens.gd")
@@ -13,6 +14,7 @@ const Battle := preload("res://src/logic/battle.gd")
 const Art := preload("res://src/ui/art.gd")
 const Dice3D := preload("res://src/ui/dice3d.gd")
 const Ritual := preload("res://src/ui/ritual.gd")
+const PrepTabs := preload("res://src/ui/prep_tabs.gd")
 
 const SPEEDS := [1, 2, 4]
 
@@ -201,16 +203,20 @@ var btn_merge_cancel: Button
 var btn_merge_pips: Array[Button] = []
 var btn_contract: Button
 var sel_inst := -1
-var _shop: Control
-var btn_buys: Array[Button] = []
-var _combo_box: Panel
-var _sel_box: Panel
-var _sel_body: Control
+var _tabs: PrepTabs  # 정비 위쪽 탭과 탭 화면들, 유닛 상세
+var _pop: Panel  # 누른 유닛·설치물 옆 작은 말풍선(배치 탭)
+var _pop_body: Control
+var _pop_tail: Line2D
+var btn_detail: Button
+var _tags: Control  # 배치 탭: 적 머리 위 지능 숫자
+var btn_combo: Button  # 배치 탭 아래 줄의 편성 족보 한 줄(누르면 족보 탭)
 var _map: Label
 var _pin: Panel
-var btn_book: Button
-var btn_patron: Button
 var btn_reset: Button
+var _ytable: Control  # 요트 족보표 화면(굴리기 화면과 따로)
+var btn_table: Button
+var btn_table_back: Button
+var _ynext: Label
 
 
 func _ready() -> void:
@@ -388,16 +394,6 @@ func _build_game() -> void:
 	pl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 
-	# 패널로 가는 길은 계약서와 성좌 둘뿐(와이어프레임 v0.2). 아직 패널이 없어 꺼 둔다.
-	btn_book = _button(_game, "small", Vector2(32, 86))
-	btn_book.custom_minimum_size = Vector2(190, 44)
-	btn_book.text = Data.t("deploy.book")
-	btn_book.disabled = true
-	btn_patron = _button(_game, "small", Vector2(32, 138))
-	btn_patron.custom_minimum_size = Vector2(190, 44)
-	btn_patron.text = Data.t("deploy.patron")
-	btn_patron.disabled = true
-
 	# 킬 점수와 시간(전투 중에만 보인다)
 	_score = Control.new()
 	_score.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -428,7 +424,7 @@ func _build_game() -> void:
 	_rect(_score, T.BLOOD_BRIGHT, Vector2(520 + frenzy_w, 112), Vector2(2, 14))
 	_label(_score, Data.t("battle.frenzy", {"n": int(b["frenzySec"])}), T.FONT_BODY, 11, T.BLOOD_BRIGHT, Vector2(526 + frenzy_w, 124))
 
-	# 오른쪽 위 카드: 정비 때는 이번 층 정보, 전투 때는 중계
+	# 오른쪽 위 카드: 전투 중계(정비 때의 이번 층 정보는 정찰 탭으로 옮겼다)
 	_info = Panel.new()
 	_info.add_theme_stylebox_override("panel", T.box(Color(T.INK_2, 0.92), T.STONE_2))
 	_info.position = Vector2(968, 86)
@@ -442,23 +438,36 @@ func _build_game() -> void:
 	_strip = Control.new()
 	_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_game.add_child(_strip)
-	# 오른쪽 기둥(정비): 이번 층 → 편성 족보 → 고른 것. 혼 계약·팔기는 고른 것 칸 안에만 있다.
-	_combo_box = Panel.new()
-	_combo_box.add_theme_stylebox_override("panel", T.box(Color(T.INK_2, 0.92), T.STONE_2))
-	_combo_box.position = Vector2(968, 290)
-	_combo_box.size = Vector2(280, 84)
-	_combo_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_game.add_child(_combo_box)
-	_sel_box = Panel.new()
-	_sel_box.position = Vector2(968, 382)
-	_sel_box.size = Vector2(280, 158)
-	_game.add_child(_sel_box)
-	_sel_body = Control.new()
-	_sel_body.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_sel_box.add_child(_sel_body)
-	btn_contract = _button(_sel_box, "small", Vector2(12, 116))
-	btn_contract.custom_minimum_size = Vector2(256, 32)
-	btn_contract.size = Vector2(256, 32)
+	# 배치 탭: 적 머리 위 지능 숫자(설명은 정찰 탭에)
+	_tags = Control.new()
+	_tags.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_game.add_child(_tags)
+	# 아래 줄 가운데: 편성 족보 한 줄. 누르면 족보 탭이 열린다
+	btn_combo = Button.new()
+	btn_combo.flat = true
+	btn_combo.focus_mode = Control.FOCUS_NONE
+	btn_combo.position = Vector2(672, 606)
+	btn_combo.size = Vector2(376, 104)
+	btn_combo.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn_combo.pressed.connect(func() -> void: _tabs.open(PrepTabs.BOOK))
+	_game.add_child(btn_combo)
+	# 누른 유닛·설치물 옆 말풍선: 보조 버튼(혼 계약 / 팔기)과 "상세"는 여기 안에만 있다
+	_pop_tail = Line2D.new()
+	_pop_tail.width = 2.0
+	_pop_tail.default_color = Color(T.GOLD, 0.8)
+	_game.add_child(_pop_tail)
+	_pop = Panel.new()
+	_pop.add_theme_stylebox_override("panel", T.box(Color(T.INK_2, 0.96), T.GOLD, 2))
+	_pop.size = Vector2(300, 112)
+	_pop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_game.add_child(_pop)
+	_pop_body = Control.new()
+	_pop_body.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pop.add_child(_pop_body)
+	btn_contract = _button(_pop, "small", Vector2(12, 70))
+	btn_contract.custom_minimum_size = Vector2(168, 32)
+	btn_contract.size = Vector2(168, 32)
+	btn_contract.focus_mode = Control.FOCUS_NONE
 	btn_contract.pressed.connect(func() -> void:
 		if sel_inst >= 0:
 			if run.sell(sel_inst):
@@ -467,10 +476,12 @@ func _build_game() -> void:
 		elif run.contract(selected):
 			_sfx.play("contract")
 		_refresh())
-	_shop = Control.new()  # 아래 줄의 가방 자리(와이어프레임 v0.3). 전장 위에는 두지 않는다
-	_shop.position = Vector2(672, 600)
-	_shop.size = Vector2(376, 112)
-	_game.add_child(_shop)
+	btn_detail = _button(_pop, "small", Vector2(188, 70))
+	btn_detail.custom_minimum_size = Vector2(100, 32)
+	btn_detail.size = Vector2(100, 32)
+	btn_detail.focus_mode = Control.FOCUS_NONE
+	btn_detail.text = Data.t("pop.detail")
+	btn_detail.pressed.connect(func() -> void: _tabs.open_detail())
 	btn_reset = _button(_game, "small", Vector2(1072, 602))
 	btn_reset.custom_minimum_size = Vector2(176, 32)
 	btn_reset.size = Vector2(176, 32)
@@ -508,6 +519,10 @@ func _build_game() -> void:
 	btn_pause.pressed.connect(func() -> void:
 		paused = not paused
 		_refresh())
+
+	_tabs = PrepTabs.new()  # 탭 화면은 전장·아래 줄을 덮고, 요트·의식·승급·결과 창 밑에 깔린다
+	_game.add_child(_tabs)
+	_tabs.setup(self)
 
 	_ritual = Ritual.new()
 	_ritual.host = self
@@ -646,144 +661,77 @@ func _unit_card(parent: Node, rect: Rect2, type: String, lit: bool, pip: int = 0
 	return card
 
 
+## 오른쪽 위 중계 카드(전투·결과 때만).
 func _build_info() -> void:
 	_clear(_info)
-	if run.phase == "deploy":
-		_label(_info, Data.t("info.title"), T.FONT_TITLE, 17, T.BONE, Vector2(14, 10))
-		var rule := _label(_info, Data.t("info.rule", {"sec": int(Data.balance()["battle"]["timeLimitSec"])}), T.FONT_BODY, 13, T.BONE_DIM, Vector2(14, 38))
-		rule.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		rule.custom_minimum_size = Vector2(252, 0)
-		rule.size = Vector2(252, 56)
-		_info.size = Vector2(280, 196)
-		_label(_info, Data.t("info.enemies", {"n": run.enemies.size()}), T.FONT_BODY_BOLD, 13, T.BONE, Vector2(14, 96))
-		for i in run.enemies.size():
-			var type: String = run.enemies[i]["type"]
-			var mark := Mark.new()
-			mark.role = Data.balance()["units"][type]["role"]
-			mark.text = Data.t("unit.%s.mark" % type)
-			mark.kind = type
-			mark.enemy = true
-			mark.position = Vector2(14 + i * 42, 118)
-			mark.size = Vector2(34, 34)
-			mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			_info.add_child(mark)
-			var il := _label(_info, Data.t("info.intel", {"n": run.enemies[i]["intel"]}), T.FONT_BODY_BOLD, 11, T.BONE, Vector2(8 + i * 42, 154))
-			il.size = Vector2(46, 14)
-			il.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		var bands := [0, 0, 0]
-		for e in run.enemies:
-			bands[Battle.band_of(int(e["intel"]))] += 1
-		_label(_info, Data.t("info.bands", {"a": bands[0], "b": bands[1], "c": bands[2]}), T.FONT_BODY, 12, T.BONE_DIM, Vector2(14, 172))
-	else:
-		_info.size = Vector2(280, 272)
-		_label(_info, Data.t("feed.title"), T.FONT_TITLE, 17, T.BONE, Vector2(14, 10))
-		if _feed.is_empty():
-			_label(_info, Data.t("feed.empty"), T.FONT_BODY, 13, T.BONE_DIM, Vector2(14, 44))
-		for i in _feed.size():
-			var line: Dictionary = _feed[i]
-			var l := _label(_info, line["text"], T.FONT_BODY, 13, T.GOLD_BRIGHT if line["ally"] else T.BLOOD_BRIGHT, Vector2(14, 44 + i * 30))
-			l.modulate.a = 1.0 if i == _feed.size() - 1 else 0.7
+	_info.size = Vector2(280, 272)
+	_label(_info, Data.t("feed.title"), T.FONT_TITLE, 17, T.BONE, Vector2(14, 10))
+	if _feed.is_empty():
+		_label(_info, Data.t("feed.empty"), T.FONT_BODY, 13, T.BONE_DIM, Vector2(14, 44))
+	for i in _feed.size():
+		var line: Dictionary = _feed[i]
+		var l := _label(_info, line["text"], T.FONT_BODY, 13, T.GOLD_BRIGHT if line["ally"] else T.BLOOD_BRIGHT, Vector2(14, 44 + i * 30))
+		l.modulate.a = 1.0 if i == _feed.size() - 1 else 0.7
 
 
-## 상점: 아래 줄 가방 자리의 설치물 2개(와이어프레임 v0.3). 사면 내 진영 빈 칸에 놓이고, 눌러서 옮기거나 판다.
-func _build_shop() -> void:
-	_clear(_shop)
-	btn_buys.clear()
-	_label(_shop, Data.t("shop.title", {"n": run.installs.size(), "max": run.install_limit()}), T.FONT_BODY_BOLD, 13, T.BONE, Vector2(0, 5))
-	if run.shop.is_empty():
-		_label(_shop, Data.t("shop.empty"), T.FONT_BODY, 12, T.BONE_DIM, Vector2(0, 44))
-	for i in run.shop.size():
-		var type := run.shop[i]
-		var ok := run.can_buy(i)
-		var card := Panel.new()
-		card.add_theme_stylebox_override("panel", T.box(T.INK_2, T.GOLD if ok else T.STONE_2))
-		card.position = Vector2(i * 188, 40)
-		card.size = Vector2(180, 70)
-		card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_shop.add_child(card)
-		var mark := InstMark.new()
-		mark.text = Data.t("inst.%s.mark" % type)
-		mark.kind = type
-		mark.position = Vector2(8, 14)
-		mark.size = Vector2(40, 40)
-		mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		card.add_child(mark)
-		_label(card, Data.t("inst.%s.name" % type), T.FONT_BODY_BOLD, 13, T.GOLD_BRIGHT if ok else T.BONE, Vector2(56, 6))
-		_label(card, Data.t("shop.price", {"n": Run.install_cost(type)}), T.FONT_BODY, 11, T.BONE_DIM, Vector2(56, 24))
-		var why := ""
-		if not ok:
-			if run.installs.size() >= run.install_limit():
-				why = Data.t("shop.full")
-			elif run.gold < Run.install_cost(type):
-				why = Data.t("shop.poor")
-			else:
-				why = Data.t("shop.noCell")
-		_label(card, why if why != "" else Data.t("inst.%s.short" % type), T.FONT_BODY, 11, T.BLOOD_BRIGHT if why != "" else T.BONE_DIM, Vector2(56, 44))
-		card.modulate.a = 1.0 if ok else 0.6
-		var b := Button.new()  # 카드 전체가 눌리는 자리. 그림은 카드가 그린다
-		b.flat = true
-		b.focus_mode = Control.FOCUS_NONE
-		b.position = card.position
-		b.size = card.size
-		b.disabled = not ok
-		b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		b.pressed.connect(func() -> void:
-			if run.buy(i):
-				_sfx.play("coin")
-				sel_inst = run.installs.size() - 1
-				selected = -1
-			_refresh())
-		_shop.add_child(b)
-		btn_buys.append(b)
-
-
-## 고른 것 칸: 누른 유닛이나 설치물의 상세. 보조 버튼(혼 계약 / 팔기)은 이 칸 안에만 있다.
-func _build_sel() -> void:
-	_clear(_sel_body)
-	var any := sel_inst >= 0 or (selected >= 0 and selected < run.roster.size())
-	_sel_box.add_theme_stylebox_override("panel", T.box(Color(T.INK_2, 0.92), T.GOLD if any else T.STONE_2, 2 if any else 1))
-	btn_contract.visible = false
-	if not any:
-		var e := _label(_sel_body, Data.t("sel.empty"), T.FONT_BODY, 12, T.BONE_DIM, Vector2(14, 14))
-		e.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		e.custom_minimum_size = Vector2(252, 0)
-		e.size = Vector2(252, 40)
+## 배치 탭: 적 머리 위에 지능 숫자만 남긴다(적 하나하나의 설명은 정찰 탭).
+func _build_tags() -> void:
+	_clear(_tags)
+	_tags.visible = run.phase == "deploy" and not _tabs.covering()
+	if not _tags.visible:
 		return
+	for e: Dictionary in run.enemies:
+		var head := Arena.to_screen(e["x"], e["y"]) - Vector2(0, float(Art.info(e["type"]).get("h", 80)) + 22.0)
+		var l := _label(_tags, Data.t("info.intel", {"n": e["intel"]}), T.FONT_BODY_BOLD, 12, T.BONE, head - Vector2(30, 0))
+		l.size = Vector2(60, 16)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.add_theme_color_override("font_outline_color", T.INK)
+		l.add_theme_constant_override("outline_size", 4)
+
+
+## 누른 유닛·설치물의 말풍선. 이름·한 줄 설명과 보조 버튼(혼 계약 / 팔기), "상세"만 둔다.
+func _build_pop() -> void:
+	_clear(_pop_body)
+	var any := sel_inst >= 0 or (selected >= 0 and selected < run.roster.size())
+	_pop.visible = run.phase == "deploy" and any and not _tabs.covering() and not _dragging
+	_pop_tail.visible = _pop.visible
+	if not _pop.visible:
+		return
+	var anchor := Vector2.ZERO
+	var on_bench := false
 	if sel_inst >= 0:
 		var it: Dictionary = run.installs[sel_inst]
 		var type: String = it["type"]
-		_label(_sel_body, Data.t("sel.title", {"name": Data.t("inst.%s.name" % type)}), T.FONT_TITLE, 16, T.BONE, Vector2(14, 10))
-		var d := _label(_sel_body, Data.t("inst.%s.desc" % type), T.FONT_BODY, 12, T.BONE_DIM, Vector2(14, 34))
-		d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		d.custom_minimum_size = Vector2(252, 0)
-		d.size = Vector2(252, 36)
-		if type == "spikes":
-			var bands := [0, 0, 0]
-			for e in run.enemies:
-				bands[Battle.band_of(int(e["intel"]))] += 1
-			_label(_sel_body, Data.t("sel.spikes", {"a": bands[0], "b": bands[1], "c": bands[2]}), T.FONT_BODY_BOLD, 12, T.BONE, Vector2(14, 72))
-		_label(_sel_body, Data.t("inst.hint"), T.FONT_BODY, 11, T.BONE_DIM, Vector2(14, 92))
+		anchor = cell_center(it["c"], it["r"])
+		_label(_pop_body, Data.t("inst.%s.name" % type), T.FONT_TITLE, 16, T.BONE, Vector2(12, 8))
+		_label(_pop_body, Data.t("inst.%s.short" % type), T.FONT_BODY, 12, T.BONE_DIM, Vector2(12, 34))
 		btn_contract.text = Data.t("inst.sell", {"n": run.sell_value(sel_inst)})
 		btn_contract.disabled = false
 		btn_contract.visible = true
-		return
-	var u: Dictionary = run.roster[selected]
-	var info: Dictionary = Data.balance()["units"][u["type"]]
-	_label(_sel_body, Data.t("sel.title", {"name": Data.t("unit.%s.name" % u["type"])}), T.FONT_TITLE, 16, T.BONE, Vector2(14, 10))
-	_label(_sel_body, Data.t("sel.unit", {"tier": Data.t("tier.%d" % int(info["tier"])), "role": Data.t("role." + info["role"]), "intel": _intel_text(int(u["intel"])), "cd": info["skill"]["cd"]}), T.FONT_BODY, 12, T.BONE_DIM, Vector2(14, 34))
-	if u["pip"] > 0:
-		var pips := _pip_text(u["pip"], u["boost"])
-		if u["pip2"] > 0:
-			pips += " · " + _pip_text(u["pip2"], u["boost2"])
-		_label(_sel_body, pips, T.FONT_BODY_BOLD, 12, T.GOLD_BRIGHT, Vector2(14, 54))
-	if u["soul"]:
-		_label(_sel_body, Data.t("sel.soul"), T.FONT_BODY, 12, T.BONE_DIM, Vector2(14, 82))
 	else:
-		_chip(_sel_body, Data.t("soul.pact"), Vector2(14, 83), T.BLOOD, T.BONE)
-		_label(_sel_body, Data.t("soul.hint"), T.FONT_BODY, 12, T.BONE_DIM, Vector2(58, 82))
-		btn_contract.text = Data.t("soul.buy", {"n": run.contract_cost(selected)})
-		btn_contract.disabled = not run.can_contract(selected)
-		btn_contract.visible = true
+		var u: Dictionary = run.roster[selected]
+		var info: Dictionary = Data.balance()["units"][u["type"]]
+		on_bench = int(u["c"]) < 0
+		anchor = bench_rect(int(u["r"])).get_center() if on_bench else cell_center(u["c"], u["r"]) - Vector2(0, 40)
+		var nl := _label(_pop_body, Data.t("unit.%s.name" % u["type"]), T.FONT_TITLE, 16, T.BONE, Vector2(12, 8))
+		if not u["soul"]:
+			_chip(_pop_body, Data.t("soul.pact"), Vector2(20 + nl.get_minimum_size().x, 11), T.BLOOD, T.BONE)
+		var sub := Data.t("pop.unit", {"tier": Data.t("tier.%d" % int(info["tier"])), "role": Data.t("role." + info["role"]), "intel": _intel_text(int(u["intel"]))})
+		if int(u["pip"]) > 0:
+			sub += " · " + _pip_text(u["pip"], u["boost"])
+		var sl := _label(_pop_body, sub, T.FONT_BODY, 12, T.BONE_DIM, Vector2(12, 34))
+		sl.size = Vector2(276, 16)
+		sl.clip_text = true
+		btn_contract.visible = not u["soul"]
+		if not u["soul"]:
+			btn_contract.text = Data.t("soul.buy", {"n": run.contract_cost(selected)})
+			btn_contract.disabled = not run.can_contract(selected)
+		else:
+			_label(_pop_body, Data.t("pop.keptShort"), T.FONT_BODY_BOLD, 12, T.GOLD_BRIGHT, Vector2(12, 77))
+	# 전장의 왼쪽 아래 빈 자리(전장 칸과 유닛을 가리지 않는 곳)에 띄우고 꼬리로 잇는다. 대기석 유닛은 그 카드 바로 위.
+	_pop.position = Vector2(clampf(anchor.x - 150.0, 16.0, 964.0), 478) if on_bench else Vector2(16, 470)
+	var edge := Vector2(_pop.position.x + _pop.size.x * 0.5, _pop.position.y + _pop.size.y) if on_bench else Vector2(_pop.position.x + _pop.size.x - 24.0, _pop.position.y)
+	_pop_tail.points = PackedVector2Array([edge, anchor])
 
 
 ## 아래쪽 줄을 지금 단계에 맞게 다시 만든다. 정비: 대기석 / 전투: 출전 유닛 상태.
@@ -791,6 +739,17 @@ func _build_strip() -> void:
 	_clear(_strip)
 	_st.clear()
 	if run.phase in ["deploy", "yacht"]:
+		if run.phase == "deploy":  # 편성 족보 한 줄(누르면 족보 탭). 버튼 자리는 btn_combo가 맡는다
+			var cbox := Panel.new()
+			cbox.add_theme_stylebox_override("panel", T.box(T.INK_2, T.GOLD if run.deploy_combo()["kind"] != "none" else T.STONE_2))
+			cbox.position = btn_combo.position
+			cbox.size = btn_combo.size
+			cbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_strip.add_child(cbox)
+			_combo_lines(cbox, run.deploy_combo(), Vector2(14, 8), 348.0)
+			var more := _label(cbox, Data.t("deploy.comboOpen") + " ›", T.FONT_BODY, 11, T.BONE_DIM, Vector2(14, 8))
+			more.size = Vector2(348, 14)
+			more.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		_label(_strip, Data.t("deploy.bench"), T.FONT_BODY_BOLD, 13, T.BONE, Vector2(32, 605))
 		var count := _label(_strip, Data.t("deploy.countHint", {"n": run.deployed_count(), "max": Run.deploy_slots()}), T.FONT_BODY, 12, T.BONE_DIM, Vector2(84, 606))
 		count.name = "count"
@@ -911,6 +870,7 @@ func _show_title() -> void:
 	_arena.queue_redraw()
 	_ver.text = "v." + Data.meta()["version"]
 	_ver.position = Vector2(868, 698)
+	_ver.visible = true
 	_sfx.music("calm")
 
 
@@ -1014,18 +974,19 @@ func _refresh() -> void:
 	var yacht_on := run.phase == "yacht" or run.phase == "ritual"  # 둘 다 전장을 덮는 화면
 	_sfx.music("casino" if yacht_on else (_battle_track() if run.phase == "battle" else "calm"))
 	_score.visible = not deploy and not yacht_on
-	_info.visible = not yacht_on
-	btn_fight.visible = deploy
+	_info.visible = not deploy and not yacht_on
 	if sel_inst >= run.installs.size():
 		sel_inst = -1
-	for c: Control in [_combo_box, _sel_box, _shop, btn_reset, btn_book, btn_patron]:
-		c.visible = deploy
+	if selected >= run.roster.size():
+		selected = -1
+	_tabs.refresh()
+	var field_on := deploy and not _tabs.covering()  # 배치 탭(전장)이 보이는가
+	for c: Control in [btn_fight, btn_reset, btn_combo]:
+		c.visible = field_on
 	btn_reset.disabled = not run.can_reset_layout()
-	if deploy:
-		_build_shop()
-		_build_sel()
-		_clear(_combo_box)
-		_combo_lines(_combo_box, run.deploy_combo(), Vector2(14, 10))
+	_build_pop()
+	_build_tags()
+	_ver.visible = not _tabs.covering() and run.phase != "ritual"  # 탭 화면·의식 화면의 칸 위에 겹치지 않게
 	_arena.sel_inst = sel_inst
 	btn_fight.disabled = run.deployed_count() == 0
 	for i in btn_speeds.size():
@@ -1342,33 +1303,57 @@ func _build_yacht() -> void:
 	_bet_note.custom_minimum_size = Vector2(240, 0)
 	_bet_note.size = Vector2(240, 96)
 
-	var tbl := Panel.new()
-	tbl.add_theme_stylebox_override("panel", T.box(T.INK_2, T.STONE_2))
-	tbl.position = Vector2(890, 18)
-	tbl.size = Vector2(358, 418)
-	tbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_yl.add_child(tbl)
-	_label(tbl, Data.t("yacht.table"), T.FONT_BODY_BOLD, 13, T.BONE, Vector2(14, 10))
-	var pn := _label(tbl, Data.t("yacht.pactNote"), T.FONT_BODY, 11, T.BLOOD_BRIGHT, Vector2(14, 12))
-	pn.size = Vector2(tbl.size.x - 28, 16)
+	# 족보표는 따로 여는 화면(와이어프레임 v0.5). 굴리는 화면에는 주사위와 돈, 다음 목표 한 줄만 둔다.
+	btn_table = _button(_yl, "small", Vector2(890, 18))
+	btn_table.custom_minimum_size = Vector2(358, 52)
+	btn_table.size = Vector2(358, 52)
+	btn_table.focus_mode = Control.FOCUS_NONE
+	btn_table.text = Data.t("yacht.tableBtn")
+	btn_table.pressed.connect(func() -> void:
+		_sfx.play("click")
+		_ytable.visible = true)
+	_ynext = _label(_yl, "", T.FONT_BODY_BOLD, 13, T.GOLD_BRIGHT, Vector2(890, 84))
+	_ynext.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_ynext.custom_minimum_size = Vector2(358, 0)
+	_ynext.size = Vector2(358, 40)
+	_ytable = Panel.new()
+	_ytable.add_theme_stylebox_override("panel", T.box(T.INK, T.INK))
+	_ytable.size = _yl.size
+	_ytable.visible = false
+	_yl.add_child(_ytable)
+	btn_table_back = _button(_ytable, "small", Vector2(32, 16))
+	btn_table_back.custom_minimum_size = Vector2(160, 40)
+	btn_table_back.size = Vector2(160, 40)
+	btn_table_back.focus_mode = Control.FOCUS_NONE
+	btn_table_back.text = Data.t("yacht.back")
+	btn_table_back.pressed.connect(func() -> void:
+		_sfx.play("click")
+		_ytable.visible = false)
+	_label(_ytable, Data.t("yacht.table"), T.FONT_TITLE, 22, T.BONE, Vector2(214, 20))
+	var pn := _label(_ytable, Data.t("yacht.pactNote"), T.FONT_BODY, 12, T.BLOOD_BRIGHT, Vector2(848, 28))
+	pn.size = Vector2(400, 16)
 	pn.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	for i in range(1, Yacht.ORDER.size()):
 		var k: String = Yacht.ORDER[i]
 		var row := Panel.new()
-		row.position = Vector2(12, 36 + (i - 1) * 62)
-		row.size = Vector2(334, 56)
+		row.position = Vector2(32, 70 + (i - 1) * 72)
+		row.size = Vector2(1216, 62)
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		tbl.add_child(row)
-		_label(row, Data.t("yacht.kind." + k), T.FONT_BODY_BOLD, 14, T.BONE, Vector2(10, 6))
-		var rw := _label(row, Data.t("yacht.reward." + k), T.FONT_BODY, 12, T.BONE_DIM, Vector2(10, 30))
-		rw.size = Vector2(250, 18)
+		_ytable.add_child(row)
+		var nm := _label(row, Data.t("yacht.kind." + k), T.FONT_TITLE, 18, T.BONE, Vector2(20, 0))
+		nm.size = Vector2(260, 62)
+		nm.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		var rw := _label(row, Data.t("yacht.reward." + k), T.FONT_BODY, 14, T.BONE, Vector2(300, 0))
+		rw.size = Vector2(380, 62)
+		rw.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		rw.clip_text = true
-		var st := _label(row, "", T.FONT_BODY_BOLD, 12, T.GOLD_BRIGHT, Vector2(250, 6))
-		st.size = Vector2(74, 18)
+		var mult := _label(row, "", T.FONT_BODY, 14, T.BONE_DIM, Vector2(700, 0))
+		mult.size = Vector2(240, 62)
+		mult.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		var st := _label(row, "", T.FONT_BODY_BOLD, 14, T.GOLD_BRIGHT, Vector2(996, 0))
+		st.size = Vector2(200, 62)
 		st.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		var mult := _label(row, "", T.FONT_BODY, 11, T.BONE_DIM, Vector2(230, 32))
-		mult.size = Vector2(94, 16)
-		mult.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		st.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		_rows.append({"kind": k, "panel": row, "state": st, "mult": mult})
 
 
@@ -1382,6 +1367,7 @@ func _refresh_yacht() -> void:
 	var on := run.phase == "yacht"
 	_yl.visible = on
 	if not on:
+		_ytable.visible = false
 		return
 	for row: Dictionary in _rows:  # 잭팟 배율은 퍽(도박사의 손)에 따라 바뀐다
 		var m := run.jackpot_mult(row["kind"])
@@ -1427,6 +1413,11 @@ func _refresh_yacht() -> void:
 	btn_bet_up.disabled = y.rolled > 0 or y.bet >= mini(y.bet_max, run.gold)
 	_bet_note.text = Data.t("yacht.jackpotNote", {"n": run.interest()}) if y.rolled == 0 else (Data.t("yacht.jackpotLocked", {"n": y.bet}) if y.bet > 0 else Data.t("yacht.jackpotOff", {"n": p["interest"]}))
 	var kind_now := y.kind()
+	var nears: PackedStringArray = []  # 다음 목표: 한 개만 더 맞으면 되는 족보(족보표를 열지 않아도 보이게)
+	for k: String in Yacht.ORDER:
+		if k != "none" and y.rolled > 0 and y.can_roll() and not rolling and k != kind_now and Yacht.near(y.dice, k):
+			nears.append(Data.t("yacht.kind." + k))
+	_ynext.text = Data.t("yacht.next", {"kinds": ", ".join(nears)}) if not nears.is_empty() else ""
 	for r in _rows:
 		var k: String = r["kind"]
 		var done := y.rolled > 0 and kind_now == k and not rolling
@@ -1608,6 +1599,7 @@ func _on_arena_input(event: InputEvent) -> void:
 			_arena.queue_redraw()
 		if changed:
 			_build_strip()
+			_build_pop()
 			_arena.queue_redraw()
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		var t := _target_at(event.position)
@@ -1654,9 +1646,18 @@ func _on_arena_input(event: InputEvent) -> void:
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F3:
+	if not (event is InputEventKey and event.pressed and not event.echo):
+		return
+	var k: Key = event.keycode
+	if k == KEY_F3:
 		debug_on = not debug_on
 		_debug.visible = debug_on and _game.visible
+	elif run != null and run.phase == "deploy" and not _merge.visible:
+		# 정비 탭: 1~6으로 바꾸고 Esc로 배치(전장)로 돌아온다
+		if k >= KEY_1 and k <= KEY_6:
+			_tabs.open(k - KEY_1)
+		elif k == KEY_ESCAPE:
+			_tabs.open(PrepTabs.DEPLOY)
 
 
 func _process(delta: float) -> void:
