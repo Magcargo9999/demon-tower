@@ -156,7 +156,7 @@ func _play() -> void:
 
 	_expect(not _main.btn_reset.disabled, "유닛을 옮겼는데 배치 초기화가 꺼져 있음")
 	# 설치물: 상점에서 하나 사서(자동으로 놓이고 골라진 상태) 다른 칸으로 옮긴다.
-	_main.run.gold += 16  # 검증용(설치물 + 유닛 한 장)
+	_main.run.gold += 20  # 검증용(설치물 + 유닛 한 장 + 정수 한 개)
 	_main._refresh()
 	await _click_button(_main._tabs.btn_tabs[2])
 	await _shot("2h-상점")
@@ -165,6 +165,9 @@ func _play() -> void:
 	await _click_button(_main._tabs.btn_units[0])
 	_expect(_main.run.roster.size() == bench0 + 1, "상점 유닛을 사도 대기석에 안 들어옴")
 	await _shot("2h1-상점-산뒤")
+	var ess0: int = _main.run.essence
+	await _click_button(_main._tabs.btn_essence)
+	_expect(_main.run.essence == ess0 + 1, "상점에서 정수를 사도 늘지 않음")
 	# 72악마 교환: 부에르 재료 둘(본나이트·아크데빌)과 정수를 넣고 계약서 탭에서 부른다
 	for t: String in ["boneknight", "archdevil"]:
 		var fs: int = _main.run._free_bench_slot()
@@ -189,7 +192,25 @@ func _play() -> void:
 		await _shot("2k-교환-뒤")
 		await _click_button(_main.btn_detail)
 		await _shot("2k1-부에르-상세")
+		_expect(_main._tabs.btn_melt == null, "72악마 상세에 녹이기 버튼이 있음")
 		await _click_button(_main._tabs.btn_back)
+	# 녹이기: 대기석의 중급(홉고블린)을 골라 정보 카드의 녹이기 → 확인 창(잃는 것 먼저) → 정수 +1
+	var mslot: int = _main.run._free_bench_slot()
+	if mslot >= 0:
+		_main.run.roster.append(_main.run._unit("hobgoblin", 5, -1, mslot))
+		_main._refresh()
+		await _click(_main.bench_center(mslot))
+		_expect(_main.btn_melt.visible and not _main.btn_melt.disabled, "중급 유닛 정보 카드에 녹이기가 없음")
+		await _shot("2m-녹이기-카드")
+		await _click_button(_main.btn_melt)
+		_expect(_main._tabs.melt and _main._tabs.btn_melt_ok != null, "녹이기를 눌러도 확인 창이 안 뜸")
+		await _shot("2m1-녹이기-확인")
+		var n0: int = _main.run.roster.size()
+		var me0: int = _main.run.essence
+		await _click_button(_main._tabs.btn_melt_ok)
+		await _frames(12)
+		_expect(_main.run.roster.size() == n0 - 1 and _main.run.essence == me0 + 1 and not _main._tabs.covering(), "녹인 뒤 정수가 안 늘거나 배치로 안 돌아옴")
+		await _shot("2m2-녹이기-뒤")
 	await _click_button(_main._tabs.btn_tabs[2])
 	await _click_button(_main._tabs.btn_buys[0])
 	_expect(_main.run.installs.size() == 1 and _main.sel_inst == 0, "설치물을 사도 놓이지 않음")

@@ -45,6 +45,7 @@ func _initialize() -> void:
 	_check("맵 전환: 계승 의식 칸·정수 환산·퍽·완충 층·저장", _check_ritual)
 	_check("고유 스킬: 돌진·관통·화상·뼈 잡몹, 72악마 궁극기", _check_skills)
 	_check("유닛 상점·출전 칸·72악마 교환", _check_shop_demons)
+	_check("역할군별 움직임: 배후 잡기·길목 막기·힐러 곁·스킬 원딜 자리 지키기", _check_role_move)
 	_check("10층 보스 벨보이장: 벨 기절·손님·마감 벨·보스 판정", _check_bellboy)
 	_check("시너지: 혈통 7·역할군 10, 같은 유닛 한 번, 왕관·도발·회복·은신·방어/저항", _check_synergy)
 
@@ -58,7 +59,9 @@ func _initialize() -> void:
 			_error = "봇이 상점 구매(%d)·새로고침(%d)·72악마 교환(%d) 중 하나를 한 번도 못 함" % [rep["bought"], rep["refreshes"], rep["demons"]]
 		if not rep["problems"].is_empty():
 			_error = "%d건. 첫 번째: 시드 %d, %s" % [rep["problems"].size(), rep["problems"][0]["seed"], rep["problems"][0]["what"]]
-		return "전투 %d회, 72악마 교환 %d회, 궁극기 %d회" % [rep["battles"], rep["demons"], rep["ults"]])
+		if rep["essenceBought"] == 0 or rep["melts"] == 0:
+			_error = "봇이 정수 사기(%d)·녹이기(%d) 중 하나를 한 번도 못 함" % [rep["essenceBought"], rep["melts"]]
+		return "전투 %d회, 72악마 교환 %d회, 궁극기 %d회, 정수 사기 %d회, 녹이기 %d회" % [rep["battles"], rep["demons"], rep["ults"], rep["essenceBought"], rep["melts"]])
 
 	if not rep.is_empty():
 		print("\n" + Bot.report_markdown(rep))
@@ -152,7 +155,6 @@ func _check_strings() -> String:
 		for f: String in ["name", "mark", "skill", "skillDesc"]:
 			used["unit.%s.%s" % [id, f]] = true
 	used["tier.3"] = true
-	used["unit.goblinking.name"] = true
 	for id: String in Data.balance()["demons"]["types"]:
 		var dm: Dictionary = Data.balance()["demons"]["types"][id]
 		used["rank." + str(dm["rank"])] = true
@@ -636,6 +638,53 @@ func _check_skills() -> String:
 	return "스킬 효과 %s" % ", ".join(seen.keys())
 
 
+func _check_role_move() -> String:
+	var Battle := preload("res://src/logic/battle.gd")
+	var tr := int(Data.balance()["battle"]["tickRate"])
+	# 암살자(책략형): 앞줄 홉고블린을 지나 뒷줄 스켈레톤 등 뒤로 돌아가 친다, 뒤에서 치면 더 아프다
+	var bt := Battle.new(11, [_u("batimp", 2.5, 0.5, 9)], [_u("hobgoblin", 7.5, 3.5, 2), _u("skeleton", 10.5, 2.0, 2)])
+	var hit_back := false
+	for i in tr * 6:
+		bt.step()
+		for e in bt.events:
+			if e["type"] == "hit" and int(e["from"]) == 0 and int(e["to"]) == 2 and bt.units[0].x > bt.units[2].x:
+				hit_back = true
+	_expect(hit_back, "암살자가 뒷줄 스켈레톤 등 뒤에서 치지 않음")
+	var b0 := Battle.new(12, [_u("batimp", 5.0, 2.5, 9)], [_u("skeleton", 6.0, 2.5, 2)])
+	var b1 := Battle.new(12, [_u("batimp", 7.0, 2.5, 9)], [_u("skeleton", 6.0, 2.5, 2)])
+	var front := b0._deal(b0.units[0], b0.units[1], 100.0, false)
+	var behind := b1._deal(b1.units[0], b1.units[1], 100.0, false)
+	_expect(behind > front, "뒤에서 친 피해가 더 크지 않음(%d, %d)" % [front, behind])
+	# 탱커: 뒷줄 데블에게 다가오는 적과 데블 사이에 선다
+	var b2 := Battle.new(13, [_u("boneknight", 3.5, 0.5, 9), _u("devil", 0.5, 2.5, 9)], [_u("hobgoblin", 6.5, 2.5, 2)])
+	var between := false
+	for i in tr * 4:
+		b2.step()
+		var tk = b2.units[0]
+		var dv = b2.units[1]
+		var en = b2.units[2]
+		if en.alive and tk.x > dv.x and tk.x < en.x and absf(tk.y - en.y) < 1.2:
+			between = true
+	_expect(between, "탱커가 뒷줄로 가는 길목을 막지 않음")
+	# 스킬 원딜: 사거리 안에 적이 있으면 자리를 지킨다
+	var b3 := Battle.new(14, [_u("archdevil", 1.5, 2.5, 9)], [_u("goblin", 5.5, 2.5, 2), _u("goblin", 5.5, 3.2, 2)])
+	var x0: float = b3.units[0].x
+	for i in tr * 1:
+		b3.step()
+	_expect(absf(b3.units[0].x - x0) < 0.3, "스킬 원딜이 자리를 지키지 않음")
+	# 힐러: 체력이 가장 낮은 아군 2칸 안으로 간다
+	var b4 := Battle.new(15, [_u("emberlamb", 0.5, 4.5, 9), _u("hobgoblin", 3.5, 0.5, 9), _u("goblin", 2.5, 4.5, 9)], [_u("goblin", 11.5, 2.5, 2)])
+	b4.units[1].hp = b4.units[1].max_hp / 3
+	for i in tr * 3:
+		b4.step()
+	_expect(b4._dist(b4.units[0], b4.units[1]) <= float(Data.balance()["ai"]["roleMove"]["healerNear"]) + 0.3, "힐러가 다친 아군 곁으로 가지 않음")
+	# 부활 직후 보호: 맞지 않는다
+	var b5 := Battle.new(16, [_u("goblin", 1.5, 2.5, 2)], [_u("goblin", 10.5, 2.5, 2)])
+	b5.units[1].spawn_safe = 0.5
+	_expect(b5._deal(b5.units[0], b5.units[1], 50.0, false) == 0, "부활 직후 보호 중인데 피해를 받음")
+	return ""
+
+
 func _check_synergy() -> String:
 	var Battle := preload("res://src/logic/battle.gd")
 	var lg: Dictionary = Data.balance()["lineage"]
@@ -770,6 +819,17 @@ func _check_bellboy() -> String:
 
 
 func _check_shop_demons() -> String:
+	var units: Dictionary = Data.balance()["units"]
+	var pairs: Dictionary = {}
+	for id: String in Data.balance()["demons"]["types"]:
+		var mats: Array = Data.balance()["demons"]["types"][id]["mats"]
+		for mt: String in mats:
+			_expect(units.has(mt), "72악마 %s의 재료 %s가 units에 없음" % [id, mt])
+		var sorted_mats: Array = mats.duplicate()
+		sorted_mats.sort()
+		var key := str(sorted_mats)
+		_expect(not pairs.has(key), "72악마 %s와 %s의 재료가 같음" % [id, pairs.get(key, "")])
+		pairs[key] = id
 	var run := Run.new(9)
 	run.gold = 100
 	var sh: Dictionary = Data.balance()["shop"]
@@ -809,10 +869,27 @@ func _check_shop_demons() -> String:
 	var bu: Dictionary = r2.roster[-1]
 	_expect(r2.roster.size() == 2 and bu["type"] == "buer" and bu["soul"] and bu["pip"] == 4 and bu["pip2"] == 2 and int(bu["pip3"]) >= 1, "교환 결과가 틀림(재료 제거·혼 계약·눈 물려받기)")
 	_expect(bu["c"] == 1 and bu["r"] == 1 and r2.essence == 1, "악마 자리나 정수가 틀림")
-	_expect(r2.demon_state("barbatos")["locked"], "변이 재료가 필요한 바르바토스가 잠기지 않음")
+	_expect(not r2.demon_state("barbatos")["locked"], "일반 재료(박쥐 군주+털 거인)인 바르바토스가 잠김")
 	r2.roster.append(Run._unit("deathknight", 5, -1, 1))
-	r2.essence = 25
+	r2.essence = int(Run.demon_def("paimon")["essence"])
 	_expect(r2.exchange("paimon") and r2.roster[-1]["type"] == "paimon" and r2.essence == 0, "네임드 재료(부에르)로 파이몬 교환이 안 됨")
+	# 정수 사기(층당 한도)와 녹이기(하급 금화 1, 중급 정수 1, 상급 정수 2, 72악마 불가)
+	var r3 := Run.new(5)
+	r3.gold = 100
+	var e0 := r3.essence
+	var bought := 0
+	while r3.buy_essence():
+		bought += 1
+	_expect(bought == int(sh["essencePerFloor"]) and r3.essence == e0 + bought and r3.gold == 100 - bought * int(sh["essenceCost"]), "정수 사기 값이나 층당 한도가 틀림")
+	r3.roster.append(Run._unit("hobgoblin", 2, -1, 0))
+	r3.roster.append(Run._unit("ogre", 3, -1, 1))
+	r3.roster.append(Run._unit("buer", 4, -1, 2))
+	var g3 := r3.gold
+	var e3 := r3.essence
+	_expect(not r3.can_melt(r3.roster.size() - 1), "72악마를 녹일 수 있음")
+	_expect(r3.melt(r3.roster.size() - 2) and r3.essence == e3 + 2, "상급을 녹이면 정수 2")
+	_expect(r3.melt(r3.roster.size() - 2) and r3.essence == e3 + 3, "중급을 녹이면 정수 1")
+	_expect(r3.melt(0) and r3.gold == g3 + 1 and r3.essence == e3 + 3, "하급을 녹이면 금화 1")
 	# 72악마는 계승하지 않는다
 	r2.phase = "ritual"
 	r2.ritual_slots = 3

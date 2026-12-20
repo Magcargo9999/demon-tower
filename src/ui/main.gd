@@ -222,6 +222,7 @@ var _tabs: PrepTabs  # 정비 위쪽 탭과 탭 화면들, 유닛 상세
 var _pop: Panel  # 누른 유닛·설치물·적의 정보 카드(배치 탭 오른쪽, 롤체처럼 누르면 뜬다)
 var _pop_body: Control
 var btn_detail: Button
+var btn_melt: Button  # 정보 카드의 녹이기(확인 창은 유닛 상세 위에)
 var sel_enemy := -1  # 정보 카드에 띄운 적(배치 탭에서 적을 누르면)
 var _ghost: Fig  # 대기석에서 끌고 가는 기물
 var _tags: Control  # 배치 탭: 적 머리 위 지능 숫자
@@ -530,8 +531,8 @@ func _build_game() -> void:
 	_drag_tip.add_theme_stylebox_override("normal", T.box(Color(T.INK_2, 0.94), T.GOLD))
 	_drag_tip.visible = false
 	btn_contract = _button(_pop, "small", Vector2(14, 414))
-	btn_contract.custom_minimum_size = Vector2(160, 34)
-	btn_contract.size = Vector2(160, 34)
+	btn_contract.custom_minimum_size = Vector2(130, 34)
+	btn_contract.size = Vector2(130, 34)
 	btn_contract.focus_mode = Control.FOCUS_NONE
 	btn_contract.pressed.connect(func() -> void:
 		if sel_inst >= 0:
@@ -541,9 +542,17 @@ func _build_game() -> void:
 		elif run.contract(selected):
 			_sfx.play("contract")
 		_refresh())
-	btn_detail = _button(_pop, "small", Vector2(182, 414))
-	btn_detail.custom_minimum_size = Vector2(92, 34)
-	btn_detail.size = Vector2(92, 34)
+	btn_melt = _button(_pop, "small", Vector2(150, 414))
+	btn_melt.custom_minimum_size = Vector2(62, 34)
+	btn_melt.size = Vector2(62, 34)
+	btn_melt.focus_mode = Control.FOCUS_NONE
+	btn_melt.text = Data.t("melt.btn")
+	btn_melt.pressed.connect(func() -> void:
+		_tabs.melt = true
+		_tabs.open_detail())
+	btn_detail = _button(_pop, "small", Vector2(218, 414))
+	btn_detail.custom_minimum_size = Vector2(58, 34)
+	btn_detail.size = Vector2(58, 34)
 	btn_detail.focus_mode = Control.FOCUS_NONE
 	btn_detail.text = Data.t("pop.detail")
 	btn_detail.pressed.connect(func() -> void: _tabs.open_detail())
@@ -773,6 +782,7 @@ func _build_pop() -> void:
 	if not _pop.visible:
 		return
 	btn_contract.visible = false
+	btn_melt.visible = false
 	btn_detail.visible = sel_enemy < 0
 	if sel_inst >= 0:
 		var it: Dictionary = run.installs[sel_inst]
@@ -839,7 +849,12 @@ func _build_pop() -> void:
 		btn_contract.disabled = not run.can_contract(selected)
 		btn_contract.visible = true
 	else:
-		_label(_pop_body, Data.t("pop.keptShort"), T.FONT_BODY_BOLD, 11, T.GOLD_BRIGHT, Vector2(14, 424))
+		var kl := _label(_pop_body, Data.t("pop.keptShort"), T.FONT_BODY_BOLD, 11, T.GOLD_BRIGHT, Vector2(14, 416))
+		kl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		kl.custom_minimum_size = Vector2(130, 0)
+	if not Run.is_named(type):
+		btn_melt.visible = true
+		btn_melt.disabled = not run.can_melt(selected)
 
 
 ## 정보 카드 위쪽 그림 칸.
@@ -1881,6 +1896,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		if k == KEY_ESCAPE and _tabs.confirm:
 			_tabs.confirm = false  # 교환 확인 창은 Esc로 닫고 계약서 탭에 남는다
 			_refresh()
+		elif k == KEY_ESCAPE and _tabs.melt:
+			_tabs.melt = false  # 녹이기 확인 창은 Esc로 닫고 유닛 상세에 남는다
+			_refresh()
 		elif k >= KEY_1 and k <= KEY_6:
 			_tabs.open(k - KEY_1)
 		elif k == KEY_ESCAPE:
@@ -2025,6 +2043,21 @@ func on_exchanged(id: String) -> void:
 	if selected >= 0:
 		_arena.burst(_arena.roster_screen_pos(selected), Data.t("ex.done", {"name": Data.t("unit.%s.name" % id)}), 54)
 		_arena.shake(0.3)
+
+
+## 녹이기 확인에서 "녹이기": 배치 탭으로 돌아와 그 자리에서 얻은 것을 띄운다.
+func on_melted(idx: int) -> void:
+	var gain := PrepTabs.melt_gain(run.roster[idx]["type"])
+	var pos: Vector2 = _arena.roster_screen_pos(idx)
+	if not run.melt(idx):
+		_refresh()
+		return
+	_sfx.play("coin")
+	_tabs.melt = false
+	_tabs.detail = false
+	selected = -1
+	_refresh()
+	_arena.burst(pos, Data.t("melt.done", {"gain": gain}), 40)
 
 
 ## HUD 핑 줄: 찍은 72악마 수와 첫 번째 악마의 재료 상태.

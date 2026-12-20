@@ -9,6 +9,7 @@
     "deployCols": 4,
     "separation": 0.7,
     "respawnSec": 3,
+    "respawnSafeSec": 0.8,
     "enemyRespawnAddSec": 2,
     "frenzySec": 10,
     "frenzyAtkSpeed": 0.3,
@@ -1001,7 +1002,26 @@
       0.0,
       0.5,
       1.0
-    ]
+    ],
+    "roleMove": {
+      "_note": "역할군별 움직임(설계 문서 4Fin7qrgzGAr6f51pCwTqg, 2026-12-20 사용자 지시). 거리는 칸. 본능형은 instinctPeriodSec마다 번갈아 절반만 따른다. 수치는 초기값.",
+      "instinctPeriodSec": 2.0,
+      "backstab": 0.3,
+      "behindDist": 0.6,
+      "flankY": 0.75,
+      "hopSec": 2.5,
+      "hopCd": 4.0,
+      "markKeep": 0.95,
+      "clusterReach": 1.5,
+      "clusterRadius": 1.5,
+      "tankWatch": 4.0,
+      "tankGuard": 1.6,
+      "healerNear": 2.0,
+      "bufferBack": 1.0,
+      "controlBack": 1.2,
+      "engineerNear": 0.8,
+      "summonerBack": 1.2
+    }
   },
   "contract": {
     "_note": "결사와 혼 계약(설계 '영구 사망·설치물·맵 계승', 2026-12-20 확정). 계약금은 등급별 하급·중급·상급, 한 번 맺으면 영구.",
@@ -1119,7 +1139,7 @@
     "ledgerGold": 1
   },
   "demons": {
-    "_note": "72악마 교환 첫 6명(설계 문서 4Fin7qrgzGAr6f51pCwTqg P0, 와이어프레임 v0.6). 재료는 서열별 교환표(총재=중급2, 후작=상급+중급, 공작=상급2, 왕=네임드+상급)에 프로토타입 조합식 계통을 붙인 해석(가정). 정수는 확정값 2/6/12/25. 궁극기는 판당 1회, 악마 AI가 쓴다(확정). 궁극기 수치는 임시.",
+    "_note": "72악마 교환 첫 6명(설계 문서 4Fin7qrgzGAr6f51pCwTqg P0, 와이어프레임 v0.6). 재료는 서열별 교환표(총재=중급2, 후작=상급+중급, 공작=상급2, 왕=네임드+상급)에 프로토타입 조합식 계통을 붙인 해석(가정). 정수는 2/5/9/16(2026-12-20 사용자 확정, 예전 2/6/12/25). 궁극기는 판당 1회, 악마 AI가 쓴다(확정). 궁극기 수치는 임시.",
     "order": [
       "buer",
       "malphas",
@@ -1165,7 +1185,7 @@
           "balrog",
           "hobgoblin"
         ],
-        "essence": 6,
+        "essence": 5,
         "ult": {
           "kind": "blast",
           "radius": 2.2,
@@ -1181,7 +1201,7 @@
           "deathknight",
           "ogre"
         ],
-        "essence": 12,
+        "essence": 9,
         "ult": {
           "kind": "lance",
           "band": 0.9,
@@ -1194,11 +1214,10 @@
         "rank": "duke",
         "no": 8,
         "mats": [
-          "goblinking",
-          "deathknight"
+          "batlord",
+          "furgiant"
         ],
-        "essence": 12,
-        "needs": "variant",
+        "essence": 9,
         "ult": {
           "kind": "volley",
           "mult": 1.5,
@@ -1212,7 +1231,7 @@
           "buer",
           "deathknight"
         ],
-        "essence": 25,
+        "essence": 16,
         "ult": {
           "kind": "decree",
           "stun": 2.0,
@@ -1244,7 +1263,12 @@
       60,
       90
     ],
-    "deployMax": 8
+    "deployMax": 8,
+    "essenceCost": 4,
+    "essencePerFloor": 2,
+    "_meltNote": "유닛 녹이기(2026-12-20 사용자 확정): 정비 중 언제든, 값은 계승 환산과 같음(하급 금화 1, 중급 정수 1, 상급 정수 2), 72악마는 불가.",
+    "meltEssence": [0, 1, 2],
+    "meltGoldLow": 1
   },
   "lineage": {
     "_note": "시너지 두 축(사용자 결정 2026-12-20): 혈통 7 + 롤체식 역할군 10. 같은 유닛은 한 번만 센다(와이어프레임 v0.7 가정, 위임 승인). 2·4마리, 버퍼만 2·3(몰아주기). 수치는 설계 문서 4Fin7qrgzGAr6f51pCwTqg 초안.",
@@ -1337,7 +1361,7 @@
       },
       "marksman": {
         "2": {
-          "pen": 0.2
+          "haste": 0.2
         },
         "4": {
           "nearInstall": 2.0,
