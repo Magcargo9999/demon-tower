@@ -923,5 +923,6 @@
   "fx.terrain.crumble": "무너짐",
   "fx.roulette.0": "룰렛: 피해 2배",
   "fx.roulette.1": "룰렛: 아군 회복",
-  "fx.roulette.2": "룰렛: 적 기절"
+  "fx.roulette.2": "룰렛: 적 기절",
+  "contract.anyTier2": "아무 상급"
 }

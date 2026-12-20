@@ -528,7 +528,12 @@ func _demon_status(run, id: String, st: Dictionary) -> String:
 
 func _recipe(id: String) -> String:
 	var mats: Array = Run.demon_def(id)["mats"]
-	return Data.t("contract.recipe", {"a": Data.t("unit.%s.name" % mats[0]), "b": Data.t("unit.%s.name" % mats[1])})
+	return Data.t("contract.recipe", {"a": _mat_name(str(mats[0])), "b": _mat_name(str(mats[1]))})
+
+
+## 재료 이름. "*tier2" = 아무 상급(봉인 공작).
+static func _mat_name(m: String) -> String:
+	return Data.t("contract.anyTier2") if m == "*tier2" else Data.t("unit.%s.name" % m)
 
 
 func _build_contract(run) -> void:
@@ -544,7 +549,9 @@ func _build_contract(run) -> void:
 		var id: String = ids[i]
 		var st: Dictionary = run.demon_state(id)
 		var d: Dictionary = Run.demon_def(id)
-		var rect := Rect2(32 + (i % 3) * 206, 40 + (i / 3) * 246, 196, 236)
+		var tight := ids.size() > 6  # 72악마가 7명 이상이면(봉인 공작) 그림을 줄여 세 줄에 담는다
+		var dy := -52.0 if tight else 0.0
+		var rect := Rect2(32 + (i % 3) * 206, 40 + (i / 3) * (182 if tight else 246), 196, 176 if tight else 236)
 		var edge := T.GOLD_BRIGHT if id == sel_demon else (T.GOLD if st["ready"] else T.STONE_2)
 		var card := _panel(_body, rect, edge)
 		if id == sel_demon:
@@ -553,19 +560,19 @@ func _build_contract(run) -> void:
 		pic.kind = id
 		pic.dim = st["locked"]
 		pic.position = Vector2(10, 10)
-		pic.size = Vector2(176, 108)
+		pic.size = Vector2(176, 108 + dy)
 		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		card.add_child(pic)
 		if run.pins.has(id):
 			host._chip(card, "◆", Vector2(160, 14), T.GOLD, T.INK)
-		host._label(card, Data.t("unit.%s.name" % id), T.FONT_TITLE, 17, T.BONE, Vector2(10, 124))
-		host._label(card, Data.t("contract.cardSub", {"rank": Data.t("rank." + str(d["rank"])), "n": int(d["essence"])}), T.FONT_BODY, 12, T.BONE_DIM, Vector2(10, 150))
-		host._label(card, _recipe(id), T.FONT_BODY, 11, T.BONE_DIM, Vector2(10, 170))
+		host._label(card, Data.t("unit.%s.name" % id), T.FONT_TITLE, 17, T.BONE, Vector2(10, 124 + dy))
+		host._label(card, Data.t("contract.cardSub", {"rank": Data.t("rank." + str(d["rank"])), "n": int(d["essence"])}), T.FONT_BODY, 12, T.BONE_DIM, Vector2(10, 150 + dy))
+		host._label(card, _recipe(id), T.FONT_BODY, 11, T.BONE_DIM, Vector2(10, 170 + dy))
 		var status := _demon_status(run, id, st)
 		if st["ready"]:
-			host._chip(card, status, Vector2(10, 204), T.BLOOD, T.BONE)
+			host._chip(card, status, Vector2(10, 204 + dy), T.BLOOD, T.BONE)
 		else:
-			host._label(card, status, T.FONT_BODY_BOLD, 11, T.BONE_DIM if st["locked"] else T.GOLD, Vector2(10, 204))
+			host._label(card, status, T.FONT_BODY_BOLD, 11, T.BONE_DIM if st["locked"] else T.GOLD, Vector2(10, 204 + dy))
 		var b := _hit(_body, rect.position, rect.size)
 		b.pressed.connect(func() -> void:
 			sel_demon = id
@@ -602,7 +609,7 @@ func _build_demon_panel(run, id: String) -> void:
 		var mt := str(m["type"])
 		var has: bool = int(m["idx"]) >= 0
 		var box := _panel(p, Rect2(14 + k * 190, 238, 180, 86), T.GOLD_BRIGHT if has else T.STONE_2)
-		host._label(box, Data.t("unit.%s.name" % mt), T.FONT_BODY_BOLD, 14, T.BONE, Vector2(10, 8))
+		host._label(box, _mat_name(mt), T.FONT_BODY_BOLD, 14, T.BONE, Vector2(10, 8))
 		var sub := ""
 		var exists: bool = Data.balance()["units"].has(mt)
 		if exists:

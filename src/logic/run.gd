@@ -1355,6 +1355,8 @@ func gain_card(c: Dictionary) -> Dictionary:
 				out["essence"] = int(dup[mini(int(c["rarity"]), dup.size() - 1)])
 			else:
 				roster.append(_unit(str(c["id"]), maxi(1, int(c.get("pip", 1))), -1, slot))
+				if _layout.size() == roster.size() - 1:  # 배치 초기화가 새 유닛 때문에 꺼지지 않게
+					_layout.append([roster[-1]["c"], roster[-1]["r"]])
 				if int(c.get("pip", 0)) == 0:
 					roster[-1]["pip"] = int(Data.balance()["units"][c["id"]].get("pip", 1))
 				_layout.append([-1, slot])

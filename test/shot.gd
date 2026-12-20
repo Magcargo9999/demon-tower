@@ -117,7 +117,14 @@ func _play() -> void:
 		await _shot("1d-시작팩-모두")
 		await _click_button(_main._inv.btn_reveal_close)
 		await _frames(10)
-	_expect(not _main._inv.btn_reveal_close.visible and _main.run.pending_packs.is_empty(), "시작 팩을 다 까고 닫아도 창이 남음")
+	_expect(not _main._inv.btn_reveal_close.is_visible_in_tree() and _main.run.pending_packs.is_empty(), "시작 팩을 다 까고 닫아도 창이 남음")
+	# 시작 팩에서 나온 설치물·유닛은 아래 대본(빈 전장·대기석 가정)을 흐트리니 치운다
+	_main.run.installs.clear()
+	while _main.run.roster.size() > 3:
+		_main.run.roster.pop_back()
+	_main.run._save_layout()
+	_main._refresh()
+	await _frames(3)
 	s = _main.state()
 
 	# 첫 유닛을 눌러 고른 뒤 (0,5) 칸으로 옮긴다.
@@ -234,13 +241,11 @@ func _play() -> void:
 		_expect(_main.run.roster.size() == n0 - 1 and _main.run.essence == me0 + 1 and not _main._tabs.covering(), "녹인 뒤 정수가 안 늘거나 배치로 안 돌아옴")
 		await _shot("2m2-녹이기-뒤")
 	await _click_button(_main._tabs.btn_tabs[2])
-	if _main._tabs.btn_buys.is_empty():  # 설치물은 상점이 아니라 전리품·카드팩으로 얻는다(통합 4970838): 하나 쥐여 준다
-		var cell: Vector2i = _main.run._free_install_cell()
-		_main.run.installs.append({"type": "tower", "c": cell.x, "r": cell.y, "paid": 0})
-		_main.sel_inst = 0
-		_main._refresh()
-	else:
-		await _click_button(_main._tabs.btn_buys[0])
+	# 설치물은 상점이 아니라 전리품·카드팩으로 얻는다(상점 첫 버튼은 카드팩): 하나 쥐여 준다
+	var cell: Vector2i = _main.run._free_install_cell()
+	_main.run.installs.append({"type": "tower", "c": cell.x, "r": cell.y, "paid": 0})
+	_main.sel_inst = 0
+	_main._refresh()
 	_expect(_main.run.installs.size() == 1 and _main.sel_inst == 0, "설치물을 사도 놓이지 않음")
 	await _click_button(_main._tabs.btn_tabs[0])
 	_expect(_main._pop.visible and _main.btn_contract.visible, "설치물을 골랐는데 말풍선에 팔기 버튼이 없음")
@@ -302,9 +307,14 @@ func _play() -> void:
 	_expect(s["phase"] in ["over", "clear"], "판이 끝나지 않음: %s" % s["phase"])
 	var last_floor: int = s["floor"]
 
-	await _click_button(_main.btn_result)
+	await _click_button(_main.btn_result)  # 런 끝 → 메인 화면(VIP 테이블) 정산서
+	await _frames(90)
+	_expect(_main._vip != null and _main._vip.is_visible_in_tree(), "런이 끝나도 메인 화면(정산서)으로 안 돌아감")
+	await _shot("5b-정산서")
+	_main._on_climb({})
+	await _frames(5)
 	s = _main.state()
-	_expect(s["phase"] == "deploy" and s["floor"] == 1, "다시 시작이 1층 배치로 돌아가지 않음")
+	_expect(s["phase"] == "deploy" and s["floor"] == 1, "다시 오르기가 1층 배치로 돌아가지 않음")
 	_finish(last_floor)
 
 
@@ -358,7 +368,7 @@ func _ritual() -> void:
 		await _click_button(rt.btn_items[1])
 	await _shot("6a-계승-데려갈것")
 	await _click_button(rt.btn_next)
-	_expect(rt.step == 2 and not rt.btn_perks.is_empty(), "다음: 퍽 보기를 눌러도 퍽 단계로 안 감")
+	_expect(rt.step == 2, "다음을 눌러도 둘째 단계로 안 감")  # 퍽은 이제 카드팩에서(간부 금고 팩)
 	for b: Button in rt.btn_perks:
 		if not b.disabled:
 			var g: int = _main.run.gold

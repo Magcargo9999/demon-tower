@@ -298,8 +298,9 @@ func _build_reveal() -> void:
 		while not host.run.pending_packs.is_empty():
 			if host.run.open_pending().is_empty():
 				break
-		_shown = maxi(0, host.run.opened.size() - 1)
-		_show_last(true))
+		_shown = host.run.opened.size()
+		_show_last(true)
+		host._refresh())  # 버튼(닫기)과 가방 줄을 맞춘다
 	btn_reveal_close = host._button(_reveal, "primary", Vector2(542, 510))
 	btn_reveal_close.size = Vector2(196, 52)
 	btn_reveal_close.pressed.connect(func() -> void:
