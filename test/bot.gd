@@ -35,6 +35,15 @@ static func play_run(run_seed: int) -> Dictionary:
 						if not run.merge(ia, ib, keep):
 							out["problems"].append("%d층: 승급이 거절됨" % run.floor_no)
 						merged = true
+		# 결사 유닛 중 절반쯤은 혼 계약을 맺는다(돈이 되면).
+		for i in run.roster.size():
+			if not run.roster[i]["soul"] and rng.int_below(2) == 0:
+				var g0 := run.gold
+				if run.contract(i) and run.gold != g0 - run.contract_cost(i):
+					out["problems"].append("%d층: 혼 계약 값이 맞지 않음" % run.floor_no)
+		if run.roster.is_empty():
+			out["problems"].append("%d층: 유닛이 하나도 남지 않음" % run.floor_no)
+			break
 		if run.deployed_count() == 0:
 			run.move_unit(0, 0, 0)
 		if run.deployed_count() > Run.deploy_slots():

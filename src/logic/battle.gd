@@ -6,7 +6,9 @@ extends RefCounted
 ## 스킬은 유닛마다 쿨타임(4~8초)이 돌면 다음 공격 대신 나간다. 언제 쓰고 누구를 노리고 언제 물러나는지는 지능 3구간이 정한다.
 ##   본능형: 가장 가까운 적, 쿨마다 즉시, 돌격. 전술형: 체력 낮은 적부터, 적이 2명 이상 모였을 때, 체력 30% 이하면 물러남.
 ##   책략형: 원거리 우선, 아군 스킬에 맞춰 연계, 수가 밀리면 진입하지 않음. (설계 문서 '지능별 AI가 60초 규칙에서 하는 일')
-## 임시인 것: 아군은 전멸해도 계속 부활, 네임드 궁극기 없음.
+## 결사(혼 계약 없는 아군)는 공격력이 높지만 쓰러지면 그 판에 다시 나오지 않는다(설계 '영구 사망·설치물·맵 계승').
+##   아군이 모두 쓰러지고 부활을 기다리는 유닛도 없으면 그 자리에서 판정패다. 적은 늘 부활한다.
+## 임시인 것: 네임드 궁극기 없음.
 
 const Rng := preload("res://src/logic/rng.gd")
 const Data := preload("res://src/data.gd")
@@ -34,6 +36,8 @@ class Unit:
 	var skill_mult: float
 	var intel := 1  # 지능 1~10
 	var band := 0  # 0 본능형, 1 전술형, 2 책략형
+	var soul := true  # 혼 계약(부활함). 결사는 false
+	var gone := false  # 결사가 쓰러져 이 판에서 빠짐
 	var skill_hit_tick := -100000  # 이 유닛이 마지막으로 스킬에 맞은 틱(책략형 연계용)
 	var alive := true
 	var respawn := 0.0  # 부활까지 남은 초
@@ -57,6 +61,7 @@ var result := ""  # "" 진행 중, "win", "lose"
 var wipe := false  # 적을 전멸시켜 이겼는가
 var overtime := false  # 동점이라 다음 킬을 기다리는 중
 var combo := {"kind": "none", "p": 0, "q": 0}  # 아군 편성 족보
+var ally_wiped := false  # 결사가 모두 쓰러져 진 판
 
 
 ## 이 층의 적 구성을 시드로 정한다. 배치 화면에서 미리 보여 주는 데도 쓴다.
@@ -126,6 +131,9 @@ func _spawn(team: int, src: Dictionary) -> void:
 	u.intel = int(src.get("intel", d["int"]))
 	u.band = band_of(u.intel)
 	if team == 0:
+		u.soul = bool(src.get("soul", true))
+		if not u.soul:
+			u.atk *= 1.0 + float(Data.balance()["contract"]["pactAtk"])
 		u.pip = int(src.get("pip", 0))
 		u.fx = Pips.effects([[u.pip, int(src.get("boost", 0))], [int(src.get("pip2", 0)), int(src.get("boost2", 0))]], combo)
 		u.hp = roundi(u.hp * (1.0 + _pip(u, 4, "hp")))
@@ -267,10 +275,11 @@ func _kill(t: Unit, by: Unit) -> void:
 	t.hp = 0
 	t.alive = false
 	t.deaths += 1
+	t.gone = not t.soul
 	t.respawn = float(b["respawnSec"]) + (float(b["enemyRespawnAddSec"]) * (t.deaths - 1) if t.team == 1 else 0.0) - _pip(t, 5, "respawnCut")
 	by.kills += 1
 	score[by.team] += 1
-	events.append({"type": "death", "id": t.id, "by": by.id})
+	events.append({"type": "death", "id": t.id, "by": by.id, "gone": t.gone})
 
 
 ## 한 틱 진행한다.
@@ -286,7 +295,7 @@ func step() -> void:
 	tick += 1
 
 	for u in units:
-		if u.alive:
+		if u.alive or u.gone:
 			continue
 		u.respawn -= dt
 		if u.respawn <= 0.0:
@@ -384,13 +393,19 @@ func step() -> void:
 			_clamp_to_field(c)
 
 	var enemies_left := false
+	var allies_left := false
 	for u in units:
 		if u.alive and u.team == 1:
 			enemies_left = true
+		if u.team == 0 and not u.gone:
+			allies_left = true
 	var limit := time_limit_ticks()
 	if not enemies_left:
 		result = "win"
 		wipe = true
+	elif not allies_left:
+		result = "lose"
+		ally_wiped = true
 	elif tick >= limit:
 		if score[0] != score[1]:
 			result = "win" if score[0] > score[1] else "lose"

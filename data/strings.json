@@ -182,5 +182,11 @@
   "intel.0": "본능형",
   "intel.1": "전술형",
   "intel.2": "책략형",
-  "merge.intel": "지능 {a} → {b}"
+  "merge.intel": "지능 {a} → {b}",
+  "soul.pact": "결사",
+  "soul.hint": "결사: 공격력 +20%, 쓰러지면 런에서 사라집니다. 혼 계약을 맺으면 부활합니다.",
+  "soul.buy": "혼 계약 · 금화 {n}",
+  "battle.gone": "전사",
+  "result.lostUnits": "잃은 결사 유닛: {names}",
+  "result.allyWiped": "아군이 모두 쓰러졌습니다."
 }

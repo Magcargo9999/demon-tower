@@ -17,12 +17,13 @@ var last_gold := 0
 var last_base := 0  # 이번 층 기본 수입(잭팟 한도 계산용)
 var essence := 0  # 공물 정수
 var yacht: Yacht = null
+var last_lost: Array = []  # 이번 판에 잃은 결사 유닛 종류
 var last_yacht := {}  # 마지막 요트 결과 {kind, units, lost, essence, gold, payout, interest}
 var choices: Array[Dictionary] = []  # 이번 층을 마치고 고를 수 있는 유닛(3택 1) {type, pip}
 var phase := "deploy"
 var battle: Battle = null
 var enemies: Array[Dictionary] = []
-var roster: Array[Dictionary] = []  # {type, pip, boost, pip2, boost2, intel, c, r}  pip2는 상급의 둘째 눈(없으면 0)
+var roster: Array[Dictionary] = []  # {type, pip, boost, pip2, boost2, intel, soul(혼 계약), c, r}  pip2는 상급의 둘째 눈(없으면 0)
 var battle_ids: Array[int] = []  # 편성 순서 → 전투 유닛 id(출전하지 않았으면 -1)
 
 
@@ -34,11 +35,12 @@ func _init(run_seed: int) -> void:
 	for i in r["startUnits"].size():
 		var cell: Array = r["startCells"][i]
 		roster.append(_unit(r["startUnits"][i], 1 + roll.int_below(6), int(cell[0]), int(cell[1])))
+		roster[-1]["soul"] = true  # 시작 3마리는 계약을 맺은 채 온다
 	enemies = Battle.roll_enemies(_floor_seed(), floor_no)
 
 
 static func _unit(type: String, pip: int, c: int, r: int) -> Dictionary:
-	return {"type": type, "pip": pip, "boost": 0, "pip2": 0, "boost2": 0, "intel": int(Data.balance()["units"][type]["int"]), "c": c, "r": r}
+	return {"type": type, "pip": pip, "boost": 0, "pip2": 0, "boost2": 0, "soul": false, "intel": int(Data.balance()["units"][type]["int"]), "c": c, "r": r}
 
 
 func _floor_seed() -> int:
@@ -107,7 +109,7 @@ func start_battle() -> bool:
 	for u in roster:
 		if u["c"] >= 0:
 			battle_ids.append(allies.size())
-			allies.append({"type": u["type"], "pip": u["pip"], "boost": u["boost"], "pip2": u["pip2"], "boost2": u["boost2"], "intel": u["intel"], "x": u["c"] + 0.5, "y": u["r"] + 0.5})
+			allies.append({"type": u["type"], "pip": u["pip"], "boost": u["boost"], "pip2": u["pip2"], "boost2": u["boost2"], "intel": u["intel"], "soul": u["soul"], "x": u["c"] + 0.5, "y": u["r"] + 0.5})
 		else:
 			battle_ids.append(-1)
 	battle = Battle.new(_floor_seed(), allies, enemies)
@@ -138,8 +140,16 @@ func tick() -> void:
 		if battle.wipe:
 			last_gold += roundi(base * float(r["wipeBonusMult"]))
 	else:
-		last_gold = int(base * float(r["loseIncomeMult"]))
+		last_gold = base  # 판정패의 수입 절반 감액은 뺐다(2026-12-20)
 		lives -= 1
+	# 쓰러진 결사 유닛은 런에서 사라진다.
+	last_lost.clear()
+	for i in range(roster.size() - 1, -1, -1):
+		var id := battle_ids[i]
+		if id >= 0 and battle.units[id].gone:
+			last_lost.push_front(roster[i]["type"])
+			roster.remove_at(i)
+			battle_ids.remove_at(i)
 	gold += last_gold
 	# 층을 마치면 하급 유닛 3택 1(유닛이 3종뿐이라 지금은 같은 것이 겹쳐 나올 수 있다).
 	choices.clear()
@@ -193,7 +203,7 @@ func merge_preview(a: int, b: int, keep: int = 0) -> Dictionary:
 	var slots := int(Data.balance()["merge"]["pipSlots"][tier])
 	var mx := int(Data.balance()["merge"]["boostMax"])
 	var intel := mini(int(Data.balance()["merge"]["intMax"]), maxi(ua["intel"], ub["intel"]) + 1)
-	var out := {"type": next, "slots": slots, "pip": 0, "boost": 0, "pip2": 0, "boost2": 0, "intel": intel, "choose": [], "dropped": 0}
+	var out := {"type": next, "slots": slots, "pip": 0, "boost": 0, "pip2": 0, "boost2": 0, "intel": intel, "soul": ua["soul"] or ub["soul"], "choose": [], "dropped": 0}
 	if ua["pip"] == ub["pip"]:
 		out["pip"] = ua["pip"]
 		out["boost"] = mini(mx, maxi(ua["boost"], ub["boost"]) + 1)
@@ -220,8 +230,26 @@ func merge(a: int, b: int, keep: int = 0) -> bool:
 	if p["pip"] == 0:
 		return false
 	var ub := roster[b]
-	roster[b] = {"type": p["type"], "pip": p["pip"], "boost": p["boost"], "pip2": p["pip2"], "boost2": p["boost2"], "intel": p["intel"], "c": ub["c"], "r": ub["r"]}
+	roster[b] = {"type": p["type"], "pip": p["pip"], "boost": p["boost"], "pip2": p["pip2"], "boost2": p["boost2"], "intel": p["intel"], "soul": p["soul"], "c": ub["c"], "r": ub["r"]}
 	roster.remove_at(a)
+	return true
+
+
+## 혼 계약 값(골드). 등급마다 다르고 한 번 맺으면 영구다.
+func contract_cost(idx: int) -> int:
+	var tier := int(Data.balance()["units"][roster[idx]["type"]]["tier"])
+	return int(Data.balance()["contract"]["cost"][tier])
+
+
+func can_contract(idx: int) -> bool:
+	return phase == "deploy" and idx >= 0 and idx < roster.size() and not roster[idx]["soul"] and gold >= contract_cost(idx)
+
+
+func contract(idx: int) -> bool:
+	if not can_contract(idx):
+		return false
+	gold -= contract_cost(idx)
+	roster[idx]["soul"] = true
 	return true
 
 

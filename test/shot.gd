@@ -204,6 +204,8 @@ func _merge() -> void:
 	_main._refresh()
 	var before: int = run.roster.size()
 	await _click(_main.bench_center(slot))
+	_expect(_main.btn_contract.visible and not _main.btn_contract.disabled, "결사 유닛을 골랐는데 혼 계약 버튼이 안 보이거나 꺼져 있음")
+	await _shot("2b2-결사-계약버튼")
 	await _click(_main.cell_center(target["c"], target["r"]))
 	_expect(_main._merge.visible, "같은 유닛에 겹쳐도 승급 창이 안 뜸")
 	if not _main._merge.visible:

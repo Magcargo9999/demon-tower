@@ -40,6 +40,7 @@ func _initialize() -> void:
 	_check("요트: 족보 판정, 굴림 횟수, 고정, 잭팟, 보상", _check_yacht)
 	_check("승급: 같은 유닛 2마리, 눈 남기기와 강화", _check_merge)
 	_check("스킬 쿨타임과 지능 3구간 AI", _check_ai)
+	_check("결사와 혼 계약: 부활 없음, 런에서 사라짐, 아군 전멸 판정패", _check_soul)
 
 	var rep := {}
 	_check("봇 %d판: 막힘과 오류 없음" % runs, func() -> String:
@@ -313,6 +314,53 @@ static func _u(type: String, x: float, y: float, intel: int = -1, pip: int = 0) 
 	if intel >= 0:
 		d["intel"] = intel
 	return d
+
+
+func _check_soul() -> String:
+	var Battle := preload("res://src/logic/battle.gd")
+	var a0 := Battle.new(2, [{"type": "goblin", "x": 5.0, "y": 3.0, "soul": false}], [_u("ogre", 6.0, 3.0)])
+	var a1 := Battle.new(2, [{"type": "goblin", "x": 5.0, "y": 3.0, "soul": true}], [_u("ogre", 6.0, 3.0)])
+	_expect(a0.units[0].atk > a1.units[0].atk, "결사인데 공격력이 오르지 않음")
+	var ticks := 0
+	while a0.result == "" and ticks < 3000:
+		a0.step()
+		ticks += 1
+	_expect(a0.units[0].gone and not a0.units[0].alive, "결사가 쓰러졌는데 빠지지 않음")
+	_expect(a0.result == "lose" and a0.ally_wiped and ticks < int(Data.balance()["battle"]["timeLimitSec"]) * int(Data.balance()["battle"]["tickRate"]), "아군이 다 빠졌는데 바로 판정패가 아님")
+
+	var run := Run.new(9)
+	for u in run.roster:
+		_expect(u["soul"], "시작 유닛이 계약 상태가 아님")
+	run.roster.append(Run._unit("goblin", 3, -1, 0))
+	var last := run.roster.size() - 1
+	_expect(not run.roster[last]["soul"], "새로 얻은 유닛이 결사가 아님")
+	run.gold = 1
+	_expect(not run.contract(last), "금화가 모자란데 계약됨")
+	run.gold = 10
+	_expect(run.contract(last) and run.gold == 10 - int(Data.balance()["contract"]["cost"][0]) and run.roster[last]["soul"], "혼 계약 값이나 상태가 틀림")
+
+	# 결사 1마리만 강한 적과 싸우면: 쓰러져 런에서 사라지고, 판정패 수입은 깎이지 않는다.
+	var lose := Run.new(13)
+	lose.roster = [Run._unit("goblin", 2, 0, 2)]
+	lose.enemies = [{"type": "ogre", "x": 6.5, "y": 2.5, "scale": 4.0}]
+	var gold0 := lose.gold
+	var lives0 := lose.lives
+	lose.start_battle()
+	var guard := 0
+	while lose.phase == "battle" and guard < 3000:
+		lose.tick()
+		guard += 1
+	_expect(lose.phase == "lost" and lose.lives == lives0 - 1, "결사 전멸이 판정패가 아님: %s" % lose.phase)
+	_expect(lose.roster.is_empty() and lose.last_lost == ["goblin"], "쓰러진 결사 유닛이 런에 남음")
+	_expect(lose.last_gold == lose.last_base and lose.gold == gold0 + lose.last_base, "판정패 수입이 기본값이 아님")
+	_expect(lose.can_take(), "유닛을 다 잃었는데 3택 1을 받을 수 없음")
+
+	# 승급: 재료 하나라도 계약이면 결과도 계약.
+	var m := Run.new(4)
+	m.roster = [Run._unit("goblin", 2, 0, 0), Run._unit("goblin", 2, -1, 0)]
+	m.roster[0]["soul"] = true
+	_expect(m.merge(1, 0) and m.roster[0]["soul"], "계약 재료로 승급했는데 결과가 결사임")
+	return ""
 
 
 func _check_ai() -> String:

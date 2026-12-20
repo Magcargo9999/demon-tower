@@ -112,7 +112,7 @@ func _draw() -> void:
 			if not _drawn.has(u.id):
 				continue
 			var d: Dictionary = _drawn[u.id]
-			if not u.alive:
+			if not u.alive and not u.gone:
 				ghosts.append(u)
 			if d["fade"] <= 0.0:
 				continue

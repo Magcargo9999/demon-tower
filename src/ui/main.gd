@@ -120,6 +120,7 @@ var merge_keep := 0
 var btn_merge_ok: Button
 var btn_merge_cancel: Button
 var btn_merge_pips: Array[Button] = []
+var btn_contract: Button
 
 
 func _ready() -> void:
@@ -311,6 +312,13 @@ func _build_game() -> void:
 	_hint.size = Vector2(364, 76)
 	_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	btn_contract = _button(_game, "small", Vector2(1072, 602))
+	btn_contract.custom_minimum_size = Vector2(176, 36)
+	btn_contract.size = Vector2(176, 36)
+	btn_contract.pressed.connect(func() -> void:
+		if run.contract(selected):
+			_sfx.play("win")
+		_refresh())
 	btn_fight = _button(_game, "primary", Vector2(1072, 644))
 	btn_fight.custom_minimum_size = Vector2(176, 56)
 	btn_fight.text = Data.t("deploy.start")
@@ -415,6 +423,10 @@ func _roster_card(parent: Node, rect: Rect2, u: Dictionary, lit: bool) -> Panel:
 	if int(info["tier"]) > 0:
 		role = Data.t("merge.result", {"tier": Data.t("tier.%d" % int(info["tier"])), "role": role})
 	_label(card, role, T.FONT_BODY, 12, T.BONE_DIM, Vector2(58, 32))
+	if not u.get("soul", true):
+		var tag := _label(card, Data.t("soul.pact"), T.FONT_BODY_BOLD, 11, T.BLOOD_BRIGHT, Vector2(0, 6))
+		tag.size = Vector2(rect.size.x - 8, 16)
+		tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	if u["pip"] > 0:
 		var pips := _pip_text(u["pip"], u["boost"])
 		if u["pip2"] > 0:
@@ -627,6 +639,10 @@ func _refresh() -> void:
 	_score.visible = not deploy and not yacht_on
 	_info.visible = not yacht_on
 	btn_fight.visible = deploy
+	btn_contract.visible = deploy and selected >= 0 and not run.roster[selected]["soul"]
+	if btn_contract.visible:
+		btn_contract.text = Data.t("soul.buy", {"n": run.contract_cost(selected)})
+		btn_contract.disabled = not run.can_contract(selected)
 	btn_fight.disabled = run.deployed_count() == 0
 	_hint.visible = deploy
 	if deploy:
@@ -637,7 +653,14 @@ func _refresh() -> void:
 			var partner := false
 			for j in run.roster.size():
 				partner = partner or run.can_merge(selected, j)
-			_hint.text = line + "\n" + Data.t("merge.hint" if partner else ("deploy.full" if full else "deploy.hint"))
+			var second := "deploy.hint"
+			if partner:
+				second = "merge.hint"
+			elif full:
+				second = "deploy.full"
+			elif not run.roster[selected]["soul"]:
+				second = "soul.hint"
+			_hint.text = line + "\n" + Data.t(second)
 		else:
 			_hint.text = Data.t("deploy.hint")
 	for i in btn_speeds.size():
@@ -681,7 +704,14 @@ func _refresh() -> void:
 			lines.append(Data.t("result.clear.body", {"n": int(r["floors"])}))
 		else:
 			if kind == "lose":
+				if run.battle.ally_wiped:
+					lines.append(Data.t("result.allyWiped"))
 				lines.append(Data.t("result.life", {"n": run.lives}))
+			if not run.last_lost.is_empty():
+				var names: PackedStringArray = []
+				for t: String in run.last_lost:
+					names.append(Data.t("unit.%s.name" % t))
+				lines.append(Data.t("result.lostUnits", {"names": ", ".join(names)}))
 			lines.append(Data.t("result.gold", {"gold": run.last_gold}) + " · " + Data.t("result.rolls", {"n": run.yacht_rolls()}))
 			lines.append(Data.t("result.pick" if run.can_take() else "result.benchFull"))
 		_result_body.text = "\n".join(lines)
@@ -704,7 +734,7 @@ func _update_battle_hud() -> void:
 	for s in _st:
 		var u := bt.units[s["id"]]
 		(s["hp"] as ColorRect).size.x = 80.0 * u.hp / u.max_hp
-		(s["txt"] as Label).text = "" if u.alive else Data.t("battle.respawn", {"n": ceili(maxf(0.0, u.respawn))})
+		(s["txt"] as Label).text = "" if u.alive else (Data.t("battle.gone") if u.gone else Data.t("battle.respawn", {"n": ceili(maxf(0.0, u.respawn))}))
 		(s["card"] as Control).modulate.a = 1.0 if u.alive else 0.55
 
 
