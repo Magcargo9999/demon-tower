@@ -35,17 +35,18 @@ func _initialize() -> void:
 	_check("규칙 코드에 엔진 난수 없음", _check_no_engine_random)
 	_check("시드: 같은 시드는 같은 전투, 다른 시드는 다른 전투", _check_seed)
 	_check("배치: 구역 밖은 거절, 겹치면 자리 맞바꿈, 대기석과 출전 칸 수", _check_deploy)
-	_check("전투: 킬 점수, 부활, 승패 판정", _check_battle)
+	_check("전투(퍼즐식): 부활 없음, 적 전멸이면 승리, 아니면 패배", _check_battle)
 	_check("주사위 눈: 편성 족보 판정과 효과", _check_pips)
 	_check("요트: 족보 판정, 굴림 횟수, 고정, 잭팟, 보상", _check_yacht)
 	_check("승급: 같은 유닛 2마리, 눈 남기기와 강화", _check_merge)
 	_check("스킬 쿨타임과 지능 3구간 AI", _check_ai)
-	_check("결사와 혼 계약: 부활 없음, 런에서 사라짐, 아군 전멸 판정패", _check_soul)
+	_check("결사와 혼 계약: 런에서 사라짐, 아군 전멸이면 패배·전리품 없음", _check_soul)
 	_check("설치물: 상점·한도·옮기기·판매, 망루·가시 함정·피의 제단, 적 지능", _check_installs)
 	_check("맵 전환: 계승 의식 칸·정수 환산·퍽·완충 층·저장", _check_ritual)
 	_check("고유 스킬: 돌진·관통·화상·뼈 잡몹, 72악마 궁극기", _check_skills)
 	_check("유닛 상점·출전 칸·72악마 교환", _check_shop_demons)
 	_check("역할군별 움직임: 배후 잡기·길목 막기·힐러 곁·스킬 원딜 자리 지키기", _check_role_move)
+	_check("하우스 함정: 칩 지뢰·압류 철창·룰렛 바닥·감시 등·독촉 종, 전멸 판정에 안 셈", _check_hazards)
 	_check("10층 보스 벨보이장: 벨 기절·손님·마감 벨·보스 판정", _check_bellboy)
 	_check("시너지: 혈통 7·역할군 10, 같은 유닛 한 번, 왕관·도발·회복·은신·방어/저항", _check_synergy)
 	_check("72악마 엔진·변이·에픽·♦ 장비", _check_engines_gear)
@@ -114,6 +115,9 @@ func _check_numbers() -> String:
 	_walk_numbers(bal, "balance", count)
 	for k: String in bal["units"]:
 		var u: Dictionary = bal["units"][k]
+		if u.get("hazard", false):  # 하우스 함정은 치지도 움직이지도 않는다
+			_expect(u["hp"] > 0, "%s.hp가 0 이하" % k)
+			continue
 		for f: String in ["hp", "atk", "range", "atkCd", "move"]:
 			_expect(u[f] > 0 or (f == "move" and u.get("turret", false)), "%s.%s가 0 이하" % [k, f])
 		_expect(u["role"] in ["melee", "mid", "ranged"], k + ".role이 잘못됨")
@@ -394,7 +398,7 @@ func _check_soul() -> String:
 	_expect(lose.phase == "lost" and lose.lives == lives0 - 1, "결사 전멸이 판정패가 아님: %s" % lose.phase)
 	_expect(lose.roster.is_empty() and lose.last_lost == ["goblin"], "쓰러진 결사 유닛이 런에 남음")
 	_expect(lose.last_gold == lose.last_base and lose.gold == gold0 + lose.last_base, "판정패 수입이 기본값이 아님")
-	_expect(lose.can_take(), "유닛을 다 잃었는데 3택 1을 받을 수 없음")
+	_expect(not lose.can_take() and lose.choices.is_empty(), "퍼즐식인데 지고도 전리품을 받음")
 
 	# 승급: 재료 하나라도 계약이면 결과도 계약.
 	var m := Run.new(4)
@@ -800,6 +804,69 @@ func _check_synergy() -> String:
 	return "시너지 %d개, 몰아주기 대상 %s" % [c.size(), str(buffs.keys())]
 
 
+func _check_hazards() -> String:
+	var Battle := preload("res://src/logic/battle.gd")
+	var tr := int(Data.balance()["battle"]["tickRate"])
+	# 칩 지뢰: 아군이 밟으면 터져 최대 체력 20%
+	var b1 := Battle.new(21, [_u("ogre", 4.5, 2.5, 2)], [_u("chipmine", 5.0, 2.5), _u("goblin", 11.5, 5.5, 2)])
+	var hp0: int = b1.units[0].hp
+	for i in tr:
+		b1.step()
+	_expect(not b1.units[1].alive and b1.units[0].hp < hp0, "칩 지뢰가 밟혀도 터지지 않음")
+	# 압류 철창: 뒤에 선 적은 원거리 피해 반감
+	var b2 := Battle.new(22, [_u("devil", 1.5, 2.5, 2)], [_u("cage", 7.5, 2.5), _u("goblin", 8.3, 2.5, 2)])
+	var b2n := Battle.new(22, [_u("devil", 1.5, 2.5, 2)], [_u("goblin", 8.3, 2.5, 2)])
+	var covered := b2._deal(b2.units[0], b2.units[2], 100.0, false)
+	var open := b2n._deal(b2n.units[0], b2n.units[1], 100.0, false)
+	_expect(covered < open, "철창 뒤인데 원거리 피해가 줄지 않음(%d, %d)" % [covered, open])
+	# 감시 등: 같은 줄 아군 은신 해제
+	var b3 := Battle.new(23, [_u("batimp", 2.5, 3.5, 2)], [_u("lamp", 6.5, 3.5), _u("goblin", 11.5, 0.5, 2)])
+	b3.units[0].stealth = 5.0
+	b3.step()
+	_expect(b3.units[0].stealth <= 0.0, "감시 등 빛줄에서 은신이 풀리지 않음")
+	# 독촉 종: 주기마다 주변 아군 기절(예고 뒤)
+	var b4 := Battle.new(24, [_u("ogre", 6.0, 2.5, 2)], [_u("dunbell", 6.5, 3.5), _u("goblin", 11.5, 0.5, 2)])
+	_sturdy(b4)
+	var warned := false
+	var stunned := false
+	for i in tr * 9:
+		b4.step()
+		for e in b4.events:
+			warned = warned or (e["type"] == "warn" and e["kind"] == "dunbell")
+			stunned = stunned or (e["type"] == "stun" and b4.units[e["id"]].team == 0)
+	_expect(warned and stunned, "독촉 종이 예고하고 기절시키지 않음")
+	# 룰렛 바닥: 예고 뒤 폭발, 노릴 수 없음, 적이 다 쓰러지면 함정이 남아도 승리
+	var b5 := Battle.new(25, [_u("ogre", 6.5, 2.5, 2)], [_u("roulette", 6.5, 2.5), _u("goblin", 11.5, 0.5, 1)])
+	_sturdy(b5)
+	b5.units[2].max_hp = 999999
+	b5.units[2].hp = 999999
+	var rwarn := false
+	for i in tr * 6:
+		b5.step()
+		for e in b5.events:
+			rwarn = rwarn or (e["type"] == "warn" and e["kind"] == "roulette")
+	b5._kill(b5.units[2], b5.units[0])
+	b5.step()
+	_expect(rwarn, "룰렛 바닥이 예고하지 않음")
+	_expect(b5.result == "win" and b5.units[1].alive, "함정이 남았는데 승리가 아니거나 룰렛 바닥이 부서짐(%s)" % b5.result)
+	# 맵마다 새 함정: 1맵 2층부터 칩 지뢰, 2맵 1층에 압류 철창
+	var f2 := Battle.roll_enemies(31, 2)
+	var f11 := Battle.roll_enemies(32, 11)
+	var k2 := f2.map(func(e: Dictionary) -> String: return str(e["type"]))
+	var k11 := f11.map(func(e: Dictionary) -> String: return str(e["type"]))
+	_expect(k2.has("chipmine") and not k2.has("cage"), "1맵 2층 함정이 칩 지뢰가 아님: %s" % str(k2))
+	_expect(k11.has("cage"), "2맵 첫 층에 압류 철창이 없음: %s" % str(k11))
+	return ""
+
+
+## 검증용: 아군을 잘 안 죽게(퍼즐식엔 부활이 없어 기믹을 보기 전에 판이 끝나지 않게).
+static func _sturdy(bt) -> void:
+	for u in bt.units:
+		if u.team == 0:
+			u.max_hp = 999999
+			u.hp = u.max_hp
+
+
 func _check_bellboy() -> String:
 	var Battle := preload("res://src/logic/battle.gd")
 	var per := int(Data.balance()["run"]["floorsPerMap"])
@@ -813,6 +880,7 @@ func _check_bellboy() -> String:
 	_expect(has_boss and n_bells == 4, "10층 적 구성에 보스나 벨 4개가 없음")
 	# 아군 하나를 첫 벨 줄(0행)에 세우고 1페이즈 기절이 오는지
 	var bt := Battle.new(9, [_u("skeleton", 2.0, 0.5, 1)], foes)
+	_sturdy(bt)
 	var bells := bt.bells.duplicate()
 	var bell_pos := Vector2(bt.units[bells[0]].x, bt.units[bells[0]].y)
 	var kinds := {}
@@ -830,6 +898,7 @@ func _check_bellboy() -> String:
 	_expect(Vector2(bt.units[bells[0]].x, bt.units[bells[0]].y).distance_to(bell_pos) < 0.001, "벨이 움직임")
 	# 2페이즈: 보스 체력을 60%로 → 벨이 울리면 손님 입장
 	var b2 := Battle.new(9, [_u("skeleton", 1.0, 3.0, 1)], foes)
+	_sturdy(b2)
 	var boss := b2.units[b2.boss_id]
 	boss.hp = roundi(boss.max_hp * 0.6)
 	var guests := 0
@@ -847,6 +916,7 @@ func _check_bellboy() -> String:
 	# 3페이즈: 마감 벨(남은 벨마다 전원 기절), 벨이 다 부서져 있으면 취소
 	for cut_bells: bool in [false, true]:
 		var b3 := Battle.new(9, [_u("skeleton", 1.0, 3.0, 1)], foes)
+		_sturdy(b3)
 		var bs := b3.units[b3.boss_id]
 		bs.hp = roundi(bs.max_hp * 0.3)
 		if cut_bells:
@@ -995,28 +1065,28 @@ func _check_battle() -> String:
 					deaths += 1
 				elif e["type"] == "respawn":
 					respawns += 1
-					_expect(bt.units[e["id"]].hp == bt.units[e["id"]].max_hp, "부활한 유닛의 체력이 가득이 아님")
 		_expect(run.phase != "battle", "시드 %d: 전투가 끝나지 않음" % s)
 		_expect(bt.score[0] + bt.score[1] == deaths, "시드 %d: 킬 점수 합이 사망 수와 다름" % s)
-		if bt.wipe:
-			_expect(bt.result == "win", "전멸인데 승리가 아님")
-			kinds["전멸승"] = true
-		elif bt.result == "win":
-			_expect(bt.score[0] > bt.score[1], "시드 %d: 점수가 낮은데 판정승" % s)
-			kinds["판정승"] = true
+		# 퍼즐식: 이기면 언제나 적 전멸, 지면 목숨 −1
+		if bt.result == "win":
+			_expect(bt.wipe, "시드 %d: 이겼는데 적이 남음" % s)
+			kinds["승리"] = true
 		else:
-			_expect(bt.score[0] <= bt.score[1], "시드 %d: 점수가 높은데 패배" % s)
+			var left := 0
+			for u in bt.units:
+				left += 1 if (u.team == 1 and u.alive and not u.minion) else 0
+			_expect(left > 0 or bt.ally_wiped, "시드 %d: 적을 다 잡았는데 패배" % s)
 			_expect(run.lives == lives - 1, "패배했는데 목숨이 줄지 않음")
 			kinds["패배"] = true
 	var pick := Run.new(3)
 	pick.start_battle()
 	while pick.phase == "battle":
 		pick.tick()
-	if pick.phase in ["won", "lost"]:
+	if pick.phase == "won":
 		var n := pick.roster.size()
 		_expect(pick.choices.size() == int(Data.balance()["run"]["rewardChoices"]), "3택 1 선택지 수가 틀림")
 		_expect(not pick.pick_reward(9), "없는 선택지를 고를 수 있음")
 		_expect(pick.pick_reward(0) and pick.roster.size() == n + 1 and pick.roster[n]["c"] == -1, "고른 유닛이 대기석에 들어가지 않음")
 		_expect(not pick.pick_reward(1), "3택 1에서 두 번 고를 수 있음")
-	_expect(respawns > 0, "40판 동안 부활이 한 번도 없음")
+	_expect(respawns == 0, "퍼즐식인데 판 중에 부활함(%d번)" % respawns)
 	return "40판: " + ", ".join(kinds.keys())

@@ -190,7 +190,7 @@ func tick() -> void:
 	last_base = base
 	var win := battle.result == "win"
 	if win:
-		var diff := maxi(0, battle.score[0] - battle.score[1])
+		var diff := 0 if battle.puzzle else maxi(0, battle.score[0] - battle.score[1])  # 퍼즐식엔 킬 점수가 없다
 		last_gold = base + mini(int(r["killDiffMaxGold"]), diff / int(r["killDiffPer"]))
 		if battle.wipe:
 			last_gold += roundi(base * float(r["wipeBonusMult"]))

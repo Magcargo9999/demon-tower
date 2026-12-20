@@ -161,6 +161,7 @@ var _info: Panel
 var _score: Control
 var _score_ally: Label
 var _score_enemy: Label
+var _enemy_fill: ColorRect  # 퍼즐식: 남은 적 체력 합(진행 표시)
 var _time: Label
 var _lives: Label
 var _st: Array[Dictionary] = []  # 전투 중 유닛 상태 카드
@@ -449,13 +450,15 @@ func _build_game() -> void:
 	_score.add_child(board)
 	_score_ally = _label(_score, "0", T.FONT_TITLE, 34, T.GOLD_BRIGHT, Vector2(414, 84))
 	_score_ally.custom_minimum_size.x = 44
-	_label(_score, Data.t("battle.ally"), T.FONT_BODY, 12, T.BONE_DIM, Vector2(462, 104))
+	_label(_score, Data.t("battle.allyLeft" if bool(Data.balance()["battle"].get("puzzle", false)) else "battle.ally"), T.FONT_BODY, 12, T.BONE_DIM, Vector2(462, 104))
 	_score_enemy = _label(_score, "0", T.FONT_TITLE, 34, T.BLOOD_BRIGHT, Vector2(822, 84))
 	_score_enemy.custom_minimum_size.x = 44
 	_score_enemy.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	var el := _label(_score, Data.t("battle.enemy"), T.FONT_BODY, 12, T.BONE_DIM, Vector2(760, 104))
+	var el := _label(_score, Data.t("battle.enemyLeft" if bool(Data.balance()["battle"].get("puzzle", false)) else "battle.enemy"), T.FONT_BODY, 12, T.BONE_DIM, Vector2(760, 104))
 	el.custom_minimum_size.x = 56
 	el.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_rect(_score, T.STONE_2, Vector2(776, 132), Vector2(90, 4))
+	_enemy_fill = _rect(_score, T.BLOOD_BRIGHT, Vector2(776, 132), Vector2(90, 4))
 	_time = _label(_score, "", T.FONT_BODY_BOLD, 20, T.BONE, Vector2(520, 84))
 	_time.size = Vector2(240, 28)
 	_time.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1203,6 +1206,15 @@ func _refresh() -> void:
 		_result_title.text = Data.t("result.%s.title" % kind)
 		_result_title.add_theme_color_override("font_color", T.BLOOD_BRIGHT if kind in ["lose", "over"] else T.GOLD_BRIGHT)
 		var lines: PackedStringArray = [Data.t("result.score", {"a": run.battle.score[0], "b": run.battle.score[1]})]
+		if run.battle.puzzle:  # 퍼즐식: 킬 점수 대신 쓰러뜨린 적·남은 적
+			var left := 0
+			var total := 0
+			for u in run.battle.units:
+				if u.team == 1 and not u.minion and not u.hazard:
+					total += 1
+					if u.alive:
+						left += 1
+			lines = [Data.t("result.cleared", {"n": total}) if left == 0 else Data.t("result.left", {"n": left, "t": total})]
 		if kind == "over":
 			lines.append(Data.t("result.over.body", {"map": run.map_no() + 1, "f": (run.floor_no - 1) % int(r["floorsPerMap"]) + 1, "n": run.floor_no}))  # HUD처럼 맵 안 층수로
 		elif kind == "clear":
@@ -1219,7 +1231,7 @@ func _refresh() -> void:
 				for t: String in run.last_lost:
 					names.append(Data.t("unit.%s.name" % t))
 				lines.append(Data.t("result.lostUnits", {"names": ", ".join(names)}))
-			if run.battle.boss_no > 0:
+			if run.battle.boss_no > 0 and not run.battle.puzzle:
 				lines.append(Data.t("result.bossCut", {"n": roundi(run.battle.boss_cut() * 100.0)}))
 			if run.is_boss_floor() and kind != "clear":
 				lines.append(Data.t("result.boss" if run.last_boss > 0 else "result.bossLost", {"g": run.last_boss, "e": int(r["bossEssence"]), "n": int(Data.balance()["ritual"]["slotsWipe" if run.boss_wipe else "slots"])}))
@@ -1249,21 +1261,37 @@ func _update_battle_hud() -> void:
 	if run.battle == null:
 		return
 	var bt := run.battle
-	for pair: Array in [[_score_ally, bt.score[0]], [_score_enemy, bt.score[1]]]:
+	var shown := [bt.score[0], bt.score[1]]
+	var ehp := 0.0
+	var emax := 0.0
+	if bt.puzzle:  # 퍼즐식: 킬 점수 대신 남은 수와 남은 적 체력 합
+		shown = [0, 0]
+		for u in bt.units:
+			if u.minion or u.hazard:
+				continue
+			if u.alive:
+				shown[u.team] += 1
+			if u.team == 1:
+				ehp += maxf(0.0, float(u.hp))
+				emax += float(u.max_hp)
+	_enemy_fill.visible = bt.puzzle
+	if bt.puzzle and emax > 0.0:
+		_enemy_fill.size.x = 90.0 * ehp / emax
+	for pair: Array in [[_score_ally, shown[0]], [_score_enemy, shown[1]]]:
 		var lb: Label = pair[0]
 		if lb.text != str(pair[1]):
 			lb.text = str(pair[1])
-			if pair[1] > 0:  # 킬 점수가 오르면 숫자가 툭 튄다
+			if pair[1] > 0 or bt.puzzle:  # 숫자가 바뀌면 툭 튄다
 				lb.pivot_offset = lb.size / 2.0
 				lb.scale = Vector2(1.7, 1.7)
 				create_tween().tween_property(lb, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	_time.text = Data.t("battle.overtime") if bt.overtime else Data.t("battle.time", {"n": ceili(bt.time_left())})
-	_timer_fill.size.x = 240.0 * bt.time_left() / float(Data.balance()["battle"]["timeLimitSec"])
+	_timer_fill.size.x = 240.0 * bt.time_left() / (float(bt.time_limit_ticks()) / float(Data.balance()["battle"]["tickRate"]))
 	_timer_fill.color = T.BLOOD_BRIGHT if bt.frenzy() else T.GOLD
 	for s in _st:
 		var u := bt.units[s["id"]]
 		(s["hp"] as ColorRect).size.x = float(s["w"]) * u.hp / u.max_hp
-		(s["txt"] as Label).text = "" if u.alive else (Data.t("battle.gone") if u.gone else Data.t("battle.respawn", {"n": ceili(maxf(0.0, u.respawn))}))
+		(s["txt"] as Label).text = "" if u.alive else (Data.t("battle.gone") if u.gone else (Data.t("battle.down") if bt.puzzle else Data.t("battle.respawn", {"n": ceili(maxf(0.0, u.respawn))})))
 		(s["card"] as Control).modulate.a = 1.0 if u.alive else 0.55
 
 

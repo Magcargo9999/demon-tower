@@ -1,8 +1,8 @@
 extends RefCounted
 ## 자동 전투. 화면과 소리를 전혀 모르는 순수 로직이라 봇이 그대로 돌린다.
-## 규칙(2026-12-20 결정): 60초 동안 싸우고, 죽은 유닛은 자기 진영 끝에서 부활한다.
-##   적을 한꺼번에 다 쓰러뜨리면 전멸 승리, 아니면 시간이 끝났을 때 킬 점수가 높은 쪽이 이긴다.
-##   동점이면 다음 킬을 올린 쪽이 이긴다. 마지막 10초는 전원 공격이 빨라진다.
+## 규칙(2026-12-20 퍼즐식, balance battle.puzzle): 층마다 정해진 적(정찰에서 다 보임)을 60초 안에 전멸시키면 승리,
+##   시간이 끝나거나 아군이 전멸하면 패배. 판 중에는 양쪽 다 부활하지 않는다. 보스 층은 보스를 쓰러뜨리면 승리(120초).
+##   마지막 10초는 전원 공격이 빨라진다. puzzle이 false면 옛 킬 점수전(부활·판정)으로 돈다.
 ## 스킬은 유닛마다 쿨타임(4~8초)이 돌면 다음 공격 대신 나간다. 언제 쓰고 누구를 노리고 언제 물러나는지는 지능 3구간이 정한다.
 ##   본능형: 가장 가까운 적, 쿨마다 즉시, 돌격. 전술형: 체력 낮은 적부터, 적이 2명 이상 모였을 때, 체력 30% 이하면 물러남.
 ##   책략형: 원거리 우선, 아군 스킬에 맞춰 연계, 수가 밀리면 진입하지 않음. (설계 문서 '지능별 AI가 60초 규칙에서 하는 일')
@@ -115,6 +115,10 @@ class Unit:
 	var hop_t := 0.0  # 암살자: avoid_id를 피하는 남은 초
 	var hop_cd := 0.0  # 암살자: 다시 옮기기까지 남은 초
 	var spawn_safe := 0.0  # 부활 직후 보호 남은 초(진영 끝에서 바로 맞지 않게)
+	var hazard := false  # 하우스 함정(적 편 설치물, 킬·전멸 판정에 안 셈)
+	var tile := false  # 바닥 함정(룰렛 바닥): 노릴 수도 밀 수도 없음
+	var elite := false  # 정예(금빛 테)
+	var haz_t := 0.0  # 함정 주기 남은 초
 
 	func has_role(r: String) -> bool:
 		return roles.has(r)
@@ -154,6 +158,8 @@ var zones: Array[Dictionary] = []  # 화염 장판 {x, y, r, t, dps, src, team}
 var lineage := {}  # 시너지 키(혈통·역할군) → 켜진 단계(2·3·4). 시너지가 꺼져 있으면 비어 있다
 var crown_id := -1  # 왕관 쓴 아군(버퍼 3)
 var boss_no := 0  # 이 판의 보스 번호(0이면 보스 층 아님)
+var puzzle := true  # 퍼즐식 전투(명세 8절): 양쪽 다 부활 없음, 승리·패배만
+var _haz_warns: Array[Dictionary] = []  # 함정 예고 {t, id, kind, cells}
 var boss_id := -1
 var phase := 0  # 보스 페이즈 1~3
 var bells: Array[int] = []  # 벨 유닛 번호
@@ -171,23 +177,44 @@ static func roll_enemies(floor_seed: int, floor_no: int) -> Array[Dictionary]:
 	var roll := Rng.new(Rng.mix(floor_seed, 0xe7e))
 	var types: Array = lesser_types()
 	var eff := strength_floor(floor_no)
+	var per := int(r["floorsPerMap"])
+	var map_no := (floor_no - 1) / per
+	var in_map := (floor_no - 1) % per + 1
+	var puzzle := bool(b.get("puzzle", false))
 	var count := mini(int(r["enemyBase"]) + (eff - 1) / int(r["enemyEveryFloors"]), int(r["enemyMax"]))
+	if puzzle:  # 퍼즐식: 맵별 [최소, 최대]를 맵 안 1~9층에 고르게
+		var cm: Array = r["enemyCountByMap"][mini(map_no, r["enemyCountByMap"].size() - 1)]
+		count = int(cm[0]) + roundi(float(int(cm[1]) - int(cm[0])) * float(mini(in_map, per - 1) - 1) / float(maxi(1, per - 2)))
 	var scale: float = float(r["enemyStartScale"]) + float(r["enemyScalePerFloor"]) * (eff - 1)
+	var fw := int(b["fieldW"])
+	var fh := int(b["fieldH"])
+	var dc := int(b["deployCols"])
 	var cells: Array[Vector2i] = []
-	for c in range(int(b["fieldW"]) - int(b["deployCols"]), int(b["fieldW"])):
-		for row in int(b["fieldH"]):
+	for c in range(fw - dc, fw):
+		for row in fh:
 			cells.append(Vector2i(c, row))
+	var elites := 0
+	if puzzle:
+		var el: Dictionary = r["elite"]
+		elites = 2 if in_map >= int(el["twoFrom"]) else (1 if in_map >= int(el["oneFrom"]) else 0)
 	var out: Array[Dictionary] = []
 	for i in count:
 		var cell: Vector2i = cells.pop_at(roll.int_below(cells.size()))
 		var type: String = types[roll.int_below(types.size())]
 		# 적 지능은 층마다 흔들리고 맵이 깊어질수록 오른다. 함정을 살지 이걸 보고 정한다.
 		var spread := int(Data.balance()["ai"]["enemyIntelSpread"])
-		var map_no := (floor_no - 1) / int(r["floorsPerMap"])
 		var intel := clampi(int(Data.balance()["units"][type]["int"]) + roll.int_below(spread * 2 + 1) - spread + map_no, 1, 10)
 		var early: Array = r.get("earlyHp", [])
 		var hp_mul: float = float(early[floor_no - 1]) if floor_no - 1 < early.size() else 1.0  # 첫 층들: 체력만 늘려 전투를 조금 길게
-		out.append({"type": type, "x": cell.x + 0.5, "y": cell.y + 0.5, "scale": scale, "intel": intel, "hpMul": hp_mul})
+		var e := {"type": type, "x": cell.x + 0.5, "y": cell.y + 0.5, "scale": scale, "intel": intel, "hpMul": hp_mul}
+		if puzzle:
+			e["hpMul"] = hp_mul * float(r["enemyHpMul"])
+			e["atkMul"] = float(r["enemyAtkMul"])
+			if i < elites:  # 정예: 더 단단하고 세다(금빛 테)
+				e["elite"] = true
+				e["hpMul"] = float(e["hpMul"]) * float(r["elite"]["hpMul"])
+				e["atkMul"] = float(e["atkMul"]) * float(r["elite"]["atkMul"])
+		out.append(e)
 	var bn := boss_of_floor(floor_no)
 	if bn > 0:  # 보스 층: 호위 몇 명 + 보스 + 벨
 		var bs: Dictionary = Data.balance()["bosses"]
@@ -196,6 +223,35 @@ static func roll_enemies(floor_seed: int, floor_no: int) -> Array[Dictionary]:
 		out.append({"type": bd["type"], "x": float(bd["at"][0]), "y": float(bd["at"][1]), "scale": scale, "intel": int(Data.balance()["units"][bd["type"]]["int"]), "boss": bn})
 		for p: Array in bd.get("bells", []):
 			out.append({"type": "bell", "x": float(p[0]), "y": float(p[1]), "scale": scale, "intel": 1})
+	elif puzzle:
+		out.append_array(_roll_hazards(roll, map_no, in_map, fw, fh, dc))
+	return out
+
+
+## 하우스 함정 배치: 맵마다 하나씩 새로 나오고(1맵 칩 지뢰 → 5맵 독촉 종), 층이 깊을수록 많이(최대 hazardMax).
+## 가운데 열(양쪽 배치 구역 사이)에 놓는다. 체력은 층 배율을 따르지 않는다.
+static func _roll_hazards(roll: Rng, map_no: int, in_map: int, fw: int, fh: int, dc: int) -> Array[Dictionary]:
+	var r: Dictionary = Data.balance()["run"]
+	var kinds: Array = []
+	var by_map: Array = r["hazardsByMap"]
+	for m in mini(map_no + 1, by_map.size()):
+		kinds.append(by_map[m])
+	var from: int = int(r["hazardFromInMap"][mini(map_no, r["hazardFromInMap"].size() - 1)])
+	if in_map < from or kinds.is_empty():
+		return []
+	var n := clampi(1 + (in_map - from) / 3 + map_no / 2, 1, int(r["hazardMax"]))
+	var cells: Array[Vector2i] = []
+	for c in range(dc, fw - dc):
+		for row in range(1, fh - 1):
+			cells.append(Vector2i(c, row))
+	var out: Array[Dictionary] = []
+	var newest: String = kinds[-1]
+	for i in n:
+		if cells.is_empty():
+			break
+		var kind: String = newest if i == 0 else kinds[roll.int_below(kinds.size())]  # 그 맵의 새 함정은 꼭 하나
+		var cell: Vector2i = cells.pop_at(roll.int_below(cells.size()))
+		out.append({"type": kind, "x": cell.x + 0.5, "y": cell.y + 0.5, "scale": 1.0, "intel": 1})
 	return out
 
 
@@ -236,6 +292,7 @@ static func types_of_tier(tier: int) -> Array:
 func _init(battle_seed: int, allies: Array, enemies: Array, inst: Array = [], straight_len: int = 0) -> void:
 	seed_value = battle_seed & Rng.MASK
 	rng = Rng.new(seed_value)
+	puzzle = bool(Data.balance()["battle"].get("puzzle", false))
 	for i: Dictionary in inst:
 		installs.append({"type": i["type"], "c": int(i["c"]), "r": int(i["r"]), "used": false, "count": 0})
 	var pips: Array = []
@@ -265,7 +322,7 @@ func _spawn(team: int, src: Dictionary) -> void:
 	u.home_y = u.y
 	u.hp = roundi(float(d["hp"]) * scale * float(src.get("hpMul", 1.0)))
 	u.max_hp = u.hp
-	u.atk = float(d["atk"]) * scale
+	u.atk = float(d["atk"]) * scale * float(src.get("atkMul", 1.0))
 	u.attack_range = d["range"]
 	u.atk_cd = d["atkCd"]
 	u.move = d["move"]
@@ -290,8 +347,13 @@ func _spawn(team: int, src: Dictionary) -> void:
 		boss_id = u.id
 		phase = 1
 		_ring_t = float(Data.balance()["bosses"][str(u.boss)].get("ringSec", 8.0))
-	if u.structure:
+	if u.type == "bell":
 		bells.append(u.id)
+	u.hazard = bool(d.get("hazard", false))
+	u.tile = bool(d.get("tile", false))
+	u.elite = bool(src.get("elite", false))
+	if u.hazard:
+		u.haz_t = float(Data.balance()["hazards"][u.type].get("everySec", 0.0))
 	u.intel = int(src.get("intel", d["int"]))
 	u.band = band_of(u.intel)
 	if team == 0:
@@ -507,9 +569,11 @@ func _nearest_enemy(u: Unit) -> Unit:
 	var best: Unit = null
 	var best_d := INF
 	for t in units:
-		if not t.alive or t.team == u.team or t.stealth > 0.0:
+		if not t.alive or t.team == u.team or t.stealth > 0.0 or t.tile:
 			continue
 		var d := sqrt((t.x - u.x) * (t.x - u.x) + (t.y - u.y) * (t.y - u.y))
+		if t.hazard and d > 1.2:  # 함정은 바로 옆에서 길을 막을 때만 친다
+			continue
 		if d < best_d:
 			best_d = d
 			best = t
@@ -560,6 +624,10 @@ func _dist(a: Unit, b: Unit) -> float:
 func _pick_target(u: Unit) -> Unit:
 	if u.taunt_t > 0.0 and u.taunt_by >= 0 and units[u.taunt_by].alive:  # 도발당하면 그 유닛만
 		return units[u.taunt_by]
+	if u.team == 0 and u.band == 2 and str(Data.balance()["units"][u.type]["role"]) != "melee":
+		var hz := _hazard_in_range(u)  # 책략형 원거리: 사거리 안의 함정(종·등·철창)을 먼저 부순다
+		if hz != null:
+			return hz
 	if _follows_role(u):
 		var rt := _role_target(u)
 		if rt != null:
@@ -572,7 +640,7 @@ func _pick_target(u: Unit) -> Unit:
 	var best := near
 	var best_key := INF
 	for t in units:
-		if not t.alive or t.team == u.team or t.stealth > 0.0 or _dist(u, t) > reach:
+		if not t.alive or t.team == u.team or t.stealth > 0.0 or t.hazard or _dist(u, t) > reach:
 			continue
 		var key := float(t.hp) / float(t.max_hp)
 		# 책략형은 원거리부터 노리되, 사거리 안에 들어온 적만(뒷줄로 뛰어들지 않는다).
@@ -801,6 +869,121 @@ func _reposition(u: Unit, t: Unit, dist: float, reach: float, move: float, dt: f
 	_traps(u)
 
 
+# ---------------------------------------------------------------- 하우스 함정(명세 8절)
+# 적 편 설치물. 층 시작부터 깔려 있고 정찰에 보이며, 룰렛 바닥 말고는 부술 수 있다.
+# 칩 지뢰(밟거나 부서지면 1칸 폭발), 압류 철창(길을 막고 뒤의 적은 원거리 피해 반감), 룰렛 바닥(3×3 중 한 칸 예고 뒤 폭발),
+# 감시 등(같은 줄 아군 은신 해제·받는 피해 증가), 독촉 종(주기마다 주변 기절).
+
+func _hazard_in_range(u: Unit) -> Unit:
+	var best: Unit = null
+	var best_d := INF
+	for t in units:
+		if not t.alive or not t.hazard or t.tile or t.team == u.team or t.type == "chipmine":
+			continue
+		var d := _dist(u, t)
+		if d <= _range(u) and d < best_d:
+			best_d = d
+			best = t
+	return best
+
+
+## _deal에 더할 받는 피해 비율: 철창 엄폐(-), 감시 등 빛줄(+).
+func _hazard_taken(src: Unit, t: Unit, kind: String) -> float:
+	var add := 0.0
+	if kind == "burn":
+		return 0.0
+	var hz: Dictionary = Data.balance()["hazards"]
+	for h in units:
+		if not h.alive or not h.hazard:
+			continue
+		if h.type == "cage" and h.team == t.team and h != t and _dist(src, t) > 1.5:
+			# 철창이 t 가까이, src 쪽에 있으면 원거리 피해가 줄어든다
+			if _dist(h, t) <= float(hz["cage"]["coverDist"]) and (h.x - t.x) * (src.x - t.x) > 0.0:
+				add -= float(hz["cage"]["rangedCut"])
+				break
+	for h in units:
+		if h.alive and h.type == "lamp" and t.team != h.team and int(floorf(t.y)) == int(floorf(h.y)):
+			add += float(hz["lamp"]["takenAdd"])
+			break
+	return add
+
+
+func _mine_blast(m: Unit) -> void:
+	var d: Dictionary = Data.balance()["hazards"]["chipmine"]
+	events.append({"type": "blast", "id": m.id, "r": float(d["radius"])})
+	for a in units:
+		if a.alive and a.team != m.team and not a.structure and _dist(a, m) <= float(d["radius"]):
+			_deal(m, a, a.max_hp * float(d["dmgMaxHp"]), true, "trap")
+
+
+func _hazard_step(dt: float) -> void:
+	var hz: Dictionary = Data.balance()["hazards"]
+	# 예고가 끝난 함정을 터뜨린다
+	for w in _haz_warns:
+		w["t"] = float(w["t"]) - dt
+		if float(w["t"]) > 0.0:
+			continue
+		var h := units[int(w["id"])]
+		if not h.alive:
+			continue
+		if w["kind"] == "dunbell":
+			events.append({"type": "bell", "id": h.id})
+			for a in units:
+				if a.alive and a.team != h.team and not a.structure and _dist(a, h) <= float(hz["dunbell"]["radius"]):
+					_stun(a, float(hz["dunbell"]["stunSec"]))
+		elif w["kind"] == "roulette":
+			var cell: Array = w["cells"][0]
+			events.append({"type": "blast", "id": h.id, "r": 0.5, "x": float(cell[0]) + 0.5, "y": float(cell[1]) + 0.5})
+			for a in units:
+				if a.alive and a.team != h.team and not a.structure and int(floorf(a.x)) == int(cell[0]) and int(floorf(a.y)) == int(cell[1]):
+					_deal(h, a, a.max_hp * float(hz["roulette"]["dmgMaxHp"]), true, "trap")
+	_haz_warns = _haz_warns.filter(func(w: Dictionary) -> bool: return float(w["t"]) > 0.0)
+	for h in units:
+		if not h.alive or not h.hazard:
+			continue
+		match h.type:
+			"chipmine":
+				for a in units:
+					if a.alive and a.team != h.team and not a.structure and not a.minion and _dist(a, h) <= float(hz["chipmine"]["trigger"]):
+						h.hp = 0
+						_kill(h, a)
+						break
+			"lamp":
+				for a in units:
+					if a.alive and a.team != h.team and a.stealth > 0.0 and int(floorf(a.y)) == int(floorf(h.y)):
+						a.stealth = 0.0
+			"dunbell", "roulette":
+				h.haz_t -= dt
+				if h.haz_t > 0.0:
+					continue
+				var d: Dictionary = hz[h.type]
+				h.haz_t = float(d["everySec"])
+				var cells: Array = []
+				if h.type == "dunbell":
+					var rr := int(ceilf(float(d["radius"])))
+					for c in range(int(floorf(h.x)) - rr, int(floorf(h.x)) + rr + 1):
+						for r in range(int(floorf(h.y)) - rr, int(floorf(h.y)) + rr + 1):
+							if Vector2(c + 0.5, r + 0.5).distance_to(Vector2(h.x, h.y)) <= float(d["radius"]) and c >= 0 and r >= 0 and c < field_w() and r < field_h():
+								cells.append([c, r])
+				else:
+					var size := int(d["size"])
+					var c0 := int(floorf(h.x)) - size / 2
+					var r0 := int(floorf(h.y)) - size / 2
+					cells.append([clampi(c0 + rng.int_below(size), 0, field_w() - 1), clampi(r0 + rng.int_below(size), 0, field_h() - 1)])
+				_haz_warns.append({"t": float(d["warnSec"]), "id": h.id, "kind": h.type, "cells": cells})
+				_dodge(cells, float(d["warnSec"]))
+				events.append({"type": "warn", "kind": h.type, "id": h.id, "cells": cells, "sec": float(d["warnSec"])})
+
+
+## 전장 크기(칸). 지금은 balance battle 값, 맵별 크기가 들어오면 여기서 바꾼다.
+func field_w() -> int:
+	return int(Data.balance()["battle"]["fieldW"])
+
+
+func field_h() -> int:
+	return int(Data.balance()["battle"]["fieldH"])
+
+
 # ---------------------------------------------------------------- 역할군별 움직임
 # 설계 문서 4Fin7qrgzGAr6f51pCwTqg "원딜 둘로 나누기와 역할군별 움직임"(2026-12-20 사용자 지시).
 # 암살자 배후 잡기, 평타 원딜 사거리 끝 카이팅, 스킬 원딜 자리 지키며 몰린 곳 노리기, 탱커 길목 막기,
@@ -854,7 +1037,7 @@ func _assassin_target(u: Unit) -> Unit:
 	var best_key := -INF
 	var alt_key := -INF
 	for e in units:
-		if not e.alive or e.team == u.team or e.stealth > 0.0 or e.structure:
+		if not e.alive or e.team == u.team or e.stealth > 0.0 or e.structure or e.hazard:
 			continue
 		var key := e.x * back_dir(e.team) + (3.0 if CARRIES.has(e.prole()) else 0.0) - _dist(u, e) * 0.15
 		if key > best_key:
@@ -877,7 +1060,7 @@ func _cluster_target(u: Unit) -> Unit:
 	var best_n := -1
 	var best_d := INF
 	for e in units:
-		if not e.alive or e.team == u.team or e.stealth > 0.0 or _dist(u, e) > reach:
+		if not e.alive or e.team == u.team or e.stealth > 0.0 or e.hazard or _dist(u, e) > reach:
 			continue
 		var n := 0
 		for o in units:
@@ -1052,6 +1235,10 @@ func _kill(t: Unit, by: Unit) -> void:
 				events.append({"type": "altar", "id": t.id})
 				break
 	t.respawn = float(b["respawnSec"]) + (float(b["enemyRespawnAddSec"]) * (t.deaths - 1) if t.team == 1 else 0.0) - _pip(t, 5, "respawnCut")
+	if puzzle:  # 퍼즐식: 판 중에는 아무도 다시 일어나지 않는다(혼 계약은 다음 판에 돌아온다)
+		t.respawn = INF
+	if t.type == "chipmine":
+		_mine_blast(t)
 	by.kills += 1
 	if _has(by, "assassin", 4):  # 암살자 4: 처치하면 다시 은신
 		by.stealth = _role("assassin", 4, "killStealth", 0.0)
@@ -1085,7 +1272,7 @@ func _death_blast(t: Unit) -> void:
 		return
 	events.append({"type": "blast", "id": t.id, "x": t.x, "y": t.y, "r": r})
 	for e in units:
-		if e.alive and e.team != t.team and not e.structure and _dist(t, e) <= r:
+		if e.alive and e.team != t.team and (not e.structure or e.hazard) and _dist(t, e) <= r:
 			_deal(t, e, dmg, true, "splash")
 			if burn > 0.0:
 				_burn(t, e, burn, t.atk * 0.35)
@@ -1096,11 +1283,12 @@ func _death_blast(t: Unit) -> void:
 ## 피해를 준다. 방어(물리)·저항(마법), 받는 쪽 눈 1(선봉)·방패·시너지를 반영하고, 준 피해·받은 피해를 센다.
 ## kind: hit(평타·스킬 주 대상), splash(곁가지), burn(화상, 마법)
 func _deal(src: Unit, t: Unit, raw: float, skill: bool, kind: String = "hit") -> int:
-	if not t.alive or t.spawn_safe > 0.0:
+	if not t.alive or t.spawn_safe > 0.0 or t.tile:
 		return 0
 	var b: Dictionary = Data.balance()["battle"]
 	var lg: Dictionary = Data.balance()["lineage"]
 	var taken := 1.0
+	taken += _hazard_taken(src, t, kind)
 	var rm: Dictionary = Data.balance()["ai"]["roleMove"]
 	if kind != "burn" and src.prole() == "assassin" and _behind(src, t):  # 암살자: 뒤에서 치면 더 아프다
 		taken += float(rm["backstab"])
@@ -1615,6 +1803,7 @@ func step() -> void:
 	_tar_step(dt)
 	if boss_no > 0:
 		_boss_step(dt)
+	_hazard_step(dt)
 
 	for u in units:
 		if not u.alive:
@@ -1775,6 +1964,8 @@ func step() -> void:
 		for j in range(i + 1, live.size()):
 			var a := live[i]
 			var c := live[j]
+			if a.tile or c.tile:
+				continue
 			var dx := c.x - a.x
 			var dy := c.y - a.y
 			var d := sqrt(dx * dx + dy * dy)
@@ -1799,10 +1990,10 @@ func step() -> void:
 	for u in units:
 		if u.alive and u.team == 1 and not u.minion:
 			enemies_left = true
-		if u.team == 0 and not u.gone and not u.minion:
+		if u.team == 0 and not u.minion and (u.alive if puzzle else not u.gone):
 			allies_left = true
 	var limit := time_limit_ticks()
-	if boss_no > 0:  # 보스 층: 보스를 쓰러뜨리면 전멸승, 시간이 끝나면 깎은 체력으로 판정
+	if boss_no > 0:  # 보스 층: 보스를 쓰러뜨리면 승리(호위가 남아도), 못 쓰러뜨리면 패배
 		if not units[boss_id].alive:
 			result = "win"
 			wipe = true
@@ -1810,7 +2001,17 @@ func step() -> void:
 			result = "lose"
 			ally_wiped = true
 		elif tick >= limit:
-			result = "win" if boss_cut() >= float(Data.balance()["bosses"]["judgeCut"]) else "lose"
+			result = "lose" if puzzle else ("win" if boss_cut() >= float(Data.balance()["bosses"].get("judgeCut", 0.5)) else "lose")
+		return
+	if puzzle:  # 퍼즐식: 시간 안에 적을 전멸시키면 승리, 시간이 끝나거나 아군이 전멸하면 패배
+		if not enemies_left:
+			result = "win"
+			wipe = true
+		elif not allies_left:
+			result = "lose"
+			ally_wiped = true
+		elif tick >= limit:
+			result = "lose"
 		return
 	if not enemies_left:
 		result = "win"
@@ -2063,10 +2264,10 @@ func _cage_cut(t: Unit, src: Unit) -> float:
 	if t.team != 0 or src.attack_range < 1.5:
 		return 1.0
 	for i in installs:
-		if i["type"] != "cage" or not i.has("unit") or not units[int(i["unit"])].alive:
+		if i["type"] != "bars" or not i.has("unit") or not units[int(i["unit"])].alive:
 			continue
 		if Vector2(t.x, t.y).distance_to(Vector2(float(i["c"]) + 0.5, float(i["r"]) + 0.5)) <= 1.3:
-			return 1.0 - float(Data.balance()["installs"]["types"]["cage"].get("rangedCut", 0.5))
+			return 1.0 - float(Data.balance()["installs"]["types"]["bars"].get("rangedCut", 0.5))
 	return 1.0
 
 
