@@ -1,0 +1,14 @@
+{
+ "note": "메인화면 마도서 시안용 가짜 소장 목록(구현 때 세이브에서 읽음)",
+ "spreads": [["spade1", "spade2"], ["lx1", "lx2"]],
+ "pages": [
+  {"id": "spade1", "kind": "cards", "drop": "s-spade", "title": "고블린 · 박쥐 계통", "sub": "FOLIVM I · 한 면 8장 + 페이지 인장", "folio": "I",
+   "slots": [{"card": "goblin", "copies": 3, "gild": true}, {"card": "hobgoblin", "copies": 2}, {"card": "ogre", "copies": 1}, {"lock": "계약 봉투 II"},
+             {"card": "bat", "copies": 1}, {"card": "vamp", "copies": 1}, {"card": "batlord", "copies": 1}, {"lock": "런에서 처음 만들면"}, {}]},
+  {"id": "spade2", "kind": "cards", "drop": "s-spade", "title": "에픽 기물", "sub": "FOLIVM II · 한 면 8장 + 페이지 인장", "folio": "II",
+   "slots": [{"card": "roulette", "copies": 1}, {"card": "ledger", "copies": 2}, {"card": "boss", "copies": 1}, {"card": "chipg", "copies": 1},
+             {"card": "dealer", "copies": 1}, {"card": "keeper", "copies": 1}, {"lock": "런에서 처음 만들면"}, {"lock": "런에서 처음 만들면"}, {}]},
+  {"id": "lx1", "kind": "seals", "title": "왕과 공작 · I–IX", "from": 1, "own": {"7": "amon", "8": "barbatos", "9": "paimon"}, "keys": {"1": "뼈 딜러", "2": "묘지기 거인"}},
+  {"id": "lx2", "kind": "seals", "title": "총재와 후작 · X–XVIII", "from": 10, "own": {"10": "buer", "15": "eligos"}, "keys": {"13": "칩 고블린"}}
+ ]
+}
