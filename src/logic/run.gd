@@ -1249,7 +1249,7 @@ func open_pack(src: String) -> Dictionary:
 
 ## 받아 둔 무료 팩 하나를 깐다(시작 팩·간부 금고 팩). 없으면 빈 사전.
 func open_pending() -> Dictionary:
-	if pending_packs.is_empty():
+	if pending_packs.is_empty() or phase == "ritual":  # 금고 팩은 새 맵 첫 정비에서 깐다(의식에서 까면 계승에 휘말림)
 		return {}
 	return open_pack(pending_packs.pop_front())
 
