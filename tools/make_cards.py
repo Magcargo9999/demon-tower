@@ -908,7 +908,7 @@ def receipt():
 
 
 def props():
-    plaque("plaque_climb", "탑 오르기", "I → L", 620, 170, 60)
+    plaque("plaque_climb", "탑 오르기", "I — L", 620, 170, 60)
     plaque("plaque_vault", "하우스 금고", "", 400, 110, 40)
     plaque("plaque_binder", "LXXII 마도서", "", 400, 110, 40)
     plaque("plaque_all", "모두 까기", "", 400, 110, 40)

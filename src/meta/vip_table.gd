@@ -1135,6 +1135,7 @@ func start_climb() -> void:
 	if mode != "main":
 		return
 	mode = "busy"
+	set_tip("")
 	_play("contract")
 	var setup := {"perks": MetaSave.perks().duplicate(), "bans": MetaSave.bans().duplicate(), "pins": MetaSave.pins().duplicate()}
 	_banner_show("탑 오르기", "시작 퍽 %s · 금지 %s · 고정 %s" % [_names(setup["perks"]), _names(setup["bans"]), _names(setup["pins"])])
