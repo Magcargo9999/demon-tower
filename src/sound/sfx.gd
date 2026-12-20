@@ -28,7 +28,7 @@ const FILES := {
 	"skill": ["skill", -4.0, 0.04, "big"],
 	"death": ["kill", -3.0, 0.05, "big"],
 	"win": ["win", -2.0, 0.0, "big"],
-	"wipe": ["jackpot", -3.0, 0.0, "big"],
+	"wipe": ["wipe", -3.0, 0.0, "big"],
 	"lose": ["lose", -2.0, 0.0, "big"],
 	"click": ["click", -6.0, 0.03, ""],
 	"dice": ["dice_land", -3.0, 0.12, ""],
@@ -39,12 +39,24 @@ const FILES := {
 	"jackpot": ["jackpot", -2.0, 0.0, "big"],
 	"multiply": ["multiply", -3.0, 0.0, ""],
 	"tick": ["score_tick", -8.0, 0.0, ""],
-	"contract": ["sponsor", -4.0, 0.0, "big"],
-	"merge": ["multiply", -2.0, 0.0, "big"],   # 합성 "빠밤"(전용 소리가 오면 바꾼다)
-	"twinkle": ["coin", -10.0, 0.12, ""],      # 합칠 짝에 끌어다 댈 때 반짝
-	"respawn": ["hold", -10.0, 0.1, ""],
-	"press": ["click", -9.0, 0.06, ""],       # 버튼·기물을 누르는 순간(떼면 원래 소리)
-	"deny": ["hit_mid", -15.0, 0.0, ""],      # 못 누르는 버튼
+	"contract": ["contract", -3.0, 0.0, "big"],   # 72악마 계약(밀랍 도장)
+	"sponsor": ["sponsor", -4.0, 0.0, "big"],     # 성좌 후원 알림
+	"merge": ["merge", -3.0, 0.0, "big"],     # 합성 "빠밤"
+	"twinkle": ["twinkle", -8.0, 0.06, ""],   # 합칠 짝에 끌어다 댈 때 반짝
+	"respawn": ["respawn", -6.0, 0.05, ""],
+	"press": ["press", -8.0, 0.04, ""],       # 버튼·기물을 누르는 순간(떼면 원래 소리)
+	"deny": ["deny", -6.0, 0.0, ""],          # 못 누르는 버튼
+	"boss_bell": ["boss_bell", -3.0, 0.03, "big"],
+	"boss_phase": ["boss_phase", -3.0, 0.0, "big"],
+	"closing": ["closing", -3.0, 0.0, "big"],
+	"warn": ["warn", -6.0, 0.04, ""],         # 1초 전 예고 칸
+	"heal": ["heal", -6.0, 0.05, ""],
+	"buff": ["buff", -4.0, 0.04, ""],
+	"taunt": ["taunt", -4.0, 0.04, ""],
+	"blast": ["blast", -3.0, 0.05, "big"],
+	"stun": ["stun", -6.0, 0.06, ""],
+	"dodge": ["dodge", -8.0, 0.08, ""],
+	"pack_open": ["pack_open", -3.0, 0.0, "big"],   # 카드팩 뜯기
 	"summon": ["summon", -6.0, 0.05, ""],
 	"ult": ["ult", -2.0, 0.0, "big"],
 }
