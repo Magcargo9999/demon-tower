@@ -92,9 +92,11 @@ func _expect(cond: bool, msg: String) -> void:
 
 func _play() -> void:
 	await _frames(5)
-	await _shot("1-타이틀")
-
-	await _click_button(_main.btn_start)
+	await _frames(40)
+	await _shot("1-타이틀")  # 메인 화면 = VIP 테이블(3D). 탑 오르기 명판 대신 climb을 바로 부른다
+	_expect(_main._vip != null and _main._vip.visible, "메인 화면에 VIP 테이블이 없음")
+	_main._on_climb({"perks": [], "bans": [], "pins": []})
+	await _frames(5)
 	var s: Dictionary = _main.state()
 	_expect(s["phase"] == "deploy", "시작 버튼을 눌러도 배치 단계가 아님: %s" % s["phase"])
 	if s["phase"] != "deploy":
@@ -351,9 +353,10 @@ func _ritual() -> void:
 	# 그만하기 → 타이틀의 이어하기 → 같은 층으로 돌아온다
 	var fl: int = _main.state()["floor"]
 	await _click_button(rt.btn_quit)
-	_expect(_main.btn_continue.visible, "저장본이 있는데 타이틀에 이어하기가 없음")
+	await _frames(40)
+	_expect(_main._vip_continue.visible, "저장본이 있는데 메인 화면에 이어하기가 없음")
 	await _shot("1b-타이틀-이어하기")
-	await _click_button(_main.btn_continue)
+	await _click_button(_main._vip_continue)
 	_expect(_main.state()["phase"] == "deploy" and _main.state()["floor"] == fl, "이어하기가 저장한 층으로 돌아오지 않음")
 	await _click(Vector2(620, 300))
 	_expect(not rt.banner.visible, "소개 띠를 눌러도 접히지 않음")

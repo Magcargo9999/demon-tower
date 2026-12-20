@@ -210,7 +210,6 @@
   "shop.poor": "금화 부족",
   "yacht.pactNote": "받는 유닛은 결사로 들어옵니다",
   "title.continue": "이어하기 · {map}맵 {floor}층",
-  "title.new": "새로 시작",
   "yacht.takeRitual": "받고 계승 의식으로",
   "result.boss": "보스 처치 · 금화 +{g}, 정수 +{e} · 계승 칸 {n}개",
   "result.bossLost": "보스를 잡지 못했지만 맵은 끝납니다 · 계승 칸 {n}개",

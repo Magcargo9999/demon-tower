@@ -34,6 +34,11 @@ static func kind_of(id: String) -> String:
 	return ""
 
 
+## 마도서 금박 카드(런 키). 런이 시작할 때 Run._apply_setup이 채운다. 뽑기 무게 GILD배.
+static var gilded: Array = []
+const GILD := 1.5
+
+
 static func _pick(roll: Rng, pool: Array, banned: Array) -> String:
 	var ok: Array = []
 	for x in pool:
@@ -41,7 +46,14 @@ static func _pick(roll: Rng, pool: Array, banned: Array) -> String:
 			ok.append(x)
 	if ok.is_empty():
 		ok = pool
-	return str(ok[roll.int_below(ok.size())]) if not ok.is_empty() else ""
+	if ok.is_empty():
+		return ""
+	if gilded.is_empty():
+		return str(ok[roll.int_below(ok.size())])
+	var w := {}
+	for x in ok:
+		w[str(x)] = GILD if gilded.has(str(x)) else 1.0
+	return _weighted(roll, w)
 
 
 static func _weighted(roll: Rng, w: Dictionary) -> String:

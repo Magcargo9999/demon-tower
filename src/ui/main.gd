@@ -18,6 +18,9 @@ const PrepTabs := preload("res://src/ui/prep_tabs.gd")
 const UnitView := preload("res://src/ui/unit_view.gd")
 const Inventory := preload("res://src/ui/inventory.gd")
 const CardDraw := preload("res://src/ui/card_draw.gd")
+const VipTable := preload("res://src/meta/vip_table.tscn")
+const MetaSave := preload("res://src/meta/meta_save.gd")
+const CardBook := preload("res://src/meta/card3d.gd")
 
 const SPEEDS := [1, 2, 4]
 
@@ -260,6 +263,9 @@ var _syn_pin := ""
 var _syn_all := false  # 꺼진 것까지 펼쳤나
 var _syn_order: Array = []  # 끄는 동안 줄 순서를 그대로 두려고 기억한다
 var _crown_drag := false  # 왕관을 끄는 중
+var _vip: Control  # 메인 화면 = 하우스 VIP 테이블(카드깡·마도서·정산서). 런 중엔 없앤다
+var _vip_layer: CanvasLayer
+var _vip_continue: Button  # VIP 테이블 위 "이어하기"(저장본이 있을 때)
 var _inv: Inventory  # 장비 가방·소모품 줄, 팩 까기 창, 카드 그림
 
 
@@ -669,8 +675,8 @@ func _build_game() -> void:
 			_choice = -1
 			run.to_yacht()
 			_refresh()
-		else:
-			start_run())
+		else:  # 런 끝: 메인 화면(VIP 테이블)으로 돌아가 정산서
+			_show_title(run.meta_result()))
 
 
 static func bench_rect(slot: int) -> Rect2:
@@ -1052,19 +1058,8 @@ func _debug_slider(col: VBoxContainer, key: String, lo: float, hi: float, step: 
 
 # ---------------------------------------------------------------- 흐름
 
-func _show_title() -> void:
-	var save := _load_save()
-	btn_continue.visible = not save.is_empty()
-	if not save.is_empty():
-		var per := int(Data.balance()["run"]["floorsPerMap"])
-		var f := int(save["floor"])
-		btn_continue.text = Data.t("title.continue", {"map": (f - 1) / per + 1, "floor": (f - 1) % per + 1})
-	# 주 버튼은 하나: 저장본이 있으면 이어하기가 주 버튼, 새로 시작은 아래 작은 버튼
-	T.style_button(btn_start, "small" if btn_continue.visible else "primary")
-	btn_start.position = Vector2(100, 548) if btn_continue.visible else Vector2(100, 464)
-	btn_start.text = Data.t("title.new") if btn_continue.visible else Data.t("title.start")
-	btn_start.add_theme_font_override("font", T.FONT_BODY_BOLD)
-	_title.visible = true
+func _show_title(settle: Dictionary = {}) -> void:
+	_title.visible = false
 	_game.visible = false
 	_arena.run = null
 	_arena.dim = true
@@ -1072,7 +1067,67 @@ func _show_title() -> void:
 	_ver.text = "v." + Data.meta()["version"]
 	_ver.position = Vector2(868, 698)
 	_ver.visible = true
-	_sfx.music("calm")
+	_sfx.music("")  # 테이블은 자기 음악(카지노)을 튼다
+	_show_vip(settle)
+
+
+## 메인 화면: VIP 테이블을 띄운다. 탑 오르기 명판 → climb(setup) → 새 런. 런이 끝나 돌아오면 정산서부터.
+func _show_vip(settle: Dictionary) -> void:
+	if _vip_layer == null:  # 전장(캔버스 층 5)보다 위에 그린다
+		_vip_layer = CanvasLayer.new()
+		_vip_layer.layer = 10
+		add_child(_vip_layer)
+	_vip_layer.visible = true
+	if _vip == null:
+		_vip = VipTable.instantiate()
+		_vip_layer.add_child(_vip)
+		_vip.climb.connect(_on_climb)
+	var save := _load_save()
+	if _vip_continue == null:
+		_vip_continue = _button(_vip_layer, "small", Vector2(1040, 24))
+		_vip_continue.pressed.connect(func() -> void:
+			_sfx.play("click")
+			continue_run())
+	_vip_layer.move_child(_vip_continue, _vip_layer.get_child_count() - 1)
+	_arena.visible = false
+	_vip_continue.visible = not save.is_empty()
+	if not save.is_empty():
+		var per := int(Data.balance()["run"]["floorsPerMap"])
+		var f := int(save["floor"])
+		_vip_continue.text = Data.t("title.continue", {"map": (f - 1) / per + 1, "floor": (f - 1) % per + 1})
+		_vip_continue.size = Vector2(216, 40)
+	if not settle.is_empty():
+		_vip.settle(settle)
+
+
+func _hide_vip() -> void:
+	_arena.visible = true
+	if _vip_layer != null:
+		_vip_layer.visible = false
+	if _vip != null:
+		_vip.queue_free()
+		_vip = null
+	if _vip_continue != null:
+		_vip_continue.visible = false
+
+
+## 탑 오르기: 마도서 설정(시작 퍽·금지·고정) + 마도서에 없는 카드·금박 카드를 런에 넘긴다.
+func _on_climb(setup: Dictionary) -> void:
+	start_run(meta_setup(setup))
+
+
+static func meta_setup(setup: Dictionary) -> Dictionary:
+	var out := setup.duplicate(true)
+	var locked: Array = []
+	var gilded: Array = []
+	for k: String in CardBook.cards():
+		if MetaSave.copies(k) <= 0:
+			locked.append(k)
+		elif MetaSave.gilded(k):
+			gilded.append(k)
+	out["locked"] = locked
+	out["gilded"] = gilded
+	return out
 
 
 func _new_seed() -> int:
@@ -1081,9 +1136,9 @@ func _new_seed() -> int:
 	return (int(Time.get_unix_time_from_system() * 1000.0) ^ Time.get_ticks_usec()) & 0xFFFFFFFF
 
 
-func start_run() -> void:
+func start_run(setup: Dictionary = {}) -> void:
 	_delete_save()
-	_begin(Run.new(_new_seed()))
+	_begin(Run.new(_new_seed(), setup))
 
 
 ## 맵 첫 층에서 저장한 런을 이어 한다.
@@ -1105,6 +1160,7 @@ func _begin(r: Run) -> void:
 	_feed.clear()
 	_drop_drag()
 	_title.visible = false
+	_hide_vip()
 	_game.visible = true
 	_arena.run = run
 	_arena.dim = false

@@ -52,6 +52,7 @@ func _initialize() -> void:
 	_check("시너지: 혈통 7·역할군 10, 같은 유닛 한 번, 왕관·도발·회복·은신·방어/저항", _check_synergy)
 	_check("72악마 엔진·변이·에픽·♦ 장비", _check_engines_gear)
 	_check("카드팩·전리품·장비 가방·변이 승급·소모품·서커스 설치물", _check_cards_items)
+	_check("메인 화면 설정: 시작 퍽 6종·금지·마도서에 없는 카드·금박·정산서 기록", _check_meta_setup)
 
 	var rep := {}
 	_check("봇 %d판: 막힘과 오류 없음" % runs, func() -> String:
@@ -1346,3 +1347,56 @@ func _check_cards_items() -> String:
 	for k in kinds:
 		kinds_txt.append("%s %d" % [k, kinds[k]])
 	return "팩 2000장: %s, 에픽 %d" % [", ".join(kinds_txt), epics]
+
+
+func _check_meta_setup() -> String:
+	var Cards := preload("res://src/logic/cards.gd")
+	var base := Run.new(91)
+	var setup := {"perks": ["prepaid", "regular", "ace", "credit", "reserved", "heirloom"], "bans": ["ogre"], "pins": ["spikes"],
+		"locked": ["bat", "vamp", "roulette", "cage", "hand"], "gilded": ["goblin"]}
+	var run := Run.new(91, setup)
+	_expect(run.gold == base.gold + 4, "선불 칩: 시작 골드 +4가 아님")
+	_expect(run.roster.size() == base.roster.size() + 2, "단골 손님: 하급 2마리를 더 받지 않음")
+	_expect(run.items.size() == 1 and not run.is_battle_item(run.items[0]), "숨긴 에이스: 요트 아이템 1개가 없음 %s" % str(run.items))
+	_expect(run.deploy_slots() == base.deploy_slots() + 1, "예약석: 출전 칸 +1이 아님")
+	var free := -1
+	for i in run.roster.size():
+		if not run.roster[i]["soul"]:
+			free = i
+	_expect(free >= 0 and run.contract_cost(free) == 0, "외상 계약: 첫 혼 계약이 무료가 아님")
+	run.gold = 99
+	run.contract(free)
+	var other := -1
+	for i in run.roster.size():
+		if not run.roster[i]["soul"]:
+			other = i
+	_expect(other < 0 or run.contract_cost(other) > 0, "외상 계약이 두 번 무료")
+	for k: String in ["ogre", "batimp", "vampbat", "epic_roulette", "bars", "hand"]:
+		_expect(run.bans.has(k), "금지·잠금 카드 %s가 런 금지 목록에 없음" % k)
+	_expect(run.meta_pins.has("spikes"), "고정 카드가 런에 안 넘어감")
+	_expect(Cards.gilded.has("goblin"), "금박 카드가 뽑기 무게에 안 넘어감")
+	for f in 6:
+		run.refreshes = f
+		run._roll_units()
+		for u: Dictionary in run.units_shop:
+			_expect(u["type"] != "batimp", "마도서에 없는 박쥐 악마가 상점에 나옴")
+	var Rng := preload("res://src/logic/rng.gd")
+	for i in 300:
+		var c: Dictionary = Cards.loot(Rng.new(1000 + i), 3, [], run.bans)[0]
+		_expect(not run.bans.has(str(c["id"])), "금지 카드가 전리품에 나옴: %s" % c["id"])
+	# 상속된 납 주사위: 첫 요트 첫 굴림 뒤 주사위 하나가 고정돼 있다
+	run.phase = "won"
+	run.to_yacht()
+	run.yacht.rolls_left = 3
+	run.yacht_roll()
+	_expect(run.yacht.held.has(true) and not run.heirloom, "상속된 납 주사위: 첫 굴림 뒤 고정된 주사위가 없음")
+	# 정산서 기록
+	var r2 := Run.new(92)
+	var res := r2.meta_result()
+	_expect(res.has("floors") and res.has("clean_streak") and res["run_end"] == "quit", "정산서 기록 형식이 틀림")
+	# 저장·불러오기에 퍽 상태가 남는다
+	var back = Run.from_save(run.to_save())
+	_expect(back.bonus_slots == 1 and back.free_contracts == 0, "저장본에 시작 퍽 상태가 안 남음")
+	Run.new(1)  # 금박 무게를 비운다
+	_expect(Cards.gilded.is_empty(), "설정 없는 런이 금박 무게를 비우지 않음")
+	return "퍽 6종, 잠금 %d장" % run.bans.size()

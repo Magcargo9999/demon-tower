@@ -56,6 +56,10 @@ var packs_bought := 0  # 이번 층에 산 상점 팩 수
 var pity := 0  # 에픽 없이 깐 팩 수(상점 + 금고)
 var golden_chip := false  # 요트 족보가 나오면 다음 팩 에픽 확정
 var bans: Array[String] = []  # 메인 화면에서 금지한 카드(이번 런 뽑기에서 뺌)
+var free_contracts := 0  # 시작 퍽 "외상 계약"
+var bonus_slots := 0  # 시작 퍽 "예약석"
+var meta_stats := {"floors": 0, "bosses": 0, "bound_only_floors": 0, "yacht_hands": 0, "no_demon_boss20": 0, "clean_streak": 0, "streak": 0, "demon_used": 0}  # 메인 화면 정산서·청구서용
+var heirloom := false  # 시작 퍽 "상속된 납 주사위"(첫 요트에서 한 번)
 var meta_pins: Array[String] = []  # 메인 화면에서 고정한 카드(1~10층 안 팩에 한 번씩 나옴)
 var setup := {}  # 메인 화면(VIP 테이블)에서 받은 런 설정 {perks, bans, pins}
 var yacht_used: Array[String] = []  # 이번 요트에서 쓴 아이템(같은 판 두 번 금지용 기록)
@@ -147,7 +151,7 @@ func can_place(c: int, r: int) -> bool:
 
 
 func deploy_slots() -> int:
-	return int(Data.balance()["run"]["deploySlots"]) + slots_bought
+	return int(Data.balance()["run"]["deploySlots"]) + slots_bought + bonus_slots
 
 
 static func bench_slots() -> int:
@@ -246,6 +250,7 @@ func tick() -> void:
 		last_gold = base  # 판정패의 수입 절반 감액은 뺐다(2026-12-20)
 		lives -= 1
 	_collect_stats()
+	_meta_tally(win)
 	# 유닛 이력(교환 확인 창의 "아까운 제물"): 출전한 판 수와 킬
 	for i in roster.size():
 		var bid := battle_ids[i]
@@ -288,6 +293,42 @@ func tick() -> void:
 		phase = "clear"
 	else:
 		phase = "won" if win else "lost"
+
+
+## 메인 화면 정산서(VIP 테이블 settle)에 넘길 기록을 쌓는다.
+func _meta_tally(win: bool) -> void:
+	var ms := meta_stats
+	var all_bound := true
+	var fielded := 0
+	for i in roster.size():
+		if battle_ids[i] < 0:
+			continue
+		fielded += 1
+		if roster[i]["soul"]:
+			all_bound = false
+		if Data.balance()["demons"]["types"].has(str(roster[i]["type"])):
+			ms["demon_used"] = 1
+	if not win:
+		ms["streak"] = 0
+		return
+	ms["floors"] = int(ms["floors"]) + 1
+	ms["streak"] = int(ms["streak"]) + 1
+	ms["clean_streak"] = maxi(int(ms["clean_streak"]), int(ms["streak"]))
+	if all_bound and fielded > 0:
+		ms["bound_only_floors"] = int(ms["bound_only_floors"]) + 1
+	if is_boss_floor():
+		ms["bosses"] = int(ms["bosses"]) + 1
+		if floor_no == 20 and int(ms["demon_used"]) == 0:
+			ms["no_demon_boss20"] = 1
+
+
+## 정산서에 넘길 값(vip_table.settle). run_end = "over" / "clear" / "quit".
+func meta_result() -> Dictionary:
+	var out := {}
+	for k: String in ["floors", "bosses", "bound_only_floors", "yacht_hands", "no_demon_boss20", "clean_streak"]:
+		out[k] = int(meta_stats[k])
+	out["run_end"] = phase if phase in ["over", "clear"] else "quit"
+	return out
 
 
 ## 결과 창의 배치 단서: 처음 선 칸별로 받은 피해, 가장 많이 때린 유닛.
@@ -490,6 +531,8 @@ func contract_cost(idx: int) -> int:
 	var cost := int(Data.balance()["contract"]["cost"][tier])
 	if Data.balance()["units"][roster[idx]["type"]].get("epic", false):
 		cost = int(Data.balance()["epics"]["contractCost"])
+	if free_contracts > 0:
+		return 0
 	return ceili(cost / 2.0) if has_perk("halfPact") else cost
 
 
@@ -501,6 +544,7 @@ func contract(idx: int) -> bool:
 	if not can_contract(idx):
 		return false
 	gold -= contract_cost(idx)
+	free_contracts = maxi(0, free_contracts - 1)
 	roster[idx]["soul"] = true
 	return true
 
@@ -543,7 +587,23 @@ func yacht_roll() -> bool:
 	if yacht.rolled == 0:
 		yacht.bet = mini(yacht.bet, gold)
 		gold -= yacht.bet
-	return yacht.roll()
+	var ok := yacht.roll()
+	if ok and heirloom and yacht.rolled == 1:
+		heirloom = false
+		var cnt := {}
+		for v in yacht.dice:
+			cnt[v] = int(cnt.get(v, 0)) + 1
+		var best: int = yacht.dice[0]
+		for v in cnt:
+			if int(cnt[v]) > int(cnt[best]) or (int(cnt[v]) == int(cnt[best]) and int(v) > best):
+				best = int(v)
+		var lo := 0
+		for j in yacht.dice.size():
+			if yacht.dice[j] != best and (yacht.dice[lo] == best or yacht.dice[j] < yacht.dice[lo]):
+				lo = j
+		yacht.dice[lo] = best
+		yacht.held[lo] = true
+	return ok
 
 
 func interest() -> int:
@@ -591,6 +651,8 @@ func yacht_take() -> bool:
 		gold += int(yacht.bet * float(Gear.data()["consumables"]["mirror"]["refund"]))
 	yacht_mirror = false
 	yacht_used.clear()
+	if str(p["kind"]) != "none":
+		meta_stats["yacht_hands"] = int(meta_stats["yacht_hands"]) + 1
 	if p["kind"] == str(Cards.pk()["goldenChip"]):
 		golden_chip = true
 	last_yacht = p
@@ -669,7 +731,9 @@ func _roll_units() -> void:
 		var tier := 0
 		if map_no() >= int(sh["midFromMap"]) and roll.next() < float(sh["midChance"]):
 			tier = 1
-		var pool := mid if tier == 1 else lesser
+		var pool: Array = (mid if tier == 1 else lesser).filter(func(t: String) -> bool: return not bans.has(t))
+		if pool.is_empty():
+			pool = mid if tier == 1 else lesser
 		units_shop.append({"type": pool[roll.int_below(pool.size())], "pip": 1 + roll.int_below(6), "cost": int(sh["unitCost"][tier]), "sold": false})
 
 
@@ -1146,7 +1210,8 @@ func can_save() -> bool:
 func to_save() -> Dictionary:
 	return {"v": 1, "seed": seed_value, "floor": floor_no, "gold": gold, "lives": lives, "essence": essence, "slots": slots_bought, "pins": pins.duplicate(),
 		"roster": roster.duplicate(true), "installs": installs.duplicate(true), "perks": perks.duplicate(), "intro": map_intro.duplicate(true),
-		"bag": gear_bag.duplicate(), "items": items.duplicate(), "pity": pity, "chip": golden_chip, "pending": pending_packs.duplicate(), "bans": bans.duplicate(), "metaPins": meta_pins.duplicate(), "setup": setup.duplicate(true)}
+		"bag": gear_bag.duplicate(), "items": items.duplicate(), "pity": pity, "chip": golden_chip, "pending": pending_packs.duplicate(), "bans": bans.duplicate(), "metaPins": meta_pins.duplicate(), "setup": setup.duplicate(true),
+		"freeContracts": free_contracts, "bonusSlots": bonus_slots, "heirloom": heirloom, "meta": meta_stats.duplicate(), "gilded": Cards.gilded.duplicate()}
 
 
 ## 저장본으로 런을 되살린다. 적과 상점은 시드로 다시 만든다(같은 층이면 같은 결과).
@@ -1190,6 +1255,13 @@ static func from_save(d: Dictionary) -> RefCounted:
 	for g: String in d.get("metaPins", []):
 		run.meta_pins.append(g)
 	run.setup = d.get("setup", {})
+	run.free_contracts = int(d.get("freeContracts", 0))
+	run.bonus_slots = int(d.get("bonusSlots", 0))
+	run.heirloom = bool(d.get("heirloom", false))
+	var ms: Dictionary = d.get("meta", {})
+	for k: String in ms:
+		run.meta_stats[k] = int(ms[k])
+	Cards.gilded = (d.get("gilded", []) as Array).duplicate()
 	run.opened.clear()
 	run._roll_floor()
 	run._roll_shop()
@@ -1202,30 +1274,70 @@ static func from_save(d: Dictionary) -> RefCounted:
 # ---------------------------------------------------------------- 메인 화면 런 설정
 
 ## VIP 테이블에서 받은 설정 {perks, bans, pins}. 카드 키는 바인더 키라 런 키로 옮긴다.
+## 메인 화면(VIP 테이블)에서 받은 설정. {perks, bans, pins: 바인더 카드 키, locked: 마도서에 없는 카드 키, gilded: 금박 카드 키}
+## locked는 금지와 같이 이번 런 뽑기(유닛 상점·카드팩·전리품)에서 빠지고, gilded는 1.5배 잘 나온다.
 func _apply_setup(d: Dictionary) -> void:
 	setup = d.duplicate(true)
-	for k in d.get("bans", []):
+	for k in d.get("bans", []) + d.get("locked", []):
 		var id := meta_key(str(k))
-		if id != "":
+		if id != "" and not bans.has(id):
 			bans.append(id)
 	for k in d.get("pins", []):
 		var id := meta_key(str(k))
 		if id != "":
 			meta_pins.append(id)
+	var g: Array = []
+	for k in d.get("gilded", []):
+		var id := meta_key(str(k))
+		if id != "":
+			g.append(id)
+	Cards.gilded = g
+	for k in d.get("perks", []):
+		_start_perk(str(k))
 
 
-## 바인더 카드 키 → 런 카드 키(같은 키가 있으면 그대로, 없으면 그림 키로 유닛을 찾는다). 런에 없는 카드면 "".
+## 시작 퍽(♥ 카드). 수치는 봇 초안.
+func _start_perk(k: String) -> void:
+	var roll := Rng.new(Rng.mix(seed_value, 0x57a7 + k.hash() % 9973))
+	match k:
+		"prepaid":  # 선불 칩: 시작 골드 +4
+			gold += 4
+		"regular":  # 단골 손님: 하급 2마리를 더 받아 5마리 중 3마리를 골라 내보낸다
+			for i in 2:
+				var slot := _free_bench_slot()
+				if slot >= 0:
+					var pool := Battle.lesser_types()
+					var ok: Array = pool.filter(func(t: String) -> bool: return not bans.has(t))
+					if ok.is_empty():
+						ok = pool
+					roster.append(_unit(str(ok[roll.int_below(ok.size())]), 1 + roll.int_below(6), -1, slot))
+		"ace":  # 숨긴 에이스: 요트 아이템 1개
+			var pool: Array = Cards.consumable_pool(0).filter(func(id: String) -> bool: return not is_battle_item(id))
+			if not pool.is_empty() and items.size() < int(Gear.data()["carry"]):
+				items.append(str(pool[roll.int_below(pool.size())]))
+		"credit":  # 외상 계약: 첫 혼 계약 무료
+			free_contracts += 1
+		"reserved":  # 예약석: 출전 칸 +1
+			bonus_slots += 1
+		"heirloom":  # 상속된 납 주사위: 첫 요트 첫 굴림 뒤 가장 낮은 주사위 하나를 가장 많은 눈으로 맞춰 고정
+			heirloom = true
+
+
+## 바인더(data/cards.json) 카드 키 → 런 카드 키. 이름이 같은 키는 그대로 쓰고, 다른 것만 적는다.
+## "" = 런에 아직 없는 카드(족보 위조 등)거나 시작 퍽(♥, _start_perk가 다룸).
+const META_MAP := {
+	"bat": "batimp", "ember": "emberlamb", "vamp": "vampbat", "sheep": "flameram", "inferno": "hellsheep",
+	"roulette": "epic_roulette", "ledger": "epic_ledger", "boss": "epic_boss", "chipg": "epic_chip",
+	"dealer": "epic_dealer", "keeper": "epic_keeper", "cage": "bars", "upgrade": "",
+	"prepaid": "", "regular": "", "ace": "", "credit": "", "reserved": "", "heirloom": "", "banseal": "", "pinseal": "",
+}
+
+
 static func meta_key(k: String) -> String:
-	if Cards.kind_of(k) != "":
+	if META_MAP.has(k):
+		return str(META_MAP[k])
+	if Cards.kind_of(k) != "" or Data.balance()["demons"]["types"].has(k):
 		return k
-	var cards: Dictionary = Data._load("cards") if FileAccess.file_exists("res://data/cards.json") else {}
-	var art := str(cards.get(k, {}).get("a", ""))
-	if art == "":
-		return ""
-	var units: Dictionary = Data._load("art").get("units", {})
-	for id: String in units:
-		if str(units[id].get("art", "")) == art and Data.balance()["units"].has(id):
-			return id
 	return ""
 
 
