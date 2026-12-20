@@ -296,5 +296,215 @@
     0.0199
    ]
   ]
+ },
+ "band_conductor": {
+  "w": 405,
+  "h": 526,
+  "footX": 128.7,
+  "pad": 14,
+  "eyes": []
+ },
+ "band_drummer": {
+  "w": 334,
+  "h": 422,
+  "footX": 78.8,
+  "pad": 14,
+  "eyes": []
+ },
+ "bat_lord": {
+  "w": 518,
+  "h": 503,
+  "footX": 214.5,
+  "pad": 14,
+  "eyes": []
+ },
+ "bat_lord_b": {
+  "w": 536,
+  "h": 458,
+  "footX": 133.1,
+  "pad": 14,
+  "eyes": []
+ },
+ "bat_vampire": {
+  "w": 502,
+  "h": 380,
+  "footX": 172.6,
+  "pad": 14,
+  "eyes": []
+ },
+ "devilgoblin": {
+  "w": 458,
+  "h": 484,
+  "footX": 209.5,
+  "pad": 14,
+  "eyes": []
+ },
+ "devilgoblin_b": {
+  "w": 482,
+  "h": 498,
+  "footX": 215.6,
+  "pad": 14,
+  "eyes": []
+ },
+ "epic_boss": {
+  "w": 503,
+  "h": 536,
+  "footX": 215.4,
+  "pad": 14,
+  "eyes": []
+ },
+ "epic_chip": {
+  "w": 381,
+  "h": 433,
+  "footX": 157.2,
+  "pad": 14,
+  "eyes": []
+ },
+ "epic_dealer": {
+  "w": 479,
+  "h": 526,
+  "footX": 330.9,
+  "pad": 14,
+  "eyes": []
+ },
+ "epic_keeper": {
+  "w": 481,
+  "h": 528,
+  "footX": 315.9,
+  "pad": 14,
+  "eyes": []
+ },
+ "epic_ledger": {
+  "w": 460,
+  "h": 495,
+  "footX": 232.7,
+  "pad": 14,
+  "eyes": []
+ },
+ "epic_roulette": {
+  "w": 442,
+  "h": 519,
+  "footX": 207.3,
+  "pad": 14,
+  "eyes": []
+ },
+ "fur_giant": {
+  "w": 525,
+  "h": 434,
+  "footX": 225.8,
+  "pad": 14,
+  "eyes": []
+ },
+ "fur_giant_b": {
+  "w": 515,
+  "h": 434,
+  "footX": 440.5,
+  "pad": 14,
+  "eyes": []
+ },
+ "fur_tangle": {
+  "w": 367,
+  "h": 481,
+  "footX": 104.9,
+  "pad": 14,
+  "eyes": []
+ },
+ "goblin_blood": {
+  "w": 522,
+  "h": 496,
+  "footX": 261.7,
+  "pad": 14,
+  "eyes": []
+ },
+ "named_amon": {
+  "w": 507,
+  "h": 479,
+  "footX": 261.1,
+  "pad": 14,
+  "eyes": []
+ },
+ "named_barbatos": {
+  "w": 425,
+  "h": 538,
+  "footX": 163.0,
+  "pad": 14,
+  "eyes": []
+ },
+ "named_buer": {
+  "w": 501,
+  "h": 513,
+  "footX": 358.2,
+  "pad": 14,
+  "eyes": []
+ },
+ "named_eligos": {
+  "w": 523,
+  "h": 524,
+  "footX": 283.8,
+  "pad": 14,
+  "eyes": []
+ },
+ "named_malphas": {
+  "w": 431,
+  "h": 465,
+  "footX": 186.9,
+  "pad": 14,
+  "eyes": []
+ },
+ "named_paimon": {
+  "w": 432,
+  "h": 549,
+  "footX": 211.8,
+  "pad": 14,
+  "eyes": []
+ },
+ "named_paimon_b": {
+  "w": 465,
+  "h": 535,
+  "footX": 218.6,
+  "pad": 14,
+  "eyes": []
+ },
+ "ogre": {
+  "w": 471,
+  "h": 475,
+  "footX": 293.8,
+  "pad": 14,
+  "eyes": []
+ },
+ "ogre_b": {
+  "w": 499,
+  "h": 519,
+  "footX": 248.4,
+  "pad": 14,
+  "eyes": []
+ },
+ "sheep_flame": {
+  "w": 393,
+  "h": 490,
+  "footX": 143.5,
+  "pad": 14,
+  "eyes": []
+ },
+ "sheep_inferno": {
+  "w": 440,
+  "h": 490,
+  "footX": 217.5,
+  "pad": 14,
+  "eyes": []
+ },
+ "sheep_inferno_b": {
+  "w": 503,
+  "h": 442,
+  "footX": 401.1,
+  "pad": 14,
+  "eyes": []
+ },
+ "skeleton_grave": {
+  "w": 452,
+  "h": 489,
+  "footX": 143.0,
+  "pad": 14,
+  "eyes": []
  }
 }

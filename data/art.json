@@ -1,861 +1,1173 @@
 {
- "_note": "유닛 그림 연결표. tex=assets/processed/units의 파일 이름, face=그림이 보는 방향, h=전장에서의 키(px), eyes=눈 위치(그림 안 0~1, 깜빡임용), pins=따로 흔들리는 부위(귀·불꽃·망토 등). 그림을 바꿀 때는 이 표와 assets/raw/units만 고치고 tools/process_art.py를 돌린다.",
- "_size": {
-  "_note": "유닛 키(px) = 단계 기본 키 × 체형 배율, 그 단계의 최소~최대 안으로. 단계 0 하급·1 중급·2 상급(최종)·3 72악마. 그림을 빌려 쓰는 유닛(72악마)의 체형은 bodyOf. 사용자 요청 2026-12-20: 단계 차이가 한눈에, 최종도 집기 좋게 작게, 같은 단계 안에서도 컨셉별 차이(인간형 72악마는 작게, 거대 악마는 크게), 최소·최대 한도.",
-  "tierH": [
-   80,
-   100,
-   122,
-   126
-  ],
-  "tierMin": [
-   70,
-   90,
-   110,
-   108
-  ],
-  "tierMax": [
-   86,
-   112,
-   136,
-   144
-  ],
-  "body": {
-   "small": 0.92,
-   "humanoid": 0.94,
-   "normal": 1.0,
-   "brute": 1.08,
-   "giant": 1.12
+  "_note": "유닛 그림 연결표. tex=assets/processed/units의 파일 이름, face=그림이 보는 방향, h=전장에서의 키(px), eyes=눈 위치(그림 안 0~1, 깜빡임용), pins=따로 흔들리는 부위(귀·불꽃·망토 등). 그림을 바꿀 때는 이 표와 assets/raw/units만 고치고 tools/process_art.py를 돌린다.",
+  "_size": {
+    "_note": "유닛 키(px) = 단계 기본 키 × 체형 배율, 그 단계의 최소~최대 안으로. 단계 0 하급·1 중급·2 상급(최종)·3 72악마. 체형은 유닛별 body(balance에 body가 있으면 그것이 먼저). 사용자 요청 2026-12-20: 단계 차이가 한눈에, 최종도 집기 좋게 작게, 같은 단계 안에서도 컨셉별 차이(인간형 72악마는 작게, 거대 악마는 크게), 최소·최대 한도.",
+    "tierH": [
+      80,
+      100,
+      122,
+      126
+    ],
+    "tierMin": [
+      70,
+      90,
+      110,
+      108
+    ],
+    "tierMax": [
+      86,
+      112,
+      136,
+      144
+    ],
+    "body": {
+      "small": 0.92,
+      "humanoid": 0.94,
+      "normal": 1.0,
+      "brute": 1.08,
+      "giant": 1.12
+    }
   },
-  "bodyOf": {
-   "buer": "normal",
-   "malphas": "humanoid",
-   "amon": "brute",
-   "eligos": "humanoid",
-   "barbatos": "humanoid",
-   "paimon": "giant",
-   "bone": "small"
+  "units": {
+    "goblin": {
+      "tex": "goblin",
+      "face": "right",
+      "eyes": [
+        [
+          0.62,
+          0.38
+        ],
+        [
+          0.87,
+          0.315
+        ]
+      ],
+      "pins": [
+        {
+          "at": [
+            0.14,
+            0.3
+          ],
+          "r": 0.2,
+          "dir": [
+            0,
+            1
+          ],
+          "amp": 0.022,
+          "freq": 2.3
+        },
+        {
+          "at": [
+            0.88,
+            0.07
+          ],
+          "r": 0.16,
+          "dir": [
+            1,
+            0
+          ],
+          "amp": 0.02,
+          "freq": 2.9
+        }
+      ],
+      "body": "small"
+    },
+    "hobgoblin": {
+      "tex": "hobgoblin",
+      "face": "right",
+      "eyes": [
+        [
+          0.51,
+          0.24
+        ],
+        [
+          0.63,
+          0.2
+        ]
+      ],
+      "pins": [
+        {
+          "at": [
+            0.28,
+            0.17
+          ],
+          "r": 0.11,
+          "dir": [
+            0,
+            1
+          ],
+          "amp": 0.01,
+          "freq": 2.1
+        },
+        {
+          "at": [
+            0.63,
+            0.05
+          ],
+          "r": 0.09,
+          "dir": [
+            1,
+            0
+          ],
+          "amp": 0.01,
+          "freq": 2.6
+        },
+        {
+          "at": [
+            0.42,
+            0.64
+          ],
+          "r": 0.1,
+          "dir": [
+            1,
+            0.3
+          ],
+          "amp": 0.009,
+          "freq": 3.1
+        }
+      ],
+      "body": "brute"
+    },
+    "ogre": {
+      "tex": "ogre",
+      "face": "right",
+      "placeholder": true,
+      "pins": [],
+      "body": "giant"
+    },
+    "skeleton": {
+      "tex": "skeleton",
+      "face": "left",
+      "eyes": [
+        [
+          0.225,
+          0.63
+        ],
+        [
+          0.36,
+          0.695
+        ]
+      ],
+      "pins": [
+        {
+          "at": [
+            0.5,
+            0.06
+          ],
+          "r": 0.16,
+          "dir": [
+            1,
+            0
+          ],
+          "amp": 0.014,
+          "freq": 2.4
+        },
+        {
+          "at": [
+            0.78,
+            0.3
+          ],
+          "r": 0.2,
+          "dir": [
+            0,
+            1
+          ],
+          "amp": 0.008,
+          "freq": 3.3
+        }
+      ],
+      "body": "humanoid"
+    },
+    "boneknight": {
+      "tex": "boneknight",
+      "face": "left",
+      "eyes": [
+        [
+          0.535,
+          0.21
+        ],
+        [
+          0.585,
+          0.21
+        ]
+      ],
+      "pins": [
+        {
+          "at": [
+            0.86,
+            0.1
+          ],
+          "r": 0.2,
+          "dir": [
+            0.2,
+            1
+          ],
+          "amp": 0.03,
+          "freq": 5.2
+        },
+        {
+          "at": [
+            0.72,
+            0.2
+          ],
+          "r": 0.12,
+          "dir": [
+            0,
+            1
+          ],
+          "amp": 0.012,
+          "freq": 5.2
+        },
+        {
+          "at": [
+            0.08,
+            0.42
+          ],
+          "r": 0.2,
+          "dir": [
+            0,
+            1
+          ],
+          "amp": 0.008,
+          "freq": 2.0
+        }
+      ],
+      "body": "normal"
+    },
+    "deathknight": {
+      "tex": "deathknight",
+      "face": "left",
+      "eyes": [],
+      "pins": [
+        {
+          "at": [
+            0.88,
+            0.62
+          ],
+          "r": 0.2,
+          "dir": [
+            1,
+            0.2
+          ],
+          "amp": 0.016,
+          "freq": 2.0
+        },
+        {
+          "at": [
+            0.78,
+            0.82
+          ],
+          "r": 0.16,
+          "dir": [
+            1,
+            0
+          ],
+          "amp": 0.014,
+          "freq": 2.6
+        },
+        {
+          "at": [
+            0.42,
+            0.07
+          ],
+          "r": 0.22,
+          "dir": [
+            0,
+            1
+          ],
+          "amp": 0.008,
+          "freq": 1.5
+        },
+        {
+          "at": [
+            0.2,
+            0.62
+          ],
+          "r": 0.14,
+          "dir": [
+            1,
+            0
+          ],
+          "amp": 0.01,
+          "freq": 2.3
+        }
+      ],
+      "body": "humanoid"
+    },
+    "devil": {
+      "tex": "devil",
+      "face": "right",
+      "eyes": [
+        [
+          0.59,
+          0.42
+        ],
+        [
+          0.7,
+          0.36
+        ]
+      ],
+      "pins": [
+        {
+          "at": [
+            0.33,
+            0.2
+          ],
+          "r": 0.13,
+          "dir": [
+            0,
+            1
+          ],
+          "amp": 0.03,
+          "freq": 7.0
+        },
+        {
+          "at": [
+            0.28,
+            0.5
+          ],
+          "r": 0.11,
+          "dir": [
+            0,
+            1
+          ],
+          "amp": 0.024,
+          "freq": 7.0
+        },
+        {
+          "at": [
+            0.86,
+            0.76
+          ],
+          "r": 0.16,
+          "dir": [
+            0.5,
+            1
+          ],
+          "amp": 0.01,
+          "freq": 3.0
+        }
+      ],
+      "proj": "spear",
+      "body": "small"
+    },
+    "archdevil": {
+      "tex": "archdevil",
+      "face": "right",
+      "eyes": [
+        [
+          0.69,
+          0.465
+        ],
+        [
+          0.79,
+          0.47
+        ]
+      ],
+      "pins": [
+        {
+          "at": [
+            0.25,
+            0.25
+          ],
+          "r": 0.3,
+          "dir": [
+            1,
+            0.3
+          ],
+          "amp": 0.012,
+          "freq": 2.6
+        },
+        {
+          "at": [
+            0.12,
+            0.6
+          ],
+          "r": 0.2,
+          "dir": [
+            1,
+            0
+          ],
+          "amp": 0.012,
+          "freq": 3.0
+        },
+        {
+          "at": [
+            0.55,
+            0.9
+          ],
+          "r": 0.07,
+          "dir": [
+            0,
+            1
+          ],
+          "amp": 0.02,
+          "freq": 1.2
+        }
+      ],
+      "body": "humanoid"
+    },
+    "balrog": {
+      "tex": "balrog",
+      "face": "right",
+      "eyes": [],
+      "pins": [
+        {
+          "at": [
+            0.3,
+            0.2
+          ],
+          "r": 0.22,
+          "dir": [
+            1,
+            0.2
+          ],
+          "amp": 0.014,
+          "freq": 2.6
+        },
+        {
+          "at": [
+            0.86,
+            0.72
+          ],
+          "r": 0.2,
+          "dir": [
+            0,
+            1
+          ],
+          "amp": 0.016,
+          "freq": 1.7
+        },
+        {
+          "at": [
+            0.1,
+            0.62
+          ],
+          "r": 0.14,
+          "dir": [
+            0,
+            1
+          ],
+          "amp": 0.016,
+          "freq": 3.4
+        },
+        {
+          "at": [
+            0.38,
+            0.92
+          ],
+          "r": 0.07,
+          "dir": [
+            0,
+            1
+          ],
+          "amp": 0.02,
+          "freq": 1.1
+        }
+      ],
+      "body": "giant"
+    },
+    "boss1": {
+      "tex": "boss_bellboy",
+      "face": "right",
+      "h": 196,
+      "pins": [
+        {
+          "at": [
+            0.86,
+            0.1
+          ],
+          "r": 0.1,
+          "dir": [
+            0.3,
+            1
+          ],
+          "amp": 0.012,
+          "freq": 1.7
+        }
+      ],
+      "boss": true
+    },
+    "boss2": {
+      "tex": "boss_changer",
+      "face": "right",
+      "h": 176,
+      "pins": [
+        {
+          "at": [
+            0.86,
+            0.12
+          ],
+          "r": 0.13,
+          "dir": [
+            0,
+            1
+          ],
+          "amp": 0.016,
+          "freq": 1.3
+        },
+        {
+          "at": [
+            0.06,
+            0.5
+          ],
+          "r": 0.08,
+          "dir": [
+            0,
+            1
+          ],
+          "amp": 0.03,
+          "freq": 2.2
+        }
+      ],
+      "boss": true
+    },
+    "boss3": {
+      "tex": "boss_vault",
+      "face": "right",
+      "h": 178,
+      "pins": [
+        {
+          "at": [
+            0.12,
+            0.82
+          ],
+          "r": 0.14,
+          "dir": [
+            0,
+            1
+          ],
+          "amp": 0.01,
+          "freq": 1.1
+        }
+      ],
+      "boss": true
+    },
+    "boss4": {
+      "tex": "boss_eye",
+      "face": "right",
+      "h": 186,
+      "pins": [
+        {
+          "at": [
+            0.5,
+            0.88
+          ],
+          "r": 0.16,
+          "dir": [
+            1,
+            0
+          ],
+          "amp": 0.03,
+          "freq": 1.6
+        },
+        {
+          "at": [
+            0.5,
+            0.52
+          ],
+          "r": 0.12,
+          "dir": [
+            1,
+            0
+          ],
+          "amp": 0.012,
+          "freq": 0.7
+        }
+      ],
+      "boss": true
+    },
+    "boss5": {
+      "tex": "boss_owner",
+      "face": "right",
+      "h": 214,
+      "pins": [
+        {
+          "at": [
+            0.22,
+            0.75
+          ],
+          "r": 0.16,
+          "dir": [
+            1,
+            0
+          ],
+          "amp": 0.012,
+          "freq": 1.2
+        },
+        {
+          "at": [
+            0.92,
+            0.66
+          ],
+          "r": 0.1,
+          "dir": [
+            0,
+            1
+          ],
+          "amp": 0.012,
+          "freq": 2.0
+        }
+      ],
+      "boss": true
+    },
+    "bell": {
+      "tex": "boss_bell",
+      "face": "right",
+      "h": 62,
+      "pins": []
+    },
+    "guest": {
+      "tex": "guest",
+      "face": "right",
+      "body": "humanoid",
+      "pins": [
+        {
+          "at": [
+            0.88,
+            0.75
+          ],
+          "r": 0.12,
+          "dir": [
+            0,
+            1
+          ],
+          "amp": 0.02,
+          "freq": 2.4
+        }
+      ]
+    },
+    "buer": {
+      "tex": "named_buer",
+      "face": "right",
+      "body": "normal",
+      "pins": [],
+      "tier": 3,
+      "sharpen": 0.7
+    },
+    "malphas": {
+      "tex": "named_malphas",
+      "face": "right",
+      "body": "humanoid",
+      "pins": [],
+      "tier": 3,
+      "sharpen": 0.7
+    },
+    "amon": {
+      "tex": "named_amon",
+      "face": "right",
+      "body": "brute",
+      "pins": [],
+      "tier": 3,
+      "sharpen": 0.7
+    },
+    "eligos": {
+      "tex": "named_eligos",
+      "face": "right",
+      "body": "humanoid",
+      "pins": [],
+      "tier": 3,
+      "sharpen": 0.7
+    },
+    "barbatos": {
+      "tex": "named_barbatos",
+      "face": "right",
+      "body": "humanoid",
+      "pins": [],
+      "tier": 3,
+      "sharpen": 0.7
+    },
+    "paimon": {
+      "tex": "named_paimon",
+      "face": "right",
+      "body": "giant",
+      "pins": [],
+      "tier": 3,
+      "sharpen": 0.7
+    },
+    "vampbat": {
+      "tex": "bat_vampire",
+      "face": "right",
+      "body": "normal",
+      "pins": [],
+      "tier": 1
+    },
+    "batlord": {
+      "tex": "bat_lord_b",
+      "face": "right",
+      "body": "brute",
+      "pins": [],
+      "tier": 2
+    },
+    "flameram": {
+      "tex": "sheep_flame",
+      "face": "right",
+      "body": "normal",
+      "pins": [],
+      "tier": 1
+    },
+    "hellsheep": {
+      "tex": "sheep_inferno",
+      "face": "right",
+      "body": "brute",
+      "pins": [],
+      "tier": 2
+    },
+    "drummer": {
+      "tex": "band_drummer",
+      "face": "right",
+      "body": "normal",
+      "pins": [],
+      "tier": 1
+    },
+    "bandmaster": {
+      "tex": "band_conductor",
+      "face": "right",
+      "body": "brute",
+      "pins": [],
+      "tier": 2
+    },
+    "bigfur": {
+      "tex": "fur_tangle",
+      "face": "right",
+      "body": "brute",
+      "pins": [],
+      "tier": 1
+    },
+    "furgiant": {
+      "tex": "fur_giant",
+      "face": "right",
+      "body": "giant",
+      "pins": [],
+      "tier": 2
+    },
+    "goblin_blood": {
+      "tex": "goblin_blood",
+      "face": "right",
+      "body": "normal",
+      "pins": [],
+      "tier": 1
+    },
+    "devilgoblin": {
+      "tex": "devilgoblin",
+      "face": "right",
+      "body": "normal",
+      "pins": [],
+      "tier": 1
+    },
+    "skeleton_grave": {
+      "tex": "skeleton_grave",
+      "face": "right",
+      "body": "humanoid",
+      "pins": [],
+      "tier": 1
+    },
+    "epic_ledger": {
+      "tex": "epic_ledger",
+      "face": "right",
+      "body": "brute",
+      "pins": [],
+      "tier": 2,
+      "sharpen": 0.5
+    },
+    "epic_roulette": {
+      "tex": "epic_roulette",
+      "face": "right",
+      "body": "humanoid",
+      "pins": [],
+      "tier": 2,
+      "sharpen": 0.5
+    },
+    "epic_boss": {
+      "tex": "epic_boss",
+      "face": "right",
+      "body": "brute",
+      "pins": [],
+      "tier": 2,
+      "sharpen": 0.5
+    },
+    "epic_chip": {
+      "tex": "epic_chip",
+      "face": "left",
+      "body": "small",
+      "pins": [],
+      "tier": 2,
+      "sharpen": 0.5
+    },
+    "epic_dealer": {
+      "tex": "epic_dealer",
+      "face": "right",
+      "body": "humanoid",
+      "pins": [],
+      "tier": 2,
+      "sharpen": 0.5
+    },
+    "epic_keeper": {
+      "tex": "epic_keeper",
+      "face": "right",
+      "body": "brute",
+      "pins": [],
+      "tier": 2,
+      "sharpen": 0.5
+    },
+    "batimp": {
+      "tex": "bat",
+      "face": "right",
+      "eyes": [
+        [
+          0.665,
+          0.79
+        ],
+        [
+          0.745,
+          0.765
+        ]
+      ],
+      "pins": [
+        {
+          "at": [
+            0.18,
+            0.86
+          ],
+          "r": 0.34,
+          "dir": [
+            0,
+            1
+          ],
+          "amp": 0.07,
+          "freq": 9.0
+        },
+        {
+          "at": [
+            0.82,
+            0.2
+          ],
+          "r": 0.4,
+          "dir": [
+            0,
+            1
+          ],
+          "amp": 0.08,
+          "freq": 9.0
+        }
+      ],
+      "body": "small",
+      "tier": 0
+    },
+    "emberlamb": {
+      "tex": "ember_lamb",
+      "face": "left",
+      "eyes": [
+        [
+          0.07,
+          0.625
+        ],
+        [
+          0.155,
+          0.635
+        ]
+      ],
+      "pins": [
+        {
+          "at": [
+            0.56,
+            0.22
+          ],
+          "r": 0.26,
+          "dir": [
+            1,
+            0
+          ],
+          "amp": 0.04,
+          "freq": 6.0
+        },
+        {
+          "at": [
+            0.5,
+            0.45
+          ],
+          "r": 0.16,
+          "dir": [
+            1,
+            0
+          ],
+          "amp": 0.02,
+          "freq": 8.0
+        }
+      ],
+      "body": "small",
+      "tier": 0
+    },
+    "piper": {
+      "tex": "bagpiper",
+      "face": "right",
+      "eyes": [
+        [
+          0.49,
+          0.3
+        ],
+        [
+          0.63,
+          0.27
+        ]
+      ],
+      "pins": [
+        {
+          "at": [
+            0.55,
+            0.66
+          ],
+          "r": 0.36,
+          "dir": [
+            0,
+            0
+          ],
+          "amp": 0.035,
+          "freq": 3.0
+        },
+        {
+          "at": [
+            0.93,
+            0.16
+          ],
+          "r": 0.13,
+          "dir": [
+            0,
+            1
+          ],
+          "amp": 0.03,
+          "freq": 2.0
+        }
+      ],
+      "body": "small",
+      "tier": 0
+    },
+    "furling": {
+      "tex": "furball",
+      "face": "right",
+      "eyes": [
+        [
+          0.775,
+          0.665
+        ],
+        [
+          0.865,
+          0.665
+        ]
+      ],
+      "pins": [
+        {
+          "at": [
+            0.2,
+            0.85
+          ],
+          "r": 0.26,
+          "dir": [
+            0,
+            1
+          ],
+          "amp": 0.05,
+          "freq": 3.0
+        },
+        {
+          "at": [
+            0.66,
+            0.12
+          ],
+          "r": 0.2,
+          "dir": [
+            1,
+            0
+          ],
+          "amp": 0.02,
+          "freq": 2.2
+        }
+      ],
+      "body": "small",
+      "tier": 0
+    }
+  },
+  "decor": {
+    "ember_lamb": {
+      "tex": "ember_lamb",
+      "face": "left",
+      "h": 62,
+      "eyes": [
+        [
+          0.07,
+          0.625
+        ],
+        [
+          0.155,
+          0.635
+        ]
+      ],
+      "pins": [
+        {
+          "at": [
+            0.56,
+            0.22
+          ],
+          "r": 0.26,
+          "dir": [
+            1,
+            0
+          ],
+          "amp": 0.04,
+          "freq": 6.0
+        },
+        {
+          "at": [
+            0.5,
+            0.45
+          ],
+          "r": 0.16,
+          "dir": [
+            1,
+            0
+          ],
+          "amp": 0.02,
+          "freq": 8.0
+        }
+      ]
+    },
+    "bagpiper": {
+      "tex": "bagpiper",
+      "face": "right",
+      "h": 66,
+      "eyes": [
+        [
+          0.49,
+          0.3
+        ],
+        [
+          0.63,
+          0.27
+        ]
+      ],
+      "pins": [
+        {
+          "at": [
+            0.55,
+            0.66
+          ],
+          "r": 0.36,
+          "dir": [
+            0,
+            0
+          ],
+          "amp": 0.035,
+          "freq": 3.0
+        },
+        {
+          "at": [
+            0.93,
+            0.16
+          ],
+          "r": 0.13,
+          "dir": [
+            0,
+            1
+          ],
+          "amp": 0.03,
+          "freq": 2.0
+        }
+      ]
+    },
+    "furball": {
+      "tex": "furball",
+      "face": "right",
+      "h": 50,
+      "eyes": [
+        [
+          0.775,
+          0.665
+        ],
+        [
+          0.865,
+          0.665
+        ]
+      ],
+      "pins": [
+        {
+          "at": [
+            0.2,
+            0.85
+          ],
+          "r": 0.26,
+          "dir": [
+            0,
+            1
+          ],
+          "amp": 0.05,
+          "freq": 3.0
+        },
+        {
+          "at": [
+            0.66,
+            0.12
+          ],
+          "r": 0.2,
+          "dir": [
+            1,
+            0
+          ],
+          "amp": 0.02,
+          "freq": 2.2
+        }
+      ]
+    },
+    "bat": {
+      "tex": "bat",
+      "face": "right",
+      "h": 76,
+      "eyes": [
+        [
+          0.665,
+          0.79
+        ],
+        [
+          0.745,
+          0.765
+        ]
+      ],
+      "pins": [
+        {
+          "at": [
+            0.18,
+            0.86
+          ],
+          "r": 0.34,
+          "dir": [
+            0,
+            1
+          ],
+          "amp": 0.07,
+          "freq": 9.0
+        },
+        {
+          "at": [
+            0.82,
+            0.2
+          ],
+          "r": 0.4,
+          "dir": [
+            0,
+            1
+          ],
+          "amp": 0.08,
+          "freq": 9.0
+        }
+      ]
+    }
+  },
+  "altArt": {
+    "_note": "진화 갈래·에픽 후보로 다듬어 둔 다른 안. 사용자 확인 뒤 유닛에 붙인다.",
+    "ogre": "ogre_b",
+    "devilgoblin": "devilgoblin_b",
+    "paimon": "named_paimon_b",
+    "batlord": "bat_lord",
+    "hellsheep": "sheep_inferno_b",
+    "furgiant": "fur_giant_b"
   }
- },
- "units": {
-  "goblin": {
-   "tex": "goblin",
-   "face": "right",
-   "eyes": [
-    [
-     0.62,
-     0.38
-    ],
-    [
-     0.87,
-     0.315
-    ]
-   ],
-   "pins": [
-    {
-     "at": [
-      0.14,
-      0.3
-     ],
-     "r": 0.2,
-     "dir": [
-      0,
-      1
-     ],
-     "amp": 0.022,
-     "freq": 2.3
-    },
-    {
-     "at": [
-      0.88,
-      0.07
-     ],
-     "r": 0.16,
-     "dir": [
-      1,
-      0
-     ],
-     "amp": 0.02,
-     "freq": 2.9
-    }
-   ],
-   "body": "small"
-  },
-  "hobgoblin": {
-   "tex": "hobgoblin",
-   "face": "right",
-   "eyes": [
-    [
-     0.51,
-     0.24
-    ],
-    [
-     0.63,
-     0.2
-    ]
-   ],
-   "pins": [
-    {
-     "at": [
-      0.28,
-      0.17
-     ],
-     "r": 0.11,
-     "dir": [
-      0,
-      1
-     ],
-     "amp": 0.01,
-     "freq": 2.1
-    },
-    {
-     "at": [
-      0.63,
-      0.05
-     ],
-     "r": 0.09,
-     "dir": [
-      1,
-      0
-     ],
-     "amp": 0.01,
-     "freq": 2.6
-    },
-    {
-     "at": [
-      0.42,
-      0.64
-     ],
-     "r": 0.1,
-     "dir": [
-      1,
-      0.3
-     ],
-     "amp": 0.009,
-     "freq": 3.1
-    }
-   ],
-   "body": "brute"
-  },
-  "ogre": {
-   "tex": "hobgoblin",
-   "face": "right",
-   "placeholder": true,
-   "eyes": [
-    [
-     0.51,
-     0.24
-    ],
-    [
-     0.63,
-     0.2
-    ]
-   ],
-   "pins": [
-    {
-     "at": [
-      0.28,
-      0.17
-     ],
-     "r": 0.11,
-     "dir": [
-      0,
-      1
-     ],
-     "amp": 0.01,
-     "freq": 1.8
-    },
-    {
-     "at": [
-      0.42,
-      0.64
-     ],
-     "r": 0.1,
-     "dir": [
-      1,
-      0.3
-     ],
-     "amp": 0.009,
-     "freq": 2.6
-    }
-   ],
-   "body": "giant"
-  },
-  "skeleton": {
-   "tex": "skeleton",
-   "face": "left",
-   "eyes": [
-    [
-     0.225,
-     0.63
-    ],
-    [
-     0.36,
-     0.695
-    ]
-   ],
-   "pins": [
-    {
-     "at": [
-      0.5,
-      0.06
-     ],
-     "r": 0.16,
-     "dir": [
-      1,
-      0
-     ],
-     "amp": 0.014,
-     "freq": 2.4
-    },
-    {
-     "at": [
-      0.78,
-      0.3
-     ],
-     "r": 0.2,
-     "dir": [
-      0,
-      1
-     ],
-     "amp": 0.008,
-     "freq": 3.3
-    }
-   ],
-   "body": "humanoid"
-  },
-  "boneknight": {
-   "tex": "boneknight",
-   "face": "left",
-   "eyes": [
-    [
-     0.535,
-     0.21
-    ],
-    [
-     0.585,
-     0.21
-    ]
-   ],
-   "pins": [
-    {
-     "at": [
-      0.86,
-      0.1
-     ],
-     "r": 0.2,
-     "dir": [
-      0.2,
-      1
-     ],
-     "amp": 0.03,
-     "freq": 5.2
-    },
-    {
-     "at": [
-      0.72,
-      0.2
-     ],
-     "r": 0.12,
-     "dir": [
-      0,
-      1
-     ],
-     "amp": 0.012,
-     "freq": 5.2
-    },
-    {
-     "at": [
-      0.08,
-      0.42
-     ],
-     "r": 0.2,
-     "dir": [
-      0,
-      1
-     ],
-     "amp": 0.008,
-     "freq": 2.0
-    }
-   ],
-   "body": "normal"
-  },
-  "deathknight": {
-   "tex": "deathknight",
-   "face": "left",
-   "eyes": [],
-   "pins": [
-    {
-     "at": [
-      0.88,
-      0.62
-     ],
-     "r": 0.2,
-     "dir": [
-      1,
-      0.2
-     ],
-     "amp": 0.016,
-     "freq": 2.0
-    },
-    {
-     "at": [
-      0.78,
-      0.82
-     ],
-     "r": 0.16,
-     "dir": [
-      1,
-      0
-     ],
-     "amp": 0.014,
-     "freq": 2.6
-    },
-    {
-     "at": [
-      0.42,
-      0.07
-     ],
-     "r": 0.22,
-     "dir": [
-      0,
-      1
-     ],
-     "amp": 0.008,
-     "freq": 1.5
-    },
-    {
-     "at": [
-      0.2,
-      0.62
-     ],
-     "r": 0.14,
-     "dir": [
-      1,
-      0
-     ],
-     "amp": 0.01,
-     "freq": 2.3
-    }
-   ],
-   "body": "humanoid"
-  },
-  "devil": {
-   "tex": "devil",
-   "face": "right",
-   "eyes": [
-    [
-     0.59,
-     0.42
-    ],
-    [
-     0.7,
-     0.36
-    ]
-   ],
-   "pins": [
-    {
-     "at": [
-      0.33,
-      0.2
-     ],
-     "r": 0.13,
-     "dir": [
-      0,
-      1
-     ],
-     "amp": 0.03,
-     "freq": 7.0
-    },
-    {
-     "at": [
-      0.28,
-      0.5
-     ],
-     "r": 0.11,
-     "dir": [
-      0,
-      1
-     ],
-     "amp": 0.024,
-     "freq": 7.0
-    },
-    {
-     "at": [
-      0.86,
-      0.76
-     ],
-     "r": 0.16,
-     "dir": [
-      0.5,
-      1
-     ],
-     "amp": 0.01,
-     "freq": 3.0
-    }
-   ],
-   "proj": "spear",
-   "body": "small"
-  },
-  "archdevil": {
-   "tex": "archdevil",
-   "face": "right",
-   "eyes": [
-    [
-     0.69,
-     0.465
-    ],
-    [
-     0.79,
-     0.47
-    ]
-   ],
-   "pins": [
-    {
-     "at": [
-      0.25,
-      0.25
-     ],
-     "r": 0.3,
-     "dir": [
-      1,
-      0.3
-     ],
-     "amp": 0.012,
-     "freq": 2.6
-    },
-    {
-     "at": [
-      0.12,
-      0.6
-     ],
-     "r": 0.2,
-     "dir": [
-      1,
-      0
-     ],
-     "amp": 0.012,
-     "freq": 3.0
-    },
-    {
-     "at": [
-      0.55,
-      0.9
-     ],
-     "r": 0.07,
-     "dir": [
-      0,
-      1
-     ],
-     "amp": 0.02,
-     "freq": 1.2
-    }
-   ],
-   "body": "humanoid"
-  },
-  "balrog": {
-   "tex": "balrog",
-   "face": "right",
-   "eyes": [],
-   "pins": [
-    {
-     "at": [
-      0.3,
-      0.2
-     ],
-     "r": 0.22,
-     "dir": [
-      1,
-      0.2
-     ],
-     "amp": 0.014,
-     "freq": 2.6
-    },
-    {
-     "at": [
-      0.86,
-      0.72
-     ],
-     "r": 0.2,
-     "dir": [
-      0,
-      1
-     ],
-     "amp": 0.016,
-     "freq": 1.7
-    },
-    {
-     "at": [
-      0.1,
-      0.62
-     ],
-     "r": 0.14,
-     "dir": [
-      0,
-      1
-     ],
-     "amp": 0.016,
-     "freq": 3.4
-    },
-    {
-     "at": [
-      0.38,
-      0.92
-     ],
-     "r": 0.07,
-     "dir": [
-      0,
-      1
-     ],
-     "amp": 0.02,
-     "freq": 1.1
-    }
-   ],
-   "body": "giant"
-  },
-  "boss1": {
-   "tex": "boss_bellboy",
-   "face": "right",
-   "h": 196,
-   "pins": [
-    {
-     "at": [
-      0.86,
-      0.1
-     ],
-     "r": 0.1,
-     "dir": [
-      0.3,
-      1
-     ],
-     "amp": 0.012,
-     "freq": 1.7
-    }
-   ],
-   "boss": true
-  },
-  "boss2": {
-   "tex": "boss_changer",
-   "face": "right",
-   "h": 176,
-   "pins": [
-    {
-     "at": [
-      0.86,
-      0.12
-     ],
-     "r": 0.13,
-     "dir": [
-      0,
-      1
-     ],
-     "amp": 0.016,
-     "freq": 1.3
-    },
-    {
-     "at": [
-      0.06,
-      0.5
-     ],
-     "r": 0.08,
-     "dir": [
-      0,
-      1
-     ],
-     "amp": 0.03,
-     "freq": 2.2
-    }
-   ],
-   "boss": true
-  },
-  "boss3": {
-   "tex": "boss_vault",
-   "face": "right",
-   "h": 178,
-   "pins": [
-    {
-     "at": [
-      0.12,
-      0.82
-     ],
-     "r": 0.14,
-     "dir": [
-      0,
-      1
-     ],
-     "amp": 0.01,
-     "freq": 1.1
-    }
-   ],
-   "boss": true
-  },
-  "boss4": {
-   "tex": "boss_eye",
-   "face": "right",
-   "h": 186,
-   "pins": [
-    {
-     "at": [
-      0.5,
-      0.88
-     ],
-     "r": 0.16,
-     "dir": [
-      1,
-      0
-     ],
-     "amp": 0.03,
-     "freq": 1.6
-    },
-    {
-     "at": [
-      0.5,
-      0.52
-     ],
-     "r": 0.12,
-     "dir": [
-      1,
-      0
-     ],
-     "amp": 0.012,
-     "freq": 0.7
-    }
-   ],
-   "boss": true
-  },
-  "boss5": {
-   "tex": "boss_owner",
-   "face": "right",
-   "h": 214,
-   "pins": [
-    {
-     "at": [
-      0.22,
-      0.75
-     ],
-     "r": 0.16,
-     "dir": [
-      1,
-      0
-     ],
-     "amp": 0.012,
-     "freq": 1.2
-    },
-    {
-     "at": [
-      0.92,
-      0.66
-     ],
-     "r": 0.1,
-     "dir": [
-      0,
-      1
-     ],
-     "amp": 0.012,
-     "freq": 2.0
-    }
-   ],
-   "boss": true
-  },
-  "bell": {
-   "tex": "boss_bell",
-   "face": "right",
-   "h": 62,
-   "pins": []
-  },
-  "guest": {
-   "tex": "guest",
-   "face": "right",
-   "body": "humanoid",
-   "pins": [
-    {
-     "at": [
-      0.88,
-      0.75
-     ],
-     "r": 0.12,
-     "dir": [
-      0,
-      1
-     ],
-     "amp": 0.02,
-     "freq": 2.4
-    }
-   ]
-  }
- },
- "decor": {
-  "ember_lamb": {
-   "tex": "ember_lamb",
-   "face": "left",
-   "h": 62,
-   "eyes": [
-    [
-     0.07,
-     0.625
-    ],
-    [
-     0.155,
-     0.635
-    ]
-   ],
-   "pins": [
-    {
-     "at": [
-      0.56,
-      0.22
-     ],
-     "r": 0.26,
-     "dir": [
-      1,
-      0
-     ],
-     "amp": 0.04,
-     "freq": 6.0
-    },
-    {
-     "at": [
-      0.5,
-      0.45
-     ],
-     "r": 0.16,
-     "dir": [
-      1,
-      0
-     ],
-     "amp": 0.02,
-     "freq": 8.0
-    }
-   ]
-  },
-  "bagpiper": {
-   "tex": "bagpiper",
-   "face": "right",
-   "h": 66,
-   "eyes": [
-    [
-     0.49,
-     0.3
-    ],
-    [
-     0.63,
-     0.27
-    ]
-   ],
-   "pins": [
-    {
-     "at": [
-      0.55,
-      0.66
-     ],
-     "r": 0.36,
-     "dir": [
-      0,
-      0
-     ],
-     "amp": 0.035,
-     "freq": 3.0
-    },
-    {
-     "at": [
-      0.93,
-      0.16
-     ],
-     "r": 0.13,
-     "dir": [
-      0,
-      1
-     ],
-     "amp": 0.03,
-     "freq": 2.0
-    }
-   ]
-  },
-  "furball": {
-   "tex": "furball",
-   "face": "right",
-   "h": 50,
-   "eyes": [
-    [
-     0.775,
-     0.665
-    ],
-    [
-     0.865,
-     0.665
-    ]
-   ],
-   "pins": [
-    {
-     "at": [
-      0.2,
-      0.85
-     ],
-     "r": 0.26,
-     "dir": [
-      0,
-      1
-     ],
-     "amp": 0.05,
-     "freq": 3.0
-    },
-    {
-     "at": [
-      0.66,
-      0.12
-     ],
-     "r": 0.2,
-     "dir": [
-      1,
-      0
-     ],
-     "amp": 0.02,
-     "freq": 2.2
-    }
-   ]
-  },
-  "bat": {
-   "tex": "bat",
-   "face": "right",
-   "h": 76,
-   "eyes": [
-    [
-     0.665,
-     0.79
-    ],
-    [
-     0.745,
-     0.765
-    ]
-   ],
-   "pins": [
-    {
-     "at": [
-      0.18,
-      0.86
-     ],
-     "r": 0.34,
-     "dir": [
-      0,
-      1
-     ],
-     "amp": 0.07,
-     "freq": 9.0
-    },
-    {
-     "at": [
-      0.82,
-      0.2
-     ],
-     "r": 0.4,
-     "dir": [
-      0,
-      1
-     ],
-     "amp": 0.08,
-     "freq": 9.0
-    }
-   ]
-  }
- }
 }

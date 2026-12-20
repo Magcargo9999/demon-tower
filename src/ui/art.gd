@@ -5,6 +5,7 @@ extends RefCounted
 
 const Data := preload("res://src/data.gd")
 const DIR := "res://assets/processed/"
+const SHARPEN := 0.35   # 전장 크기로 줄인 원화 기본 또렷함(art.json 유닛별 "sharpen"이 먼저)
 
 static var _json: Dictionary = {}
 static var _tex: Dictionary = {}
@@ -41,7 +42,7 @@ static func info(kind: String) -> Dictionary:
 		if units.has(kind) and units[kind].has("art") and str(units[kind]["art"]) != kind:
 			entry = info(str(units[kind]["art"])).duplicate()
 			if entry.has("body"):  # 키는 빌린 그림이 아니라 이 유닛의 단계로
-				entry["h"] = height_of(kind, str(units[kind].get("body", (_read("art")["_size"] as Dictionary).get("bodyOf", {}).get(kind, entry["body"]))))
+				entry["h"] = height_of(kind, str(units[kind].get("body", entry["body"])))
 			_info[kind] = entry
 			return entry
 	if not entry.is_empty():
@@ -51,7 +52,9 @@ static func info(kind: String) -> Dictionary:
 		entry["footX"] = float(size.get("footX", 50))
 		entry["pad"] = float(size.get("pad", 0))
 		entry["eyes"] = size.get("eyes", [])
-		if entry.has("body"):
+		var bu: Dictionary = Data.balance()["units"].get(kind, {})
+		if entry.has("body") or bu.has("body"):  # 체형은 balance 값이 먼저
+			entry["body"] = str(bu.get("body", entry.get("body", "normal")))
 			entry["h"] = height_of(kind, str(entry["body"]))
 	_info[kind] = entry
 	return entry
@@ -61,10 +64,16 @@ static func info(kind: String) -> Dictionary:
 static func height_of(kind: String, body: String) -> float:
 	var rule: Dictionary = _read("art")["_size"]
 	var units: Dictionary = Data.balance()["units"]
-	var tier := int(units[kind]["tier"]) if units.has(kind) else 0
+	var tier := int(units[kind]["tier"]) if units.has(kind) else int(info_tier(kind))
 	tier = clampi(tier, 0, (rule["tierH"] as Array).size() - 1)
 	var h := float(rule["tierH"][tier]) * float((rule["body"] as Dictionary).get(body, 1.0))
 	return roundf(clampf(h, float(rule["tierMin"][tier]), float(rule["tierMax"][tier])))
+
+
+## balance에 아직 없는 유닛(변이·에픽 그림만 먼저 들어온 것)은 art.json의 tier로 크기를 정한다.
+static func info_tier(kind: String) -> int:
+	var u: Dictionary = (_read("art").get("units", {}) as Dictionary).get(kind, {})
+	return int(u.get("tier", 0))
 
 
 static func has(kind: String) -> bool:

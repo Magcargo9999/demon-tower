@@ -9,7 +9,7 @@
 결과: assets/processed/units/<이름>_poly.png, <이름>_poly_n.png (원화와 같은 캔버스 크기라 발 위치·눈 위치를 그대로 쓴다)
 난수는 이름마다 고정 시드.
 """
-import json, os, zlib
+import json, os, sys, zlib
 import numpy as np
 import cv2
 from scipy import ndimage as ndi
@@ -150,9 +150,12 @@ def main() -> None:
     done = set()
     for v in art["units"].values():
         t = v["tex"]
-        if t in done:
+        if t in done or t.startswith("boss_") or t == "guest":  # 보스·손님은 make_boss.py 몫
             continue
         done.add(t)
+        out = os.path.join(ROOT, "assets/processed/units", t + "_poly.png")
+        if os.path.exists(out) and "--all" not in sys.argv:  # 이미 깎은 그림은 그대로(새 그림만)
+            continue
         make(t, sizes.get(t, {}).get("eyes", []))
 
 

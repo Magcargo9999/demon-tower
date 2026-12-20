@@ -110,9 +110,9 @@ def main() -> None:
     for group in ("units", "decor"):
         for v in art[group].values():
             guesses.setdefault(v["tex"], v.get("eyes", []))
-    # 다른 도구가 쓴 항목(make_boss.py의 boss_*)은 남긴다
+    # 다른 도구가 쓴 항목(make_boss.py의 boss_*·guest)은 남기고, 원화에서 만든 것만 덮어쓴다
     old_path = os.path.join(ROOT, "data/art_sizes.json")
-    info = {k: v for k, v in json.load(open(old_path)).items() if k.startswith("boss_")} if os.path.exists(old_path) else {}
+    info = dict(json.load(open(old_path))) if os.path.exists(old_path) else {}
     for f in sorted(glob.glob(os.path.join(SRC, "*"))):
         name, ext = os.path.splitext(os.path.basename(f))
         if ext.lower() not in (".webp", ".png", ".jpg"):

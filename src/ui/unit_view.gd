@@ -86,6 +86,8 @@ func setup(unit_kind: String, unit_team: int) -> void:
 	mat.set_shader_parameter("normal_tex", Art.unit_normal(kind, poly))
 	mat.set_shader_parameter("aspect", float(info["w"]) / th)
 	mat.set_shader_parameter("phase", _phase)
+	mat.set_shader_parameter("sharpen", float(info.get("sharpen", Art.SHARPEN)))
+	mat.set_shader_parameter("texel_k", 1.0 / maxf(_scale, 0.05))
 	mat.set_shader_parameter("breath_speed", 1.6 + 60.0 / height)
 	var pa: Array[Vector4] = []
 	var pb: Array[Vector4] = []
