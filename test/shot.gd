@@ -3,6 +3,8 @@ extends SceneTree
 ## 사용법(화면이 필요하다): xvfb-run -a godot --path . --rendering-driver opengl3 --resolution 1280x720 --script res://test/shot.gd -- --seed=7 --tag=1280
 ## 기준: 스크립트 오류 0개, 글자 넘침 0개, 버튼이 실제로 눌림. 스크린샷은 test/shots/에 남는다.
 
+const Arena := preload("res://src/ui/arena.gd")
+
 var _main: Control
 var _tag := "shot"
 var _problems: PackedStringArray = []
@@ -99,8 +101,15 @@ func _play() -> void:
 	# 첫 유닛을 눌러 고른 뒤 (0,5) 칸으로 옮긴다.
 	var first: Vector2i = s["roster"][0]
 	await _click(_main.cell_center(first.x, first.y))
-	_expect(_main._pop.visible, "유닛을 눌러도 말풍선이 안 뜸")
+	_expect(_main._pop.visible, "유닛을 눌러도 정보 카드가 안 뜸")
 	await _shot("2-배치")
+	# 적을 누르면 같은 카드에 적 정보(버튼 없음), 다시 내 유닛을 누르면 돌아온다
+	var e0: Dictionary = _main.run.enemies[0]
+	await _click(Arena.to_screen(e0["x"], e0["y"]))
+	_expect(_main.sel_enemy == 0 and _main._pop.visible and not _main.btn_detail.visible, "적을 눌러도 적 정보 카드가 안 뜸")
+	await _shot("2-적정보")
+	await _click(_main.cell_center(first.x, first.y))
+	_expect(_main.selected == 0 and _main.sel_enemy < 0, "적 정보에서 내 유닛을 다시 고르지 못함")
 	# 말풍선의 "상세" → 유닛 상세 화면 → "← 배치로"
 	await _click_button(_main.btn_detail)
 	_expect(_main._tabs.covering() and _main._tabs.detail, "상세를 눌러도 유닛 상세 화면이 안 뜸")
@@ -136,6 +145,7 @@ func _play() -> void:
 	s = _main.state()
 	_expect(s["roster"][1] == Vector2i(-1, 0), "대기석으로 내려가지 않음: %s" % s["roster"][1])
 	await _shot("2b-대기석")
+	await _drag_peek(_main.bench_center(0), _main.cell_center(1, 3))
 	await _click(_main.bench_center(0))
 	await _click(_main.cell_center(1, 3))
 	s = _main.state()
@@ -321,6 +331,44 @@ func _merge() -> void:
 	_expect(run.roster.size() == before - 1, "승급 뒤 유닛 수가 줄지 않음")
 	_expect(not _main._merge.visible, "승급 뒤 창이 닫히지 않음")
 	await _shot("2e-승급-뒤")
+
+
+## 대기석 기물을 반쯤 끌어 둔 채 기물이 손을 따라오는지 보고, 놓는다.
+func _drag_peek(from: Vector2, to: Vector2) -> void:
+	var fp := root.get_final_transform() * from
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	press.position = fp
+	press.global_position = fp
+	root.push_input(press)
+	await _frames(2)
+	var mid := from.lerp(to, 0.6)
+	for k in 6:
+		var m := InputEventMouseMotion.new()
+		var p := root.get_final_transform() * from.lerp(mid, (k + 1) / 6.0)
+		m.position = p
+		m.global_position = p
+		m.button_mask = MOUSE_BUTTON_MASK_LEFT
+		root.push_input(m)
+		await _frames(2)
+	_expect(_main._ghost.visible and _main._dragging, "대기석 기물을 끌어도 기물이 따라오지 않음")
+	await _shot("2b1-대기석-끌기")
+	var tp := root.get_final_transform() * to
+	var m2 := InputEventMouseMotion.new()
+	m2.position = tp
+	m2.global_position = tp
+	m2.button_mask = MOUSE_BUTTON_MASK_LEFT
+	root.push_input(m2)
+	await _frames(2)
+	var rel := InputEventMouseButton.new()
+	rel.button_index = MOUSE_BUTTON_LEFT
+	rel.pressed = false
+	rel.position = tp
+	rel.global_position = tp
+	root.push_input(rel)
+	await _frames(3)
+	_expect(not _main._ghost.visible, "놓은 뒤에도 끌던 기물이 남아 있음")
 
 
 func _finish(last_floor: int) -> void:

@@ -356,6 +356,7 @@
   "ritual.toPerks": "다음: 퍽 보기 →",
   "ritual.prev": "← 이전",
   "ritual.leftLine": "남겨질 것: 유닛 {n}마리 → 정수 +{e} · 설치물 {i}개 → 금화 +{g} · 다음 맵 정수 {e1}, 금화 {g1}",
-  "pop.unit": "{tier} · {role} · {intel}",
-  "pop.keptShort": "계약 유지 · 쓰러져도 부활"
+  "pop.unit": "{tier} · {role}",
+  "pop.keptShort": "계약 유지 · 쓰러져도 부활",
+  "card.enemy": "적 · {role}"
 }

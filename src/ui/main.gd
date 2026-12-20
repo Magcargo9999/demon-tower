@@ -51,6 +51,20 @@ class Mark:
 
 
 
+## 대기석 기물과 끌고 가는 기물: 원화 전신을 발밑 그림자 위에 세운다(롤체 대기석처럼).
+class Fig:
+	extends Control
+	var kind := ""
+	var shade := true
+
+	func _draw() -> void:
+		if shade:
+			draw_set_transform(Vector2(size.x * 0.5, size.y - 4.0), 0.0, Vector2(1.0, 0.3))
+			draw_circle(Vector2.ZERO, size.x * 0.34, Color(0, 0, 0, 0.45))
+			draw_set_transform(Vector2.ZERO)
+		Art.draw_portrait(self, kind, Rect2(Vector2.ZERO, size))
+
+
 ## 결과 창의 유닛 그림(테 없이 크게).
 class Portrait:
 	extends Control
@@ -204,10 +218,11 @@ var btn_merge_pips: Array[Button] = []
 var btn_contract: Button
 var sel_inst := -1
 var _tabs: PrepTabs  # 정비 위쪽 탭과 탭 화면들, 유닛 상세
-var _pop: Panel  # 누른 유닛·설치물 옆 작은 말풍선(배치 탭)
+var _pop: Panel  # 누른 유닛·설치물·적의 정보 카드(배치 탭 오른쪽, 롤체처럼 누르면 뜬다)
 var _pop_body: Control
-var _pop_tail: Line2D
 var btn_detail: Button
+var sel_enemy := -1  # 정보 카드에 띄운 적(배치 탭에서 적을 누르면)
+var _ghost: Fig  # 대기석에서 끌고 가는 기물
 var _tags: Control  # 배치 탭: 적 머리 위 지능 숫자
 var btn_combo: Button  # 배치 탭 아래 줄의 편성 족보 한 줄(누르면 족보 탭)
 var _map: Label
@@ -451,22 +466,24 @@ func _build_game() -> void:
 	btn_combo.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	btn_combo.pressed.connect(func() -> void: _tabs.open(PrepTabs.BOOK))
 	_game.add_child(btn_combo)
-	# 누른 유닛·설치물 옆 말풍선: 보조 버튼(혼 계약 / 팔기)과 "상세"는 여기 안에만 있다
-	_pop_tail = Line2D.new()
-	_pop_tail.width = 2.0
-	_pop_tail.default_color = Color(T.GOLD, 0.8)
-	_game.add_child(_pop_tail)
+	# 누른 유닛·설치물·적의 정보 카드: 보조 버튼(혼 계약 / 팔기)과 "상세"는 여기 안에만 있다
 	_pop = Panel.new()
 	_pop.add_theme_stylebox_override("panel", T.box(Color(T.INK_2, 0.96), T.GOLD, 2))
-	_pop.size = Vector2(300, 112)
-	_pop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pop.position = Vector2(968, 128)
+	_pop.size = Vector2(288, 460)
+	_pop.mouse_filter = Control.MOUSE_FILTER_STOP
 	_game.add_child(_pop)
 	_pop_body = Control.new()
 	_pop_body.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_pop.add_child(_pop_body)
-	btn_contract = _button(_pop, "small", Vector2(12, 70))
-	btn_contract.custom_minimum_size = Vector2(168, 32)
-	btn_contract.size = Vector2(168, 32)
+	_ghost = Fig.new()
+	_ghost.size = Vector2(112, 132)
+	_ghost.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ghost.visible = false
+	_game.add_child(_ghost)
+	btn_contract = _button(_pop, "small", Vector2(14, 414))
+	btn_contract.custom_minimum_size = Vector2(160, 34)
+	btn_contract.size = Vector2(160, 34)
 	btn_contract.focus_mode = Control.FOCUS_NONE
 	btn_contract.pressed.connect(func() -> void:
 		if sel_inst >= 0:
@@ -476,9 +493,9 @@ func _build_game() -> void:
 		elif run.contract(selected):
 			_sfx.play("contract")
 		_refresh())
-	btn_detail = _button(_pop, "small", Vector2(188, 70))
-	btn_detail.custom_minimum_size = Vector2(100, 32)
-	btn_detail.size = Vector2(100, 32)
+	btn_detail = _button(_pop, "small", Vector2(182, 414))
+	btn_detail.custom_minimum_size = Vector2(92, 34)
+	btn_detail.size = Vector2(92, 34)
 	btn_detail.focus_mode = Control.FOCUS_NONE
 	btn_detail.text = Data.t("pop.detail")
 	btn_detail.pressed.connect(func() -> void: _tabs.open_detail())
@@ -499,6 +516,7 @@ func _build_game() -> void:
 		if run.start_battle():
 			selected = -1
 			sel_inst = -1
+			sel_enemy = -1
 			_drop_drag()
 			_acc = 0.0
 			paused = false
@@ -689,49 +707,123 @@ func _build_tags() -> void:
 		l.add_theme_constant_override("outline_size", 4)
 
 
-## 누른 유닛·설치물의 말풍선. 이름·한 줄 설명과 보조 버튼(혼 계약 / 팔기), "상세"만 둔다.
+## 누른 것의 정보 카드(롤체처럼 오른쪽에 뜬다): 그림, 이름, 수치·스킬·지능·눈·승급 경로, 보조 버튼과 "상세".
+## 적을 누르면 같은 카드에 적 정보가 뜬다(버튼 없음).
 func _build_pop() -> void:
 	_clear(_pop_body)
-	var any := sel_inst >= 0 or (selected >= 0 and selected < run.roster.size())
+	if sel_enemy >= run.enemies.size():
+		sel_enemy = -1
+	var any := sel_inst >= 0 or (selected >= 0 and selected < run.roster.size()) or sel_enemy >= 0
 	_pop.visible = run.phase == "deploy" and any and not _tabs.covering() and not _dragging
-	_pop_tail.visible = _pop.visible
 	if not _pop.visible:
 		return
-	var anchor := Vector2.ZERO
-	var on_bench := false
+	btn_contract.visible = false
+	btn_detail.visible = sel_enemy < 0
 	if sel_inst >= 0:
 		var it: Dictionary = run.installs[sel_inst]
 		var type: String = it["type"]
-		anchor = cell_center(it["c"], it["r"])
-		_label(_pop_body, Data.t("inst.%s.name" % type), T.FONT_TITLE, 16, T.BONE, Vector2(12, 8))
-		_label(_pop_body, Data.t("inst.%s.short" % type), T.FONT_BODY, 12, T.BONE_DIM, Vector2(12, 34))
+		var frame := _card_frame(false)
+		var mark := new_inst_mark(type)
+		mark.position = Vector2(72, 10)
+		mark.size = Vector2(120, 120)
+		frame.add_child(mark)
+		_label(_pop_body, Data.t("inst.%s.name" % type), T.FONT_TITLE, 20, T.BONE, Vector2(14, 160))
+		_label(_pop_body, Data.t("detail.inst") + " · " + Data.t("inst.%s.short" % type), T.FONT_BODY, 12, T.BONE_DIM, Vector2(14, 190))
+		_card_text(Data.t("inst.%s.desc" % type), T.BONE, 216, 54)
+		_label(_pop_body, Data.t("detail.instNow"), T.FONT_BODY_BOLD, 12, T.BONE, Vector2(14, 282))
+		_card_text(_tabs._inst_now(run, type), T.GOLD_BRIGHT, 302, 40)
+		_card_text(Data.t("inst.hint"), T.BONE_DIM, 360, 36)
 		btn_contract.text = Data.t("inst.sell", {"n": run.sell_value(sel_inst)})
 		btn_contract.disabled = false
 		btn_contract.visible = true
+		return
+	var enemy := sel_enemy >= 0
+	var u: Dictionary = run.enemies[sel_enemy] if enemy else run.roster[selected]
+	var type: String = u["type"]
+	var info: Dictionary = Data.balance()["units"][type]
+	var k: float = float(u.get("scale", 1.0)) if enemy else 1.0
+	var frame := _card_frame(enemy)
+	var pic := PrepTabs.Pic.new()
+	pic.kind = type
+	pic.enemy = enemy
+	pic.size = frame.size
+	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_child(pic)
+	var nl := _label(_pop_body, Data.t("unit.%s.name" % type), T.FONT_TITLE, 20, T.BLOOD_BRIGHT if enemy else T.BONE, Vector2(14, 158))
+	if not enemy and not u["soul"]:
+		_chip(_pop_body, Data.t("soul.pact"), Vector2(22 + nl.get_minimum_size().x, 164), T.BLOOD, T.BONE)
+	var sub := Data.t("card.enemy", {"role": Data.t("role." + info["role"])}) if enemy else Data.t("pop.unit", {"tier": Data.t("tier.%d" % int(info["tier"])), "role": Data.t("role." + info["role"])})
+	_label(_pop_body, sub, T.FONT_BODY, 12, T.BONE_DIM, Vector2(14, 188))
+	_label(_pop_body, Data.t("detail.statLine", {"hp": roundi(float(info["hp"]) * k), "atk": roundi(float(info["atk"]) * k), "range": "%.1f" % float(info["range"])}), T.FONT_BODY, 12, T.BONE, Vector2(14, 212))
+	_label(_pop_body, Data.t("detail.skill", {"name": Data.t("unit.%s.skill" % type), "cd": info["skill"]["cd"], "mult": info["skill"]["mult"]}), T.FONT_BODY, 12, T.BONE, Vector2(14, 232))
+	_label(_pop_body, _intel_text(int(u["intel"])), T.FONT_BODY_BOLD, 12, T.BLOOD_BRIGHT if enemy else T.GOLD_BRIGHT, Vector2(14, 258))
+	_card_text(Data.t("intel.desc.%d" % Battle.band_of(int(u["intel"]))), T.BONE_DIM, 278, 50)
+	if enemy:
+		return
+	if int(u["pip"]) > 0:
+		var pips := _pip_text(u["pip"], u["boost"]) + ": " + Data.t("pip.%d.desc" % int(u["pip"]))
+		if int(u["pip2"]) > 0:
+			pips += "\n" + _pip_text(u["pip2"], u["boost2"]) + ": " + Data.t("pip.%d.desc" % int(u["pip2"]))
+		_card_text(pips, T.GOLD_BRIGHT, 334, 36)
+	var nxt: String = info.get("next", "")
+	var path := Data.t("detail.top")
+	if nxt != "" and Data.balance()["units"].has(nxt):
+		path = Data.t("detail.merge", {"a": Data.t("unit.%s.name" % type), "b": Data.t("unit.%s.name" % nxt), "tier": Data.t("tier.%d" % int(Data.balance()["units"][nxt]["tier"]))})
+	_card_text(path, T.BONE_DIM, 374, 34)
+	if not u["soul"]:
+		btn_contract.text = Data.t("soul.buy", {"n": run.contract_cost(selected)})
+		btn_contract.disabled = not run.can_contract(selected)
+		btn_contract.visible = true
 	else:
-		var u: Dictionary = run.roster[selected]
-		var info: Dictionary = Data.balance()["units"][u["type"]]
-		on_bench = int(u["c"]) < 0
-		anchor = bench_rect(int(u["r"])).get_center() if on_bench else cell_center(u["c"], u["r"]) - Vector2(0, 40)
-		var nl := _label(_pop_body, Data.t("unit.%s.name" % u["type"]), T.FONT_TITLE, 16, T.BONE, Vector2(12, 8))
-		if not u["soul"]:
-			_chip(_pop_body, Data.t("soul.pact"), Vector2(20 + nl.get_minimum_size().x, 11), T.BLOOD, T.BONE)
-		var sub := Data.t("pop.unit", {"tier": Data.t("tier.%d" % int(info["tier"])), "role": Data.t("role." + info["role"]), "intel": _intel_text(int(u["intel"]))})
-		if int(u["pip"]) > 0:
-			sub += " · " + _pip_text(u["pip"], u["boost"])
-		var sl := _label(_pop_body, sub, T.FONT_BODY, 12, T.BONE_DIM, Vector2(12, 34))
-		sl.size = Vector2(276, 16)
-		sl.clip_text = true
-		btn_contract.visible = not u["soul"]
-		if not u["soul"]:
-			btn_contract.text = Data.t("soul.buy", {"n": run.contract_cost(selected)})
-			btn_contract.disabled = not run.can_contract(selected)
-		else:
-			_label(_pop_body, Data.t("pop.keptShort"), T.FONT_BODY_BOLD, 12, T.GOLD_BRIGHT, Vector2(12, 77))
-	# 전장의 왼쪽 아래 빈 자리(전장 칸과 유닛을 가리지 않는 곳)에 띄우고 꼬리로 잇는다. 대기석 유닛은 그 카드 바로 위.
-	_pop.position = Vector2(clampf(anchor.x - 150.0, 16.0, 964.0), 478) if on_bench else Vector2(16, 470)
-	var edge := Vector2(_pop.position.x + _pop.size.x * 0.5, _pop.position.y + _pop.size.y) if on_bench else Vector2(_pop.position.x + _pop.size.x - 24.0, _pop.position.y)
-	_pop_tail.points = PackedVector2Array([edge, anchor])
+		_label(_pop_body, Data.t("pop.keptShort"), T.FONT_BODY_BOLD, 11, T.GOLD_BRIGHT, Vector2(14, 424))
+
+
+## 정보 카드 위쪽 그림 칸.
+func _card_frame(enemy: bool) -> Panel:
+	var p := Panel.new()
+	p.add_theme_stylebox_override("panel", T.box(T.INK, T.BLOOD if enemy else T.STONE_2))
+	p.position = Vector2(12, 12)
+	p.size = Vector2(264, 138)
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pop_body.add_child(p)
+	return p
+
+
+## 정보 카드 안의 줄바꿈 글(너비 260).
+func _card_text(text: String, color: Color, y: float, h: float) -> Label:
+	var l := _label(_pop_body, text, T.FONT_BODY, 12, color, Vector2(14, y))
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size = Vector2(260, 0)
+	l.size = Vector2(260, h)
+	return l
+
+
+## 대기석 칸 하나: 받침 위에 기물(원화 전신)을 세우고, 결사·눈·이름은 작은 표로만.
+func _bench_fig(rect: Rect2, u: Dictionary, lit: bool) -> Panel:
+	var plate := Panel.new()
+	plate.add_theme_stylebox_override("panel", T.box(Color(T.INK_2, 0.9), T.GOLD_BRIGHT if lit else T.STONE_2, 2 if lit else 1))
+	plate.position = rect.position
+	plate.size = rect.size
+	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_strip.add_child(plate)
+	var fig := Fig.new()
+	fig.kind = u["type"]
+	fig.position = Vector2(rect.size.x * 0.5 - 40.0, -18.0)
+	fig.size = Vector2(80, 86)
+	fig.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	plate.add_child(fig)
+	if not u.get("soul", true):
+		_chip(plate, Data.t("soul.pact"), Vector2(4, -9), T.BLOOD, T.BONE)
+	var nl := _label(plate, Data.t("unit.%s.name" % u["type"]), T.FONT_BODY_BOLD, 11, T.BONE, Vector2(6, rect.size.y - 18))
+	nl.add_theme_color_override("font_outline_color", T.INK)
+	nl.add_theme_constant_override("outline_size", 4)
+	if int(u["pip"]) > 0:
+		var pip := Control.new()
+		pip.position = Vector2(rect.size.x - 14, rect.size.y - 14)
+		pip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pip.draw.connect(func() -> void: T.draw_pip(pip, Vector2.ZERO, int(u["pip"]), 8.0))
+		plate.add_child(pip)
+	return plate
 
 
 ## 아래쪽 줄을 지금 단계에 맞게 다시 만든다. 정비: 대기석 / 전투: 출전 유닛 상태.
@@ -757,8 +849,7 @@ func _build_strip() -> void:
 			var idx := run.unit_at(-1, s)
 			var rect := bench_rect(s)
 			if idx >= 0 and idx != _arena.drag_idx:
-				var type: String = run.roster[idx]["type"]
-				var card := _roster_card(_strip, rect, run.roster[idx], idx == selected)
+				var card := _bench_fig(rect, run.roster[idx], idx == selected)
 				var partner := false
 				for j in run.roster.size():
 					partner = partner or run.can_merge(idx, j)
@@ -898,6 +989,7 @@ func _begin(r: Run) -> void:
 	run = r
 	_choice = -1
 	selected = -1
+	sel_enemy = -1
 	_acc = 0.0
 	paused = false
 	_feed.clear()
@@ -986,7 +1078,7 @@ func _refresh() -> void:
 	btn_reset.disabled = not run.can_reset_layout()
 	_build_pop()
 	_build_tags()
-	_ver.visible = not _tabs.covering() and run.phase != "ritual"  # 탭 화면·의식 화면의 칸 위에 겹치지 않게
+	_ver.visible = not _tabs.covering() and not _pop.visible and run.phase != "ritual"  # 탭 화면·의식 화면·정보 카드 위에 겹치지 않게
 	_arena.sel_inst = sel_inst
 	btn_fight.disabled = run.deployed_count() == 0
 	for i in btn_speeds.size():
@@ -1570,10 +1662,21 @@ func _target_at(pos: Vector2) -> Vector2i:
 	return cell if Run.can_place(cell.x, cell.y) else Vector2i(-2, -2)
 
 
+## 화면 좌표의 칸에 서 있는 적 번호(없으면 -1).
+func _enemy_at(pos: Vector2) -> int:
+	var cell := Arena.cell_at(pos)
+	for i in run.enemies.size():
+		if int(floor(float(run.enemies[i]["x"]))) == cell.x and int(floor(float(run.enemies[i]["y"]))) == cell.y:
+			return i
+	return -1
+
+
 func _drop_drag() -> void:
 	_pressed = false
 	_dragging = false
 	_arena.drag_idx = -1
+	if _ghost != null:
+		_ghost.visible = false
 
 
 func _on_arena_input(event: InputEvent) -> void:
@@ -1593,9 +1696,14 @@ func _on_arena_input(event: InputEvent) -> void:
 		if _pressed and selected >= 0 and not _dragging and event.position.distance_to(_press_pos) > 8.0:
 			_dragging = true
 			_arena.drag_idx = selected
+			_arena.selected = -1  # 끄는 동안 발밑 고리 대신 기물 자체가 손을 따라온다
+			_ghost.kind = run.roster[selected]["type"]
+			_ghost.visible = int(run.roster[selected]["c"]) < 0  # 전장 유닛은 전장이 직접 끌어 그린다
 			changed = true
 		if _dragging:
 			_arena.drag_pos = event.position
+			_ghost.position = event.position - Vector2(_ghost.size.x * 0.5, _ghost.size.y - 26.0)
+			_ghost.queue_redraw()
 			_arena.queue_redraw()
 		if changed:
 			_build_strip()
@@ -1614,6 +1722,7 @@ func _on_arena_input(event: InputEvent) -> void:
 		if event.pressed:
 			_press_pos = event.position
 			_deselect_on_release = false
+			sel_enemy = -1
 			if selected >= 0 and at >= 0 and run.can_merge(selected, at):
 				_open_merge(selected, at)
 			elif selected >= 0 and at != selected and t.x > -2:
@@ -1632,6 +1741,10 @@ func _on_arena_input(event: InputEvent) -> void:
 				if t.x >= 0 and run.install_at(t.x, t.y) >= 0:
 					sel_inst = run.install_at(t.x, t.y)
 					_sfx.play("click")
+				else:
+					sel_enemy = _enemy_at(event.position)  # 적을 누르면 같은 정보 카드에 적 정보
+					if sel_enemy >= 0:
+						_sfx.play("click")
 		else:
 			if _dragging:
 				if at >= 0 and run.can_merge(selected, at):
