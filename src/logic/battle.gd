@@ -8,7 +8,9 @@ extends RefCounted
 ##   책략형: 원거리 우선, 아군 스킬에 맞춰 연계, 수가 밀리면 진입하지 않음. (설계 문서 '지능별 AI가 60초 규칙에서 하는 일')
 ## 결사(혼 계약 없는 아군)는 공격력이 높지만 쓰러지면 그 판에 다시 나오지 않는다(설계 '영구 사망·설치물·맵 계승').
 ##   아군이 모두 쓰러지고 부활을 기다리는 유닛도 없으면 그 자리에서 판정패다. 적은 늘 부활한다.
-## 임시인 것: 네임드 궁극기 없음.
+## 스킬은 유닛마다 다르다(설계 문서 '기물 풀·조합·배치 전략' 기물 풀 표): 고블린 계통 돌진·기절, 해골 계통 관통·둔화·뼈 잡몹, 데빌 계통 화상·화염 장판·화염 길.
+## 72악마(네임드)는 판당 한 번 궁극기를 쓴다. 언제 쓸지는 악마 AI가 정한다(확정 규칙). 수치는 전부 임시.
+## 혈통 시너지(같은 계통 2·4마리)는 data/balance.json lineage.enabled가 켜져 있을 때만 붙는다(사용자 결정 대기).
 
 const Rng := preload("res://src/logic/rng.gd")
 const Data := preload("res://src/data.gd")
@@ -46,6 +48,28 @@ class Unit:
 	var kills := 0
 	var pip := 0  # 주사위 눈(적은 0)
 	var fx := {}  # 눈 → 효과 배율(편성 족보까지 반영)
+	var skill: Dictionary = {}  # 고유 스킬 정의(kind: charge, spear, fire)
+	var line := ""  # 계통(혈통 시너지에 센다)
+	var stun := 0.0  # 기절 남은 초(움직이지도 치지도 못함)
+	var slow := 0.0  # 둔화 남은 초
+	var slow_mul := 1.0
+	var burn := 0.0  # 화상 남은 초
+	var burn_dps := 0.0
+	var burn_src := -1
+	var burn_acc := 0.0
+	var shield := 0.0  # 말파스 궁극기: 받는 피해 감소 남은 초
+	var shield_cut := 0.0
+	var haste := 0.0  # 파이몬 궁극기: 공격 속도 증가 남은 초
+	var haste_add := 0.0
+	var revive_left := 0  # 혈통 해골 2: 판당 한 번 일어남
+	var minion := false  # 뼈 잡몹(쓰러뜨려도 킬 점수 0, 부활하지 않음)
+	var ttl := -1.0  # 잡몹이 사라지기까지 남은 초
+	var named := false  # 72악마
+	var ult: Dictionary = {}  # 궁극기 정의
+	var ult_used := false
+	var dealt := 0  # 이 판에 준 피해(결과 창 "가장 많이 때린 유닛")
+	var taken := 0  # 이 판에 받은 피해(결과 창 "가장 많이 맞은 자리")
+	var start := Vector2i.ZERO  # 처음 선 칸
 
 	## 스킬 충전 비율(0~1). 화면의 스킬 막대에 쓴다.
 	func skill_ratio() -> float:
@@ -66,6 +90,8 @@ var ally_wiped := false  # 결사가 모두 쓰러져 진 판
 var installs: Array[Dictionary] = []  # 아군 설치물 {type, c, r, used(함정), count(제단)}
 var altar_essence := 0  # 피의 제단에서 나온 정수
 var _trap_seen := {}  # 함정마다 적이 밟을지 한 번만 정한다
+var zones: Array[Dictionary] = []  # 화염 장판 {x, y, r, t, dps, src, team}
+var lineage := {}  # 계통 → 켜진 단계(2 또는 4). 혈통 시너지가 꺼져 있으면 비어 있다
 
 
 ## 이 층의 적 구성을 시드로 정한다. 배치 화면에서 미리 보여 주는 데도 쓴다.
@@ -112,7 +138,8 @@ static func lesser_types() -> Array:
 static func types_of_tier(tier: int) -> Array:
 	var out: Array = []
 	for k: String in Data.balance()["units"]:
-		if int(Data.balance()["units"][k]["tier"]) == tier:
+		var d: Dictionary = Data.balance()["units"][k]
+		if int(d["tier"]) == tier and not d.get("minion", false) and not d.get("named", false):
 			out.append(k)
 	return out
 
@@ -126,6 +153,7 @@ func _init(battle_seed: int, allies: Array, enemies: Array, inst: Array = [], st
 	for u: Dictionary in allies:
 		pips.append(int(u.get("pip", 0)))
 	combo = Pips.combo(pips, straight_len)
+	lineage = lineage_of(allies)
 	for u: Dictionary in allies:
 		_spawn(0, u)
 	for u: Dictionary in enemies:
@@ -150,6 +178,13 @@ func _spawn(team: int, src: Dictionary) -> void:
 	u.move = d["move"]
 	u.skill_cd = float(d["skill"]["cd"])
 	u.skill_mult = d["skill"]["mult"]
+	u.skill = d["skill"]
+	u.line = d.get("line", "")
+	u.minion = bool(d.get("minion", false))
+	u.named = bool(d.get("named", false))
+	if u.named and Data.balance()["demons"]["types"].has(u.type):
+		u.ult = Data.balance()["demons"]["types"][u.type]["ult"]
+	u.start = Vector2i(int(floorf(u.x)), int(floorf(u.y)))
 	u.intel = int(src.get("intel", d["int"]))
 	u.band = band_of(u.intel)
 	if team == 0:
@@ -157,7 +192,9 @@ func _spawn(team: int, src: Dictionary) -> void:
 		if not u.soul:
 			u.atk *= 1.0 + float(Data.balance()["contract"]["pactAtk"])
 		u.pip = int(src.get("pip", 0))
-		u.fx = Pips.effects([[u.pip, int(src.get("boost", 0))], [int(src.get("pip2", 0)), int(src.get("boost2", 0))]], combo)
+		u.fx = Pips.effects([[u.pip, int(src.get("boost", 0))], [int(src.get("pip2", 0)), int(src.get("boost2", 0))], [int(src.get("pip3", 0)), 0]], combo)
+		if u.line == "skeleton" and _lin("skeleton", 2, "revive", 0.0) > 0.0:
+			u.revive_left = 1
 		u.hp = roundi(u.hp * (1.0 + _pip(u, 4, "hp")))
 		u.max_hp = u.hp
 		u.move *= 1.0 + _pip(u, 5, "move")
@@ -165,6 +202,45 @@ func _spawn(team: int, src: Dictionary) -> void:
 			u.skill_cd *= 1.0 - float(Data.balance()["combos"]["straightCdCut"])
 	u.skill_t = u.skill_cd * float(Data.balance()["ai"]["skillStartRatio"])
 	units.append(u)
+
+
+## 출전 유닛의 계통 수로 켜지는 혈통 단계. 꺼져 있으면 빈 사전. {line: 2 또는 4}
+static func lineage_of(allies: Array) -> Dictionary:
+	var lg: Dictionary = Data.balance()["lineage"]
+	if not bool(lg["enabled"]):
+		return {}
+	return lineage_levels(allies)
+
+
+## 계통별 수와 켜지는 단계(화면에도 쓴다). {line: {n, level}}
+static func lineage_count(allies: Array) -> Dictionary:
+	var out := {}
+	for line: String in Data.balance()["lineage"]["lines"]:
+		out[line] = {"n": 0, "level": 0}
+	for u: Dictionary in allies:
+		var line: String = Data.balance()["units"][u["type"]].get("line", "")
+		if out.has(line):
+			out[line]["n"] += 1
+	for line: String in out:
+		var n: int = out[line]["n"]
+		out[line]["level"] = 4 if n >= 4 else (2 if n >= 2 else 0)
+	return out
+
+
+static func lineage_levels(allies: Array) -> Dictionary:
+	var out := {}
+	var c := lineage_count(allies)
+	for line: String in c:
+		if int(c[line]["level"]) > 0:
+			out[line] = int(c[line]["level"])
+	return out
+
+
+## 혈통 효과 값. 그 계통이 그 단계 이상 켜져 있지 않으면 기본값.
+func _lin(line: String, level: int, key: String, fallback: float) -> float:
+	if int(lineage.get(line, 0)) < level:
+		return fallback
+	return float(Data.balance()["lineage"]["lines"][line][str(level)].get(key, fallback))
 
 
 ## 지능 → 구간(0 본능형, 1 전술형, 2 책략형).
@@ -325,10 +401,23 @@ func _clamp_to_field(u: Unit) -> void:
 
 func _kill(t: Unit, by: Unit) -> void:
 	var b: Dictionary = Data.balance()["battle"]
+	if t.revive_left > 0:  # 혈통 해골 2: 첫 쓰러짐에 한 번 일어난다
+		t.revive_left -= 1
+		t.hp = maxi(1, roundi(t.max_hp * _lin("skeleton", 2, "revive", 0.2)))
+		events.append({"type": "revive", "id": t.id})
+		return
+	if t.burn > 0.0 and by.team == 0:  # 혈통 데빌 4: 화상 걸린 적이 쓰러지면 주변으로 번진다
+		var spread := _lin("devil", 4, "spread", 0.0)
+		if spread > 0.0:
+			for e in units:
+				if e != t and e.alive and e.team == t.team and _dist(e, t) <= spread:
+					_burn(by, e, t.burn, t.burn_dps)
 	t.hp = 0
 	t.alive = false
 	t.deaths += 1
-	t.gone = not t.soul
+	t.gone = not t.soul or t.minion
+	t.burn = 0.0
+	t.stun = 0.0
 	if t.gone:  # 피의 제단 옆에서 쓰러진 결사는 정수가 된다
 		var ad: Dictionary = Data.balance()["installs"]["types"]["altar"]
 		for i in installs:
@@ -339,8 +428,247 @@ func _kill(t: Unit, by: Unit) -> void:
 				break
 	t.respawn = float(b["respawnSec"]) + (float(b["enemyRespawnAddSec"]) * (t.deaths - 1) if t.team == 1 else 0.0) - _pip(t, 5, "respawnCut")
 	by.kills += 1
-	score[by.team] += 1
+	if not t.minion:  # 잡몹은 킬 점수 0
+		score[by.team] += 1
 	events.append({"type": "death", "id": t.id, "by": by.id, "gone": t.gone})
+	if by.team == 0 and by.line == "goblin":  # 혈통 고블린 4: 고블린이 처치하면 다른 고블린 회복
+		var heal := _lin("goblin", 4, "killHeal", 0.0)
+		if heal > 0.0:
+			for a in units:
+				if a != by and a.alive and a.team == 0 and a.line == "goblin":
+					a.hp = mini(a.max_hp, a.hp + roundi(a.max_hp * heal))
+
+
+# ---------------------------------------------------------------- 피해·상태·스킬·궁극기
+
+## 피해를 준다. 받는 쪽 눈 1(선봉)과 방패를 반영하고, 준 피해·받은 피해를 센다. kind: hit(평타·스킬 주 대상), splash(곁가지), burn(화상)
+func _deal(src: Unit, t: Unit, raw: float, skill: bool, kind: String = "hit") -> int:
+	if not t.alive:
+		return 0
+	var b: Dictionary = Data.balance()["battle"]
+	var taken := 1.0
+	if t.fx.has(1) and tick <= int(Data.balance()["pips"]["1"]["sec"]) * int(b["tickRate"]):
+		taken -= _pip(t, 1, "dmgTakenCut")
+	if t.shield > 0.0:
+		taken -= t.shield_cut
+	var dmg := maxi(1, roundi(raw * maxf(0.1, taken)))
+	t.hp -= dmg
+	src.dealt += dmg
+	t.taken += dmg
+	if skill:
+		t.skill_hit_tick = tick
+	if kind == "hit":
+		events.append({"type": "hit", "from": src.id, "to": t.id, "dmg": dmg, "skill": skill})
+	else:
+		events.append({"type": kind, "from": src.id, "to": t.id, "dmg": dmg})
+	if t.hp <= 0:
+		_kill(t, src)
+	return dmg
+
+
+func _burn(src: Unit, t: Unit, sec: float, dps: float) -> void:
+	if not t.alive:
+		return
+	t.burn = maxf(t.burn, sec)
+	t.burn_dps = maxf(t.burn_dps, dps)
+	t.burn_src = src.id
+
+
+func _stun(t: Unit, sec: float) -> void:
+	if t.alive and sec > 0.0:
+		t.stun = maxf(t.stun, sec)
+		events.append({"type": "stun", "id": t.id, "sec": sec})
+
+
+## 스킬 한 방의 피해(눈 6 파멸 반영).
+func _skill_dmg(u: Unit) -> float:
+	return u.atk * u.skill_mult * (1.0 + _pip(u, 6, "skillDmg")) * (1.0 + rng.in_range(-0.1, 0.1))
+
+
+## 고유 스킬을 쓴다.
+func _cast(u: Unit, t: Unit) -> void:
+	var sk := u.skill
+	u.skill_t = u.skill_cd
+	u.hold = 0.0
+	match str(sk.get("kind", "")):
+		"charge":
+			# 돌진: 대상 바로 앞까지 달려가 박는다. 중급은 지나간 적을 밀치고, 상급은 착지 충격파.
+			var dir := Vector2(t.x - u.x, t.y - u.y)
+			var dist := dir.length()
+			dir = dir / maxf(dist, 0.001)
+			var from := Vector2(u.x, u.y)
+			var go := maxf(0.0, dist - 0.8)
+			u.x += dir.x * go
+			u.y += dir.y * go
+			_clamp_to_field(u)
+			events.append({"type": "dash", "id": u.id, "fx": from.x, "fy": from.y})
+			var knock := float(sk.get("knock", 0.0))
+			if knock > 0.0:
+				for e in units:
+					if e == t or not e.alive or e.team == u.team:
+						continue
+					var rel := Vector2(e.x, e.y) - from
+					var along := rel.dot(dir)
+					if along > 0.0 and along < go + 0.8 and absf(rel.cross(dir)) < 0.7:
+						var side := signf(rel.cross(dir)) if absf(rel.cross(dir)) > 0.01 else 1.0
+						e.x += -dir.y * side * knock
+						e.y += dir.x * side * knock
+						_clamp_to_field(e)
+						events.append({"type": "knock", "id": e.id})
+			var stun := float(sk.get("stun", 0.0))
+			if u.team == 0 and u.line == "goblin":
+				stun = maxf(stun, _lin("goblin", 2, "stun", stun))
+			_deal(u, t, _skill_dmg(u), true)
+			_stun(t, stun)
+			var quake := float(sk.get("quake", 0.0))
+			if quake > 0.0:
+				for e in units:
+					if e.alive and e.team != u.team and e != t and _dist(u, e) <= quake:
+						_deal(u, e, u.atk * float(sk.get("quakeMult", 0.8)), true, "splash")
+		"spear":
+			# 관통: 대상과 그 뒤 한 줄의 적을 꿰뚫는다. 중급은 둔화, 상급은 쓰러뜨린 자리에 뼈 잡몹.
+			var dir := Vector2(t.x - u.x, t.y - u.y)
+			var dist := dir.length()
+			dir = dir / maxf(dist, 0.001)
+			var hits: Array[Unit] = [t]
+			var cand: Array = []
+			for e in units:
+				if not e.alive or e.team == u.team or e == t:
+					continue
+				var rel := Vector2(e.x - u.x, e.y - u.y)
+				var along := rel.dot(dir)
+				if along > 0.0 and along <= dist + float(sk.get("len", 2.0)) and absf(rel.cross(dir)) < 0.55:
+					cand.append([along, e])
+			cand.sort_custom(func(a: Array, c: Array) -> bool: return a[0] < c[0])
+			for c in cand:
+				if hits.size() >= int(sk.get("pierce", 2)):
+					break
+				hits.append(c[1])
+			var dmg := _skill_dmg(u)
+			for i in hits.size():
+				var e: Unit = hits[i]
+				var at := Vector2(e.x, e.y)
+				_deal(u, e, dmg, true, "hit" if i == 0 else "splash")
+				if float(sk.get("slow", 0.0)) > 0.0 and e.alive:
+					e.slow = float(sk.get("slowSec", 2.0))
+					e.slow_mul = 1.0 - float(sk["slow"])
+				if not e.alive and str(sk.get("minion", "")) != "":
+					var n := 1
+					if u.team == 0 and u.line == "skeleton":
+						n = int(_lin("skeleton", 4, "minions", 1.0))
+					for k in n:
+						_summon(u.team, str(sk["minion"]), at + Vector2(0.0, 0.3 * k), float(sk.get("minionSec", 5.0)))
+		"fire":
+			# 불창: 대상과 그 뒤 1칸에 화상. 중급은 화염 장판, 상급은 가로 한 줄 화염 길.
+			var mul := _lin("devil", 2, "burnMult", 1.0) if u.team == 0 and u.line == "devil" else 1.0
+			var dps := u.atk * float(sk.get("burnDps", 0.35)) * mul
+			var sec := float(sk.get("burnSec", 3.0))
+			var dir := Vector2(t.x - u.x, t.y - u.y).normalized()
+			var behind := Vector2(t.x, t.y) + dir * float(sk.get("behind", 1.0))
+			_deal(u, t, _skill_dmg(u), true)
+			_burn(u, t, sec, dps)
+			for e in units:
+				if e.alive and e.team != u.team and e != t:
+					if Vector2(e.x, e.y).distance_to(behind) <= 0.7:
+						_burn(u, e, sec, dps)
+					elif float(sk.get("row", 0.0)) > 0.0 and absf(e.y - t.y) < float(sk["row"]):
+						_burn(u, e, sec, dps)
+			if float(sk.get("zone", 0.0)) > 0.0:
+				zones.append({"x": t.x, "y": t.y, "r": float(sk["zone"]), "t": float(sk.get("zoneSec", 3.0)), "dps": u.atk * float(sk.get("zoneDps", 0.5)) * mul, "src": u.id, "team": u.team})
+				events.append({"type": "zone", "x": t.x, "y": t.y, "r": float(sk["zone"]), "sec": float(sk.get("zoneSec", 3.0)), "team": u.team})
+			if float(sk.get("row", 0.0)) > 0.0:
+				events.append({"type": "row", "y": t.y, "team": u.team})
+		_:
+			_deal(u, t, _skill_dmg(u), true)
+
+
+## 잡몹을 부른다(뼈 잡몹). 킬 점수 0, 부활하지 않고 시간이 지나면 사라진다.
+func _summon(team: int, type: String, at: Vector2, sec: float) -> void:
+	_spawn(team, {"type": type, "x": at.x, "y": at.y, "soul": false, "scale": 1.0})
+	var m := units[-1]
+	m.minion = true
+	m.ttl = sec
+	m.skill_t = 999.0
+	_clamp_to_field(m)
+	events.append({"type": "summon", "id": m.id})
+
+
+## 72악마 궁극기: 판당 한 번. 조건이 맞을 때 쓰고, 너무 오래 기다리면 그냥 쓴다.
+func _try_ult(u: Unit) -> void:
+	if u.ult.is_empty() or u.ult_used or not u.alive or u.stun > 0.0:
+		return
+	var dm: Dictionary = Data.balance()["demons"]
+	var tr := float(Data.balance()["battle"]["tickRate"])
+	var sec := float(tick) / tr
+	if sec < float(dm["ultAfterSec"]):
+		return
+	var force := sec >= float(dm["ultAfterSec"]) + float(dm["ultHoldMaxSec"])
+	var ul := u.ult
+	var foes: Array[Unit] = []
+	var friends: Array[Unit] = []
+	for e in units:
+		if e.alive and not e.minion:
+			if e.team == u.team:
+				friends.append(e)
+			else:
+				foes.append(e)
+	var go := false
+	var hit: Array[Unit] = []
+	match str(ul["kind"]):
+		"heal", "shield":
+			for a in friends:
+				if float(a.hp) / a.max_hp < float(ul["when"]):
+					go = true
+			go = go or force
+		"blast":
+			var best: Array[Unit] = []
+			for c in foes:
+				var near: Array[Unit] = []
+				for e in foes:
+					if Vector2(e.x, e.y).distance_to(Vector2(c.x, c.y)) <= float(ul["radius"]):
+						near.append(e)
+				if near.size() > best.size():
+					best = near
+			hit = best
+			go = best.size() >= int(ul["enemies"]) or (force and not best.is_empty())
+		"lance":
+			for e in foes:
+				if absf(e.y - u.y) <= float(ul["band"]):
+					hit.append(e)
+			go = hit.size() >= int(ul["enemies"]) or (force and not hit.is_empty())
+		"volley", "decree":
+			hit = foes
+			go = foes.size() >= int(ul["enemies"]) or (force and not foes.is_empty())
+	if not go:
+		return
+	u.ult_used = true
+	events.append({"type": "ult", "id": u.id, "kind": str(ul["kind"])})
+	match str(ul["kind"]):
+		"heal":
+			for a in friends:
+				a.hp = mini(a.max_hp, a.hp + roundi(a.max_hp * float(ul["ratio"])))
+		"shield":
+			for a in friends:
+				a.shield = float(ul["sec"])
+				a.shield_cut = float(ul["cut"])
+		"blast":
+			for e in hit:
+				_deal(u, e, u.atk * float(ul["mult"]), true, "splash")
+				_burn(u, e, float(ul["burnSec"]), u.atk * 0.35)
+		"lance":
+			for e in hit:
+				_deal(u, e, u.atk * float(ul["mult"]), true, "splash")
+				_stun(e, float(ul["stun"]))
+		"volley":
+			for e in hit:
+				_deal(u, e, u.atk * float(ul["mult"]), true, "splash")
+		"decree":
+			for e in hit:
+				_deal(u, e, u.atk * float(ul["mult"]), true, "splash")
+				_stun(e, float(ul["stun"]))
+			for a in friends:
+				a.haste = float(ul["sec"])
+				a.haste_add = float(ul["haste"])
 
 
 ## 한 틱 진행한다.
@@ -369,9 +697,44 @@ func step() -> void:
 			u.y = u.home_y
 			events.append({"type": "respawn", "id": u.id})
 
+	# 화염 장판: 안에 선 적에게 화상을 건다.
+	for z in zones:
+		z["t"] = float(z["t"]) - dt
+		for e in units:
+			if e.alive and e.team != int(z["team"]) and Vector2(e.x, e.y).distance_to(Vector2(z["x"], z["y"])) <= float(z["r"]):
+				_burn(units[int(z["src"])], e, 0.5, float(z["dps"]))
+	zones = zones.filter(func(z: Dictionary) -> bool: return float(z["t"]) > 0.0)
+
 	for u in units:
 		if not u.alive:
 			continue
+		if u.minion and u.ttl >= 0.0:
+			u.ttl -= dt
+			if u.ttl <= 0.0:
+				u.alive = false
+				u.gone = true
+				u.hp = 0
+				events.append({"type": "expire", "id": u.id})
+				continue
+		if u.burn > 0.0:  # 화상: 0.5초마다 피해
+			u.burn -= dt
+			u.burn_acc += u.burn_dps * dt
+			if u.burn_acc >= u.burn_dps * 0.5 or u.burn <= 0.0:
+				var src := units[u.burn_src] if u.burn_src >= 0 else u
+				var amount := u.burn_acc
+				u.burn_acc = 0.0
+				if amount >= 1.0:
+					_deal(src, u, amount, false, "burn")
+				if not u.alive:
+					continue
+			if u.burn <= 0.0:
+				u.burn_dps = 0.0
+		if u.shield > 0.0:
+			u.shield -= dt
+		if u.haste > 0.0:
+			u.haste -= dt
+		if u.slow > 0.0:
+			u.slow -= dt
 		if u.cd > 0.0:
 			u.cd -= dt
 		if u.skill_t > 0.0:
@@ -380,6 +743,10 @@ func step() -> void:
 			u.hold += dt
 		if u.rooted > 0.0:
 			u.rooted -= dt
+		if u.stun > 0.0:
+			u.stun -= dt
+			continue
+		_try_ult(u)
 		var t := _pick_target(u)
 		if t == null:
 			continue
@@ -387,6 +754,12 @@ func step() -> void:
 		var dy := t.y - u.y
 		var dist := sqrt(dx * dx + dy * dy)
 		var reach := _range(u)
+		var move := u.move * (u.slow_mul if u.slow > 0.0 else 1.0)
+		# 돌진 스킬은 사거리 밖에서도 돌진 거리 안이면 바로 쓴다.
+		if dist > reach and str(u.skill.get("kind", "")) == "charge" and u.rooted <= 0.0 and dist <= reach + float(u.skill.get("dash", 0.0)) and _use_skill(u, t):
+			_cast(u, t)
+			u.cd = u.atk_cd * cd_scale
+			continue
 		if dist > reach and u.rooted > 0.0:
 			continue
 		if dist > reach:
@@ -396,42 +769,31 @@ func step() -> void:
 				var edge := float(Data.balance()["battle"]["deployCols"])
 				var limit := edge if u.team == 0 else float(Data.balance()["battle"]["fieldW"]) - edge
 				if (u.team == 0 and u.x > limit) or (u.team == 1 and u.x < limit):
-					u.x += signf(home - u.x) * u.move * dt
+					u.x += signf(home - u.x) * move * dt
 					_clamp_to_field(u)
 				continue
-			var step_len := minf(u.move * dt, dist - reach * 0.95)
+			var step_len := minf(move * dt, dist - reach * 0.95)
 			u.x += dx / dist * step_len
 			u.y += dy / dist * step_len
 			_clamp_to_field(u)
 			_traps(u)
 		elif u.cd <= 0.0:
-			var skill := _use_skill(u, t)
-			var hits := 1
-			if not skill and u.fx.has(2) and rng.next() < _pip(u, 2, "chance"):
-				hits = 2
-			if skill:
-				u.skill_t = u.skill_cd
-				u.hold = 0.0
-			var speed := 1.0
+			var speed := 1.0 + (u.haste_add if u.haste > 0.0 else 0.0)
 			var tri: Dictionary = Data.balance()["pips"]["3"]
 			if u.fx.has(3) and _near_allies(u, float(tri["radius"])) >= int(tri["allies"]):
 				speed += _pip(u, 3, "atkSpeed")
 			u.cd = u.atk_cd * cd_scale / speed
+			if _use_skill(u, t):
+				_cast(u, t)
+				continue
+			var hits := 1
+			if u.fx.has(2) and rng.next() < _pip(u, 2, "chance"):
+				hits = 2
 			for h in hits:
 				if not t.alive:
 					break
 				var variance := 1.0 + rng.in_range(-variance_max, variance_max)
-				var mult := u.skill_mult * (1.0 + _pip(u, 6, "skillDmg")) if skill else 1.0
-				var taken := 1.0
-				if t.fx.has(1) and tick <= int(Data.balance()["pips"]["1"]["sec"]) * int(b["tickRate"]):
-					taken -= _pip(t, 1, "dmgTakenCut")
-				var dmg := maxi(1, roundi(u.atk * variance * mult * taken))
-				t.hp -= dmg
-				if skill:
-					t.skill_hit_tick = tick
-				events.append({"type": "hit", "from": u.id, "to": t.id, "dmg": dmg, "skill": skill})
-				if t.hp <= 0:
-					_kill(t, u)
+				_deal(u, t, u.atk * variance, false)
 
 	# 겹친 유닛을 서로 밀어낸다.
 	var live: Array[Unit] = []
@@ -462,9 +824,9 @@ func step() -> void:
 	var enemies_left := false
 	var allies_left := false
 	for u in units:
-		if u.alive and u.team == 1:
+		if u.alive and u.team == 1 and not u.minion:
 			enemies_left = true
-		if u.team == 0 and not u.gone:
+		if u.team == 0 and not u.gone and not u.minion:
 			allies_left = true
 	var limit := time_limit_ticks()
 	if not enemies_left:

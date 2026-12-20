@@ -265,7 +265,7 @@ func _build_shop(run) -> void:
 		btn_buys.append(b)
 	_wrap(host._label(row, Data.t("shop.placed"), T.FONT_BODY, 12, T.BONE_DIM, Vector2(760, 60)), 440, 40)
 	# 아직 없는 칸: 자리만 보여 준다(와이어프레임 v0.5에서 정한 줄 순서)
-	var soon := [["shop.rowItems", Data.t("shop.rowItemsSub")], ["shop.rowSlots", Data.t("shop.rowSlotsSub", {"n": Run.deploy_slots()})]]
+	var soon := [["shop.rowItems", Data.t("shop.rowItemsSub")], ["shop.rowSlots", Data.t("shop.rowSlotsSub", {"n": host.run.deploy_slots()})]]
 	for n in soon.size():
 		var p := _panel(_body, Rect2(32, 184 + n * 92, 1216, 82), T.STONE_2)
 		p.modulate.a = 0.55
@@ -349,7 +349,7 @@ func _book_combos(run) -> void:
 		var tag := ""
 		if k == now:
 			tag = Data.t("book.on")
-		elif int(need[k]) > Run.deploy_slots():
+		elif int(need[k]) > host.run.deploy_slots():
 			tag = Data.t("book.needSlots", {"n": need[k]})
 		_book_row(88 + i * 78, 68, k == now, texts[k], tag)
 

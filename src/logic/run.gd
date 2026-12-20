@@ -37,6 +37,11 @@ var ritual_slots := 0
 var boss_wipe := false  # 이번 보스를 전멸 승리로 잡았는가(계승 칸 +1)
 var map_intro := {}  # 새 맵 첫 정비에 띄울 소개 {map, kept, essence, gold}. 비었으면 띄우지 않는다
 var _layout: Array = []  # 이번 층 정비를 시작할 때의 유닛 자리 [c, r] (배치 초기화용)
+var units_shop: Array[Dictionary] = []  # 이번 층 유닛 상점 진열 {type, pip, cost, sold}
+var refreshes := 0  # 이번 층 새로고침 횟수(진열을 다시 뽑는 시드에 쓴다)
+var slots_bought := 0  # 상점에서 산 출전 칸 수
+var last_stats := {}  # 지난 전투의 배치 단서 {heat: {"c,r": 받은 피해}, hot: [c, r], hotTaken, top, topDealt, topKills}
+var last_demon := ""  # 마지막으로 부른 72악마(화면 연출용)
 
 
 func _init(run_seed: int) -> void:
@@ -66,8 +71,8 @@ static func can_place(c: int, r: int) -> bool:
 	return c >= 0 and c < int(b["deployCols"]) and r >= 0 and r < int(b["fieldH"])
 
 
-static func deploy_slots() -> int:
-	return int(Data.balance()["run"]["deploySlots"])
+func deploy_slots() -> int:
+	return int(Data.balance()["run"]["deploySlots"]) + slots_bought
 
 
 static func bench_slots() -> int:
@@ -123,7 +128,7 @@ func start_battle() -> bool:
 	for u in roster:
 		if u["c"] >= 0:
 			battle_ids.append(allies.size())
-			allies.append({"type": u["type"], "pip": u["pip"], "boost": u["boost"], "pip2": u["pip2"], "boost2": u["boost2"], "intel": u["intel"], "soul": u["soul"], "x": u["c"] + 0.5, "y": u["r"] + 0.5})
+			allies.append({"type": u["type"], "pip": u["pip"], "boost": u["boost"], "pip2": u["pip2"], "boost2": u["boost2"], "pip3": int(u.get("pip3", 0)), "intel": u["intel"], "soul": u["soul"], "x": u["c"] + 0.5, "y": u["r"] + 0.5})
 		else:
 			battle_ids.append(-1)
 	battle = Battle.new(_floor_seed(), allies, enemies, installs, int(Data.balance()["perks"]["straight3Len"]) if has_perk("straight3") else 0)
@@ -157,6 +162,7 @@ func tick() -> void:
 	else:
 		last_gold = base  # 판정패의 수입 절반 감액은 뺐다(2026-12-20)
 		lives -= 1
+	_collect_stats()
 	# 쓰러진 결사 유닛은 런에서 사라진다.
 	last_lost.clear()
 	for i in range(roster.size() - 1, -1, -1):
@@ -190,6 +196,31 @@ func tick() -> void:
 		phase = "clear"
 	else:
 		phase = "won" if win else "lost"
+
+
+## 결과 창의 배치 단서: 처음 선 칸별로 받은 피해, 가장 많이 때린 유닛.
+func _collect_stats() -> void:
+	var heat := {}
+	var hot := [-1, -1]
+	var hot_taken := 0
+	var top := ""
+	var top_dealt := 0
+	var top_kills := 0
+	for i in roster.size():
+		var id := battle_ids[i]
+		if id < 0:
+			continue
+		var u := battle.units[id]
+		var key := "%d,%d" % [roster[i]["c"], roster[i]["r"]]
+		heat[key] = int(heat.get(key, 0)) + u.taken
+		if int(heat[key]) > hot_taken:
+			hot_taken = int(heat[key])
+			hot = [roster[i]["c"], roster[i]["r"]]
+		if u.dealt > top_dealt:
+			top_dealt = u.dealt
+			top_kills = u.kills
+			top = u.type
+	last_stats = {"heat": heat, "hot": hot, "hotTaken": hot_taken, "top": top, "topDealt": top_dealt, "topKills": top_kills}
 
 
 ## 지금 출전한 유닛들의 편성 족보.
@@ -263,7 +294,7 @@ func merge(a: int, b: int, keep: int = 0) -> bool:
 
 ## 혼 계약 값(골드). 등급마다 다르고 한 번 맺으면 영구다.
 func contract_cost(idx: int) -> int:
-	var tier := int(Data.balance()["units"][roster[idx]["type"]]["tier"])
+	var tier := mini(2, int(Data.balance()["units"][roster[idx]["type"]]["tier"]))
 	var cost := int(Data.balance()["contract"]["cost"][tier])
 	return ceili(cost / 2.0) if has_perk("halfPact") else cost
 
@@ -410,6 +441,160 @@ func _roll_shop() -> void:
 	shop.clear()
 	for i in mini(int(d["shopSlots"]), pool.size()):
 		shop.append(pool.pop_at(roll.int_below(pool.size())))
+	refreshes = 0
+	_roll_units()
+
+
+# ---------------------------------------------------------------- 유닛 상점과 출전 칸
+
+## 유닛 상점 진열을 뽑는다. 하급 위주, 정해진 맵부터 중급이 가끔 섞인다.
+func _roll_units() -> void:
+	var sh: Dictionary = Data.balance()["shop"]
+	var roll := Rng.new(Rng.mix(_floor_seed(), 0x5a11 + refreshes * 7919))
+	var lesser: Array = Battle.lesser_types()
+	var mid: Array = Battle.types_of_tier(1)
+	units_shop.clear()
+	for i in int(sh["unitSlots"]):
+		var tier := 0
+		if map_no() >= int(sh["midFromMap"]) and roll.next() < float(sh["midChance"]):
+			tier = 1
+		var pool := mid if tier == 1 else lesser
+		units_shop.append({"type": pool[roll.int_below(pool.size())], "pip": 1 + roll.int_below(6), "cost": int(sh["unitCost"][tier]), "sold": false})
+
+
+func owned_count(type: String) -> int:
+	var n := 0
+	for u in roster:
+		if u["type"] == type:
+			n += 1
+	return n
+
+
+func can_buy_unit(i: int) -> bool:
+	return phase == "deploy" and i >= 0 and i < units_shop.size() and not units_shop[i]["sold"] and gold >= int(units_shop[i]["cost"]) and _free_bench_slot() >= 0
+
+
+func buy_unit(i: int) -> bool:
+	if not can_buy_unit(i):
+		return false
+	var it := units_shop[i]
+	gold -= int(it["cost"])
+	roster.append(_unit(it["type"], it["pip"], -1, _free_bench_slot()))
+	it["sold"] = true
+	_layout.append([-1, roster[-1]["r"]])
+	return true
+
+
+func refresh_cost() -> int:
+	return int(Data.balance()["shop"]["refresh"])
+
+
+func can_refresh() -> bool:
+	return phase == "deploy" and gold >= refresh_cost()
+
+
+func refresh_units() -> bool:
+	if not can_refresh():
+		return false
+	gold -= refresh_cost()
+	refreshes += 1
+	_roll_units()
+	return true
+
+
+## 다음 출전 칸 값. 더 살 수 없으면 -1.
+func slot_cost() -> int:
+	var sh: Dictionary = Data.balance()["shop"]
+	var costs: Array = sh["deployCosts"]
+	if deploy_slots() >= int(sh["deployMax"]) or slots_bought >= costs.size():
+		return -1
+	return int(costs[slots_bought])
+
+
+func can_buy_slot() -> bool:
+	return phase == "deploy" and slot_cost() > 0 and gold >= slot_cost()
+
+
+func buy_slot() -> bool:
+	if not can_buy_slot():
+		return false
+	gold -= slot_cost()
+	slots_bought += 1
+	return true
+
+
+# ---------------------------------------------------------------- 72악마 교환
+
+static func demon_types() -> Array:
+	return Data.balance()["demons"]["order"]
+
+
+static func demon_def(id: String) -> Dictionary:
+	return Data.balance()["demons"]["types"][id]
+
+
+## 조합식 재료를 지금 가진 유닛에 맞춰 본다. 대기석 유닛을 먼저 쓴다.
+## {mats: [{type, idx(-1이면 없음)}], have, essence, essence_ok, locked(아직 얻을 수 없는 재료), ready}
+func demon_state(id: String) -> Dictionary:
+	var d := demon_def(id)
+	var used := {}
+	var mats: Array = []
+	var have := 0
+	for m: String in d["mats"]:
+		var pick := -1
+		for pass_bench in [true, false]:
+			for i in roster.size():
+				if used.has(i) or roster[i]["type"] != m:
+					continue
+				if (roster[i]["c"] < 0) == pass_bench:
+					pick = i
+					break
+			if pick >= 0:
+				break
+		if pick >= 0:
+			used[pick] = true
+			have += 1
+		mats.append({"type": m, "idx": pick})
+	var locked: bool = not Data.balance()["units"].has(str(d["mats"][0])) or not Data.balance()["units"].has(str(d["mats"][1]))
+	var ess := int(d["essence"])
+	return {"mats": mats, "have": have, "essence": ess, "essence_ok": essence >= ess, "locked": locked,
+		"ready": phase == "deploy" and not locked and have == mats.size() and essence >= ess}
+
+
+## 72악마를 부른다: 재료를 바치고 정수를 낸다. 악마는 첫 재료 자리에 서고, 재료의 눈을 물려받는다.
+func exchange(id: String) -> bool:
+	var st := demon_state(id)
+	if not st["ready"]:
+		return false
+	var a: Dictionary = roster[st["mats"][0]["idx"]]
+	var b: Dictionary = roster[st["mats"][1]["idx"]]
+	var roll := Rng.new(Rng.mix(_floor_seed(), 0xde70 + demon_types().find(id)))
+	var u := _unit(id, int(a["pip"]), int(a["c"]), int(a["r"]))
+	u["pip2"] = int(b["pip"])
+	u["pip3"] = 1 + roll.int_below(6)
+	u["soul"] = true  # 72악마는 항상 혼 계약
+	var idx: Array = [st["mats"][0]["idx"], st["mats"][1]["idx"]]
+	idx.sort()
+	roster.remove_at(idx[1])
+	roster.remove_at(idx[0])
+	roster.append(u)
+	essence -= int(st["essence"])
+	last_demon = id
+	_save_layout()
+	return true
+
+
+## 지금 부를 수 있는 72악마 수(계약서 탭의 빨간 숫자).
+func demons_ready() -> int:
+	var n := 0
+	for id: String in demon_types():
+		if demon_state(id)["ready"]:
+			n += 1
+	return n
+
+
+static func is_named(type: String) -> bool:
+	return bool(Data.balance()["units"][type].get("named", false))
 
 
 func map_no() -> int:
@@ -534,12 +719,16 @@ func toggle_keep(k: String, i: int) -> bool:
 	var n := roster.size() if k == "u" else installs.size()
 	if i < 0 or i >= n or keep.size() >= ritual_slots:
 		return false
+	if k == "u" and is_named(roster[i]["type"]):  # 72악마는 계승하지 않는다(성좌로 승천)
+		return false
 	keep.append({"k": k, "i": i})
 	return true
 
 
 ## 유닛을 남기면 바뀌는 정수(하급 0, 중급 1, 상급 2).
 static func leftover_essence(type: String) -> int:
+	if is_named(type):
+		return 0
 	var t := int(Data.balance()["units"][type]["tier"])
 	var le: Array = Data.balance()["ritual"]["leftoverEssence"]
 	return int(le[mini(t, le.size() - 1)])
@@ -556,6 +745,8 @@ func leftover() -> Dictionary:
 		if not kept("u", i):
 			out["units"] += 1
 			out["essence"] += leftover_essence(roster[i]["type"])
+			if is_named(roster[i]["type"]):
+				continue
 			var t := mini(2, int(Data.balance()["units"][roster[i]["type"]]["tier"]))
 			out["byTier"][t] += 1
 	for i in installs.size():
@@ -584,7 +775,10 @@ func can_finish_ritual() -> bool:
 	for e in keep:
 		if e["k"] == "u":
 			return true
-	return roster.is_empty()
+	for u in roster:
+		if not is_named(u["type"]):
+			return false
+	return true
 
 
 ## 의식을 마친다: 남긴 것은 정수·금화로 바꾸고, 고른 것만 들고 다음 맵 첫 층으로.
@@ -622,7 +816,7 @@ func can_save() -> bool:
 
 
 func to_save() -> Dictionary:
-	return {"v": 1, "seed": seed_value, "floor": floor_no, "gold": gold, "lives": lives, "essence": essence,
+	return {"v": 1, "seed": seed_value, "floor": floor_no, "gold": gold, "lives": lives, "essence": essence, "slots": slots_bought,
 		"roster": roster.duplicate(true), "installs": installs.duplicate(true), "perks": perks.duplicate(), "intro": map_intro.duplicate(true)}
 
 
@@ -633,6 +827,7 @@ static func from_save(d: Dictionary) -> RefCounted:
 	run.gold = int(d["gold"])
 	run.lives = int(d["lives"])
 	run.essence = int(d["essence"])
+	run.slots_bought = int(d.get("slots", 0))
 	run.roster.clear()
 	for u: Dictionary in d["roster"]:
 		var x := {}

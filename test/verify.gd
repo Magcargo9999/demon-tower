@@ -43,6 +43,8 @@ func _initialize() -> void:
 	_check("결사와 혼 계약: 부활 없음, 런에서 사라짐, 아군 전멸 판정패", _check_soul)
 	_check("설치물: 상점·한도·옮기기·판매, 망루·가시 함정·피의 제단, 적 지능", _check_installs)
 	_check("맵 전환: 계승 의식 칸·정수 환산·퍽·완충 층·저장", _check_ritual)
+	_check("고유 스킬: 돌진·관통·화상·뼈 잡몹, 72악마 궁극기", _check_skills)
+	_check("유닛 상점·출전 칸·72악마 교환", _check_shop_demons)
 
 	var rep := {}
 	_check("봇 %d판: 막힘과 오류 없음" % runs, func() -> String:
@@ -50,9 +52,11 @@ func _initialize() -> void:
 		var f := FileAccess.open("res://test/report.md", FileAccess.WRITE)
 		f.store_string(Bot.report_markdown(rep))
 		f.close()
+		if rep["demons"] == 0 or rep["refreshes"] == 0 or rep["bought"] == 0:
+			_error = "봇이 상점 구매(%d)·새로고침(%d)·72악마 교환(%d) 중 하나를 한 번도 못 함" % [rep["bought"], rep["refreshes"], rep["demons"]]
 		if not rep["problems"].is_empty():
 			_error = "%d건. 첫 번째: 시드 %d, %s" % [rep["problems"].size(), rep["problems"][0]["seed"], rep["problems"][0]["what"]]
-		return "전투 %d회" % rep["battles"])
+		return "전투 %d회, 72악마 교환 %d회, 궁극기 %d회" % [rep["battles"], rep["demons"], rep["ults"]])
 
 	if not rep.is_empty():
 		print("\n" + Bot.report_markdown(rep))
@@ -143,8 +147,23 @@ func _check_strings() -> String:
 	for n in [1, 2]:
 		used["ritual.step%d" % n] = true
 	for id: String in Data.balance()["units"]:
-		for f: String in ["name", "mark", "skill"]:
+		for f: String in ["name", "mark", "skill", "skillDesc"]:
 			used["unit.%s.%s" % [id, f]] = true
+	used["tier.3"] = true
+	used["unit.goblinking.name"] = true
+	for id: String in Data.balance()["demons"]["types"]:
+		var dm: Dictionary = Data.balance()["demons"]["types"][id]
+		used["rank." + str(dm["rank"])] = true
+		used["ult.%s.name" % dm["ult"]["kind"]] = true
+		used["ult.%s.desc" % dm["ult"]["kind"]] = true
+	for line: String in Data.balance()["lineage"]["lines"]:
+		used["line." + line] = true
+		for n in ["2", "4"]:
+			used["lin.%s.%s" % [line, n]] = true
+	for n in 4:
+		used["result.col.%d" % n] = true
+	for w: String in ["bench", "field"]:
+		used["contract.where." + w] = true
 	for id: String in Data.balance()["perks"]["types"]:
 		used["perk.%s.name" % id] = true
 		used["perk.%s.desc" % id] = true
@@ -228,7 +247,7 @@ func _check_deploy() -> String:
 	_expect(run.move_unit(0, b["c"], b["r"]), "자리 맞바꿈이 거절됨")
 	_expect(Vector2i(b["c"], b["r"]) == before, "맞바꾼 상대의 자리가 틀림")
 	# 대기석: 내려보내기, 맞바꾸기, 출전 칸 한도
-	var slots := Run.deploy_slots()
+	var slots := run.deploy_slots()
 	_expect(run.move_unit(0, -1, 0), "대기석으로 내려가지 않음")
 	_expect(run.deployed_count() == run.roster.size() - 1, "대기석으로 내린 뒤 출전 수가 틀림")
 	_expect(not run.move_unit(0, -1, Run.bench_slots()), "없는 대기석 칸으로 옮겨짐")
@@ -561,6 +580,105 @@ func _check_ai() -> String:
 
 
 
+func _check_skills() -> String:
+	var Battle := preload("res://src/logic/battle.gd")
+	var seen := {}
+	var cases := [["goblin", 3.0, "dash"], ["goblin", 3.0, "stun"], ["skeleton", 3.0, "splash"], ["devil", 3.0, "burn"], ["hobgoblin", 3.0, "dash"], ["archdevil", 3.0, "zone"], ["balrog", 3.0, "burn"]]
+	for c: Array in cases:
+		var bt := Battle.new(7, [_u(c[0], c[1], 3.0, 1)], [_u("ogre", c[1] + 2.4, 3.0), _u("ogre", c[1] + 3.3, 3.0)])
+		bt.units[0].skill_t = 0.0
+		var got := false
+		for i in 400:
+			bt.step()
+			for e in bt.events:
+				if e["type"] == c[2]:
+					got = true
+			if got or bt.result != "":
+				break
+		_expect(got, "%s의 스킬에서 %s가 나오지 않음" % [c[0], c[2]])
+		seen[c[2]] = true
+	# 데스나이트: 스킬로 쓰러뜨린 자리에 뼈 잡몹, 잡몹은 킬 점수 0이고 시간이 지나면 사라진다.
+	var dk := Battle.new(3, [_u("deathknight", 3.0, 3.0, 1)], [_u("goblin", 5.0, 3.0), _u("goblin", 9.0, 1.0)])
+	dk.units[1].hp = 5
+	dk.units[0].skill_t = 0.0
+	var summoned := -1
+	for i in 600:
+		dk.step()
+		for e in dk.events:
+			if e["type"] == "summon":
+				summoned = e["id"]
+		if summoned >= 0 or dk.result != "":
+			break
+	_expect(summoned >= 0 and dk.units[summoned].minion and dk.units[summoned].team == 0, "데스나이트가 뼈 잡몹을 부르지 않음")
+	# 72악마 궁극기: 부에르는 아군이 다치면 판당 한 번 회복.
+	var bu := Battle.new(5, [_u("buer", 2.0, 3.0, 7), _u("goblin", 2.0, 1.0, 1)], [_u("ogre", 10.0, 3.0)])
+	bu.units[1].hp = 10
+	var ults := 0
+	for i in int(Data.balance()["battle"]["tickRate"]) * 30:
+		bu.step()
+		for e in bu.events:
+			if e["type"] == "ult":
+				ults += 1
+		if bu.result != "":
+			break
+	_expect(ults == 1, "부에르 궁극기가 판당 한 번이 아님(%d번)" % ults)
+	# 혈통 시너지 세기(켜고 끄는 것과 상관없이 수는 센다)
+	var lc := Battle.lineage_count([{"type": "goblin"}, {"type": "hobgoblin"}, {"type": "skeleton"}, {"type": "malphas"}])
+	_expect(int(lc["goblin"]["n"]) == 3 and int(lc["goblin"]["level"]) == 2 and int(lc["skeleton"]["level"]) == 0, "혈통 수 세기가 틀림")
+	return "스킬 효과 %s" % ", ".join(seen.keys())
+
+
+func _check_shop_demons() -> String:
+	var run := Run.new(9)
+	run.gold = 100
+	var sh: Dictionary = Data.balance()["shop"]
+	_expect(run.units_shop.size() == int(sh["unitSlots"]), "유닛 상점 진열 수가 틀림")
+	var first: Array = []
+	for it in run.units_shop:
+		first.append(it["type"] + str(it["pip"]))
+	var g := run.gold
+	_expect(run.buy_unit(0) and run.gold == g - int(run.units_shop[0]["cost"]) and run.roster[-1]["c"] == -1, "유닛을 사면 금화가 줄고 대기석에 들어가야 함")
+	_expect(not run.buy_unit(0), "산 칸을 또 살 수 있음")
+	g = run.gold
+	_expect(run.refresh_units() and run.gold == g - run.refresh_cost(), "새로고침 값이 틀림")
+	var same := true
+	for i in run.units_shop.size():
+		if run.units_shop[i]["type"] + str(run.units_shop[i]["pip"]) != first[i] or run.units_shop[i]["sold"]:
+			same = false
+	_expect(not same, "새로고침해도 진열이 그대로")
+	while run._free_bench_slot() >= 0:
+		run.roster.append(Run._unit("goblin", 1, -1, run._free_bench_slot()))
+	_expect(not run.can_buy_unit(1), "대기석이 가득한데 유닛을 살 수 있음")
+	var slots := run.deploy_slots()
+	var costs: Array = sh["deployCosts"]
+	g = run.gold
+	_expect(run.buy_slot() and run.deploy_slots() == slots + 1 and run.gold == g - int(costs[0]), "출전 칸 사기가 틀림")
+	_expect(run.slot_cost() == int(costs[1]), "다음 출전 칸 값이 틀림")
+	# 72악마: 부에르 = 본나이트 + 아크데블 + 정수 2
+	var r2 := Run.new(4)
+	r2.roster.clear()
+	r2.roster.append(Run._unit("boneknight", 4, 1, 1))
+	r2.roster.append(Run._unit("archdevil", 2, -1, 0))
+	r2.roster.append(Run._unit("goblin", 3, 2, 2))
+	r2.essence = 1
+	_expect(not r2.demon_state("buer")["ready"], "정수가 모자란데 교환 가능")
+	r2.essence = 3
+	_expect(r2.demon_state("buer")["ready"], "재료와 정수가 있는데 교환이 안 켜짐")
+	_expect(r2.exchange("buer"), "부에르 교환이 거절됨")
+	var bu: Dictionary = r2.roster[-1]
+	_expect(r2.roster.size() == 2 and bu["type"] == "buer" and bu["soul"] and bu["pip"] == 4 and bu["pip2"] == 2 and int(bu["pip3"]) >= 1, "교환 결과가 틀림(재료 제거·혼 계약·눈 물려받기)")
+	_expect(bu["c"] == 1 and bu["r"] == 1 and r2.essence == 1, "악마 자리나 정수가 틀림")
+	_expect(r2.demon_state("barbatos")["locked"], "변이 재료가 필요한 바르바토스가 잠기지 않음")
+	r2.roster.append(Run._unit("deathknight", 5, -1, 1))
+	r2.essence = 25
+	_expect(r2.exchange("paimon") and r2.roster[-1]["type"] == "paimon" and r2.essence == 0, "네임드 재료(부에르)로 파이몬 교환이 안 됨")
+	# 72악마는 계승하지 않는다
+	r2.phase = "ritual"
+	r2.ritual_slots = 3
+	_expect(not r2.toggle_keep("u", r2.roster.size() - 1), "72악마를 계승 칸에 넣을 수 있음")
+	return "진열 %d, 출전 칸 %s" % [run.units_shop.size(), str(costs)]
+
+
 func _check_pips() -> String:
 	var Pips := preload("res://src/logic/pips.gd")
 	var cases := [[[3, 5], "none"], [[4, 4, 2], "pair"], [[6, 6, 6], "triple"], [[2, 2, 2, 5, 5], "fullhouse"], [[1, 2, 3, 4], "straight"], [[3, 3, 3, 3, 3], "yacht"], [[1, 2, 3, 5, 6], "none"], [[], "none"]]
@@ -601,7 +719,7 @@ func _check_battle() -> String:
 			run.tick()
 			ticks += 1
 			for e in bt.events:
-				if e["type"] == "death":
+				if e["type"] == "death" and not bt.units[e["id"]].minion:
 					deaths += 1
 				elif e["type"] == "respawn":
 					respawns += 1

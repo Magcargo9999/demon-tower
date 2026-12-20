@@ -843,7 +843,7 @@ func _build_strip() -> void:
 			more.size = Vector2(348, 14)
 			more.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		_label(_strip, Data.t("deploy.bench"), T.FONT_BODY_BOLD, 13, T.BONE, Vector2(32, 605))
-		var count := _label(_strip, Data.t("deploy.countHint", {"n": run.deployed_count(), "max": Run.deploy_slots()}), T.FONT_BODY, 12, T.BONE_DIM, Vector2(84, 606))
+		var count := _label(_strip, Data.t("deploy.countHint", {"n": run.deployed_count(), "max": run.deploy_slots()}), T.FONT_BODY, 12, T.BONE_DIM, Vector2(84, 606))
 		count.name = "count"
 		for s in Run.bench_slots():
 			var idx := run.unit_at(-1, s)

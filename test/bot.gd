@@ -15,9 +15,22 @@ static func play_run(run_seed: int) -> Dictionary:
 	var tick_cap := (int(b["timeLimitSec"]) + int(b["overtimeSec"])) * int(b["tickRate"]) + 5
 	var rng := Rng.new(Rng.mix(run_seed, 0xb07))
 	var run := Run.new(run_seed)
-	var out := {"seed": run_seed, "battles": [], "problems": []}
+	var out := {"seed": run_seed, "battles": [], "problems": [], "refreshes": 0, "bought": 0, "slots": 0, "demons": 0, "ults": 0}
 
 	while run.phase == "deploy":
+		# 유닛 상점: 가끔 새로고침, 살 수 있으면 사고, 출전 칸도 가끔 산다.
+		if rng.int_below(3) == 0 and run.refresh_units():
+			out["refreshes"] += 1
+		for i in run.units_shop.size():
+			if rng.int_below(2) == 0 and run.can_buy_unit(i):
+				var g0 := run.gold
+				var n0 := run.roster.size()
+				if not run.buy_unit(i) or run.roster.size() != n0 + 1 or run.gold != g0 - int(run.units_shop[i]["cost"]):
+					out["problems"].append("%d층: 유닛 상점 구매가 맞지 않음" % run.floor_no)
+				out["bought"] += 1
+		if rng.int_below(4) == 0 and run.buy_slot():
+			out["slots"] += 1
+		_exchange(run, out)
 		for i in run.roster.size():
 			if rng.int_below(5) == 0:
 				run.move_unit(i, -1, rng.int_below(Run.bench_slots()))
@@ -35,6 +48,7 @@ static func play_run(run_seed: int) -> Dictionary:
 						if not run.merge(ia, ib, keep):
 							out["problems"].append("%d층: 승급이 거절됨" % run.floor_no)
 						merged = true
+		_exchange(run, out)
 		# 결사 유닛 중 절반쯤은 혼 계약을 맺는다(돈이 되면).
 		for i in run.roster.size():
 			if not run.roster[i]["soul"] and rng.int_below(2) == 0:
@@ -61,7 +75,7 @@ static func play_run(run_seed: int) -> Dictionary:
 			break
 		if run.deployed_count() == 0:
 			run.move_unit(0, 0, 0)
-		if run.deployed_count() > Run.deploy_slots():
+		if run.deployed_count() > run.deploy_slots():
 			out["problems"].append("%d층: 출전 칸 한도를 넘음" % run.floor_no)
 		var cells := {}
 		for u in run.roster:
@@ -75,6 +89,9 @@ static func play_run(run_seed: int) -> Dictionary:
 		while run.phase == "battle" and ticks <= tick_cap and not broken:
 			run.tick()
 			ticks += 1
+			for e: Dictionary in run.battle.events:
+				if e["type"] == "ult":
+					out["ults"] += 1
 			for u in run.battle.units:
 				if not (is_finite(u.x) and is_finite(u.y)):
 					out["problems"].append("%d층 %d틱: 유닛 %d의 좌표가 숫자가 아님" % [run.floor_no, ticks, u.id])
@@ -119,7 +136,9 @@ static func play_run(run_seed: int) -> Dictionary:
 						run.toggle_keep("u", rng.int_below(run.roster.size()))
 				if not run.can_finish_ritual():
 					run.keep.clear()
-					run.toggle_keep("u", 0)
+					for i in run.roster.size():
+						if run.toggle_keep("u", i):
+							break
 				if run.keep.size() > run.ritual_slots:
 					out["problems"].append("%d층: 계승 칸을 넘게 골랐음" % run.floor_no)
 				for i in run.perk_offer.size():
@@ -145,11 +164,25 @@ static func play_run(run_seed: int) -> Dictionary:
 	return out
 
 
+## 부를 수 있는 72악마가 있으면 부르고, 값이 맞는지 본다.
+static func _exchange(run: Run, out: Dictionary) -> void:
+	for id: String in Run.demon_types():
+		if run.demon_state(id)["ready"]:
+			var e0 := run.essence
+			var n0 := run.roster.size()
+			var cost := int(Run.demon_def(id)["essence"])
+			if not run.exchange(id) or run.essence != e0 - cost or run.roster.size() != n0 - 1 or run.roster[-1]["type"] != id:
+				out["problems"].append("%d층: 72악마 교환 값이 맞지 않음(%s)" % [run.floor_no, id])
+			out["demons"] += 1
+
+
 static func simulate(runs: int, first_seed: int = 1) -> Dictionary:
 	var tick_rate := float(Data.balance()["battle"]["tickRate"])
-	var rep := {"runs": runs, "problems": [], "battles": 0, "timeouts": 0, "clears": 0, "reached": {}, "lengths": []}
+	var rep := {"runs": runs, "problems": [], "battles": 0, "timeouts": 0, "clears": 0, "reached": {}, "lengths": [], "refreshes": 0, "bought": 0, "slots": 0, "demons": 0, "ults": 0}
 	for i in runs:
 		var r := play_run(first_seed + i)
+		for k: String in ["refreshes", "bought", "slots", "demons", "ults"]:
+			rep[k] += int(r[k])
 		for p: String in r["problems"]:
 			rep["problems"].append({"seed": r["seed"], "what": p})
 		for bt: Dictionary in r["battles"]:
@@ -185,6 +218,8 @@ static func report_markdown(rep: Dictionary) -> String:
 		"| 전투 길이(초) 최소 / 중앙 / 90%% / 최대 | %s / %s / %s / %s |" % [q.call(0.0), q.call(0.5), q.call(0.9), q.call(1.0)],
 		"| 전멸 승리로 끝난 전투 | %d (%s) |" % [rep["timeouts"], _pct(rep["timeouts"], rep["battles"])],
 		"| 완주한 판 | %d (%s) |" % [rep["clears"], _pct(rep["clears"], rep["runs"])],
+		"| 유닛 상점 구매 / 새로고침 / 출전 칸 | %d / %d / %d |" % [rep["bought"], rep["refreshes"], rep["slots"]],
+		"| 72악마 교환 / 궁극기 | %d / %d |" % [rep["demons"], rep["ults"]],
 		"", "## 판이 끝난 곳", "", "| 끝난 곳 | 판 수 | 비율 |", "|---|---|---|",
 	]
 	var keys: Array = rep["reached"].keys()

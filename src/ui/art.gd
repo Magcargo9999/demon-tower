@@ -4,6 +4,7 @@ extends RefCounted
 ## FX 프레임 정보는 data/fx.json(tools/make_fx.py가 씀).
 
 const DIR := "res://assets/processed/"
+const Data := preload("res://src/data.gd")
 
 static var _json: Dictionary = {}
 static var _tex: Dictionary = {}
@@ -35,6 +36,12 @@ static func info(kind: String) -> Dictionary:
 	for group: String in ["units", "decor"]:
 		if (art.get(group, {}) as Dictionary).has(kind):
 			entry = (art[group][kind] as Dictionary).duplicate()
+	if entry.is_empty():  # 그림이 아직 없는 유닛(72악마·뼈 잡몹)은 balance의 art로 다른 유닛 그림을 빌린다
+		var units: Dictionary = Data.balance()["units"]
+		if units.has(kind) and units[kind].has("art") and str(units[kind]["art"]) != kind:
+			entry = info(str(units[kind]["art"])).duplicate()
+			_info[kind] = entry
+			return entry
 	if not entry.is_empty():
 		var size: Dictionary = _read("art_sizes").get(entry["tex"], {})
 		entry["w"] = float(size.get("w", 100))

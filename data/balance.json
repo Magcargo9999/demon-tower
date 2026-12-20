@@ -63,7 +63,10 @@
       "move": 2.6,
       "skill": {
         "cd": 4.0,
-        "mult": 2.2
+        "mult": 2.2,
+        "kind": "charge",
+        "dash": 2.0,
+        "stun": 0.5
       },
       "tier": 0,
       "line": "goblin",
@@ -79,7 +82,10 @@
       "move": 2.2,
       "skill": {
         "cd": 5.0,
-        "mult": 2.4
+        "mult": 2.4,
+        "kind": "spear",
+        "pierce": 2,
+        "len": 2.0
       },
       "tier": 0,
       "line": "skeleton",
@@ -95,7 +101,11 @@
       "move": 1.9,
       "skill": {
         "cd": 6.0,
-        "mult": 2.0
+        "mult": 2.0,
+        "kind": "fire",
+        "behind": 1.0,
+        "burnSec": 3.0,
+        "burnDps": 0.35
       },
       "tier": 0,
       "line": "devil",
@@ -111,7 +121,11 @@
       "move": 2.6,
       "skill": {
         "cd": 4.0,
-        "mult": 2.2
+        "mult": 2.2,
+        "kind": "charge",
+        "dash": 3.0,
+        "stun": 0.5,
+        "knock": 1.0
       },
       "tier": 1,
       "line": "goblin",
@@ -127,7 +141,12 @@
       "move": 2.2,
       "skill": {
         "cd": 5.0,
-        "mult": 2.4
+        "mult": 2.4,
+        "kind": "spear",
+        "pierce": 3,
+        "len": 2.5,
+        "slow": 0.5,
+        "slowSec": 2.0
       },
       "tier": 1,
       "line": "skeleton",
@@ -143,7 +162,14 @@
       "move": 1.9,
       "skill": {
         "cd": 6.0,
-        "mult": 2.0
+        "mult": 2.0,
+        "kind": "fire",
+        "behind": 1.0,
+        "burnSec": 3.0,
+        "burnDps": 0.35,
+        "zone": 1.0,
+        "zoneSec": 3.0,
+        "zoneDps": 0.5
       },
       "tier": 1,
       "line": "devil",
@@ -159,7 +185,13 @@
       "move": 2.6,
       "skill": {
         "cd": 4.0,
-        "mult": 2.2
+        "mult": 2.2,
+        "kind": "charge",
+        "dash": 3.0,
+        "stun": 0.5,
+        "knock": 1.0,
+        "quake": 1.2,
+        "quakeMult": 0.8
       },
       "tier": 2,
       "line": "goblin",
@@ -174,7 +206,14 @@
       "move": 2.2,
       "skill": {
         "cd": 5.0,
-        "mult": 2.4
+        "mult": 2.4,
+        "kind": "spear",
+        "pierce": 3,
+        "len": 2.5,
+        "slow": 0.5,
+        "slowSec": 2.0,
+        "minion": "bone",
+        "minionSec": 5.0
       },
       "tier": 2,
       "line": "skeleton",
@@ -189,11 +228,167 @@
       "move": 1.9,
       "skill": {
         "cd": 6.0,
-        "mult": 2.0
+        "mult": 2.0,
+        "kind": "fire",
+        "behind": 1.0,
+        "burnSec": 3.0,
+        "burnDps": 0.35,
+        "row": 0.6
       },
       "tier": 2,
       "line": "devil",
       "int": 8
+    },
+    "bone": {
+      "role": "melee",
+      "hp": 90,
+      "atk": 9,
+      "range": 1.0,
+      "atkCd": 0.8,
+      "move": 2.4,
+      "skill": {
+        "cd": 99.0,
+        "mult": 1.0
+      },
+      "tier": 0,
+      "line": "skeleton",
+      "int": 1,
+      "art": "skeleton",
+      "minion": true
+    },
+    "buer": {
+      "role": "mid",
+      "hp": 640,
+      "atk": 46,
+      "range": 2.6,
+      "atkCd": 0.9,
+      "move": 2.2,
+      "skill": {
+        "cd": 5.0,
+        "mult": 2.4,
+        "kind": "spear",
+        "pierce": 3,
+        "len": 2.5,
+        "slow": 0.5,
+        "slowSec": 2.0
+      },
+      "tier": 3,
+      "line": "skeleton",
+      "int": 7,
+      "art": "deathknight",
+      "named": true
+    },
+    "malphas": {
+      "role": "melee",
+      "hp": 1100,
+      "atk": 50,
+      "range": 1.0,
+      "atkCd": 0.7,
+      "move": 2.6,
+      "skill": {
+        "cd": 4.0,
+        "mult": 2.2,
+        "kind": "charge",
+        "dash": 3.0,
+        "stun": 0.8,
+        "knock": 1.0
+      },
+      "tier": 3,
+      "line": "goblin",
+      "int": 6,
+      "art": "ogre",
+      "named": true
+    },
+    "amon": {
+      "role": "ranged",
+      "hp": 900,
+      "atk": 64,
+      "range": 4.6,
+      "atkCd": 1.0,
+      "move": 1.9,
+      "skill": {
+        "cd": 6.0,
+        "mult": 2.0,
+        "kind": "fire",
+        "behind": 1.0,
+        "burnSec": 3.0,
+        "burnDps": 0.35,
+        "zone": 1.0,
+        "zoneSec": 3.0,
+        "zoneDps": 0.5
+      },
+      "tier": 3,
+      "line": "devil",
+      "int": 8,
+      "art": "balrog",
+      "named": true
+    },
+    "eligos": {
+      "role": "melee",
+      "hp": 1700,
+      "atk": 78,
+      "range": 1.0,
+      "atkCd": 0.7,
+      "move": 2.8,
+      "skill": {
+        "cd": 4.0,
+        "mult": 2.2,
+        "kind": "charge",
+        "dash": 3.0,
+        "stun": 0.6,
+        "knock": 1.0,
+        "quake": 1.2,
+        "quakeMult": 0.8
+      },
+      "tier": 3,
+      "line": "skeleton",
+      "int": 8,
+      "art": "deathknight",
+      "named": true
+    },
+    "barbatos": {
+      "role": "ranged",
+      "hp": 1300,
+      "atk": 84,
+      "range": 4.6,
+      "atkCd": 1.0,
+      "move": 1.9,
+      "skill": {
+        "cd": 6.0,
+        "mult": 2.0,
+        "kind": "fire",
+        "behind": 1.0,
+        "burnSec": 3.0,
+        "burnDps": 0.35,
+        "row": 0.6
+      },
+      "tier": 3,
+      "line": "goblin",
+      "int": 9,
+      "art": "balrog",
+      "named": true
+    },
+    "paimon": {
+      "role": "mid",
+      "hp": 2600,
+      "atk": 110,
+      "range": 2.6,
+      "atkCd": 0.9,
+      "move": 2.2,
+      "skill": {
+        "cd": 5.0,
+        "mult": 2.4,
+        "kind": "spear",
+        "pierce": 4,
+        "len": 3.0,
+        "slow": 0.5,
+        "slowSec": 2.0
+      },
+      "tier": 3,
+      "line": "skeleton",
+      "int": 10,
+      "art": "balrog",
+      "named": true
     }
   },
   "pips": {
@@ -282,7 +477,8 @@
     "pipSlots": [
       1,
       1,
-      2
+      2,
+      3
     ],
     "boostStep": 0.5,
     "boostMax": 2,
@@ -420,5 +616,163 @@
     "straight3Len": 3,
     "architectAdd": 1,
     "ledgerGold": 1
+  },
+  "demons": {
+    "_note": "72악마 교환 첫 6명(설계 문서 4Fin7qrgzGAr6f51pCwTqg P0, 와이어프레임 v0.6). 재료는 서열별 교환표(총재=중급2, 후작=상급+중급, 공작=상급2, 왕=네임드+상급)에 프로토타입 조합식 계통을 붙인 해석(가정). 정수는 확정값 2/6/12/25. 궁극기는 판당 1회, 악마 AI가 쓴다(확정). 궁극기 수치는 임시.",
+    "order": [
+      "buer",
+      "malphas",
+      "amon",
+      "eligos",
+      "barbatos",
+      "paimon"
+    ],
+    "types": {
+      "buer": {
+        "rank": "president",
+        "no": 10,
+        "mats": [
+          "boneknight",
+          "archdevil"
+        ],
+        "essence": 2,
+        "ult": {
+          "kind": "heal",
+          "ratio": 0.35,
+          "when": 0.6
+        }
+      },
+      "malphas": {
+        "rank": "president",
+        "no": 39,
+        "mats": [
+          "hobgoblin",
+          "boneknight"
+        ],
+        "essence": 2,
+        "ult": {
+          "kind": "shield",
+          "cut": 0.4,
+          "sec": 5.0,
+          "when": 0.5
+        }
+      },
+      "amon": {
+        "rank": "marquis",
+        "no": 7,
+        "mats": [
+          "balrog",
+          "hobgoblin"
+        ],
+        "essence": 6,
+        "ult": {
+          "kind": "blast",
+          "radius": 2.2,
+          "mult": 3.0,
+          "burnSec": 3.0,
+          "enemies": 2
+        }
+      },
+      "eligos": {
+        "rank": "duke",
+        "no": 15,
+        "mats": [
+          "deathknight",
+          "ogre"
+        ],
+        "essence": 12,
+        "ult": {
+          "kind": "lance",
+          "band": 0.9,
+          "mult": 2.5,
+          "stun": 1.0,
+          "enemies": 2
+        }
+      },
+      "barbatos": {
+        "rank": "duke",
+        "no": 8,
+        "mats": [
+          "goblinking",
+          "deathknight"
+        ],
+        "essence": 12,
+        "needs": "variant",
+        "ult": {
+          "kind": "volley",
+          "mult": 1.5,
+          "enemies": 3
+        }
+      },
+      "paimon": {
+        "rank": "king",
+        "no": 9,
+        "mats": [
+          "buer",
+          "deathknight"
+        ],
+        "essence": 25,
+        "ult": {
+          "kind": "decree",
+          "stun": 2.0,
+          "mult": 2.0,
+          "haste": 0.3,
+          "sec": 5.0,
+          "enemies": 3
+        }
+      }
+    },
+    "pipSlots": 3,
+    "ultAfterSec": 4.0,
+    "ultHoldMaxSec": 20.0
+  },
+  "shop": {
+    "_note": "유닛 상점(설계 문서 P0 초안, 와이어프레임 v0.6 가정값). 출전 칸 가격은 밸런스 원본 확정값.",
+    "unitSlots": 5,
+    "unitCost": [
+      3,
+      6
+    ],
+    "refresh": 1,
+    "midFromMap": 1,
+    "midChance": 0.1,
+    "deployCosts": [
+      10,
+      20,
+      35,
+      60,
+      90
+    ],
+    "deployMax": 8
+  },
+  "lineage": {
+    "_note": "혈통 시너지(설계 문서 P0-3). 사용자 결정 대기라 꺼 둠. enabled를 true로 바꾸면 켜진다.",
+    "enabled": false,
+    "lines": {
+      "goblin": {
+        "2": {
+          "stun": 1.0
+        },
+        "4": {
+          "killHeal": 0.1
+        }
+      },
+      "skeleton": {
+        "2": {
+          "revive": 0.2
+        },
+        "4": {
+          "minions": 2
+        }
+      },
+      "devil": {
+        "2": {
+          "burnMult": 1.5
+        },
+        "4": {
+          "spread": 1.2
+        }
+      }
+    }
   }
 }
