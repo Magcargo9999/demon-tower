@@ -316,7 +316,6 @@
       "next": "vampbat",
       "int": 5,
       "steal": 0.15,
-      "art": "bat",
       "body": "small",
       "roles": [
         "assassin"
@@ -343,7 +342,6 @@
       "next": "batlord",
       "int": 6,
       "steal": 0.2,
-      "art": "bat",
       "body": "normal",
       "roles": [
         "assassin"
@@ -370,7 +368,6 @@
       "line": "bat",
       "int": 7,
       "steal": 0.2,
-      "art": "bat",
       "body": "brute",
       "roles": [
         "marksman"
@@ -397,7 +394,6 @@
       "line": "sheep",
       "next": "flameram",
       "int": 4,
-      "art": "ember_lamb",
       "body": "small",
       "roles": [
         "healer"
@@ -428,7 +424,6 @@
       "line": "sheep",
       "next": "hellsheep",
       "int": 5,
-      "art": "ember_lamb",
       "body": "normal",
       "roles": [
         "healer"
@@ -462,7 +457,6 @@
       "tier": 2,
       "line": "sheep",
       "int": 6,
-      "art": "ember_lamb",
       "body": "brute",
       "roles": [
         "mage"
@@ -495,7 +489,6 @@
       "line": "piper",
       "next": "drummer",
       "int": 5,
-      "art": "bagpiper",
       "body": "small",
       "roles": [
         "buffer"
@@ -524,7 +517,6 @@
       "line": "piper",
       "next": "bandmaster",
       "int": 6,
-      "art": "bagpiper",
       "body": "normal",
       "roles": [
         "buffer"
@@ -552,7 +544,6 @@
       "tier": 2,
       "line": "piper",
       "int": 7,
-      "art": "bagpiper",
       "body": "brute",
       "roles": [
         "buffer"
@@ -580,7 +571,6 @@
       "line": "fur",
       "next": "bigfur",
       "int": 2,
-      "art": "furball",
       "body": "small",
       "roles": [
         "tank"
@@ -607,7 +597,6 @@
       "line": "fur",
       "next": "furgiant",
       "int": 3,
-      "art": "furball",
       "body": "brute",
       "roles": [
         "control"
@@ -636,7 +625,6 @@
       "tier": 2,
       "line": "fur",
       "int": 4,
-      "art": "furball",
       "body": "giant",
       "roles": [
         "bruiser"
@@ -685,7 +673,6 @@
       "tier": 3,
       "line": "skeleton",
       "int": 7,
-      "art": "deathknight",
       "named": true,
       "roles": [
         "healer",
@@ -713,7 +700,6 @@
       "tier": 3,
       "line": "goblin",
       "int": 6,
-      "art": "ogre",
       "named": true,
       "roles": [
         "tank",
@@ -744,7 +730,6 @@
       "tier": 3,
       "line": "devil",
       "int": 8,
-      "art": "balrog",
       "named": true,
       "roles": [
         "mage",
@@ -774,7 +759,6 @@
       "tier": 3,
       "line": "skeleton",
       "int": 8,
-      "art": "deathknight",
       "named": true,
       "roles": [
         "tank",
@@ -803,7 +787,6 @@
       "tier": 3,
       "line": "goblin",
       "int": 9,
-      "art": "balrog",
       "named": true,
       "roles": [
         "marksman",
@@ -832,7 +815,6 @@
       "tier": 3,
       "line": "skeleton",
       "int": 10,
-      "art": "balrog",
       "named": true,
       "roles": [
         "buffer",
@@ -876,7 +858,6 @@
       "tier": 0,
       "minion": true,
       "structure": true,
-      "art": "furball",
       "int": 1,
       "roles": [],
       "dmg": "phys",
@@ -896,7 +877,6 @@
       },
       "tier": 0,
       "minion": true,
-      "art": "skeleton",
       "int": 1,
       "roles": [],
       "dmg": "phys",
