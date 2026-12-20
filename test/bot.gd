@@ -31,7 +31,7 @@ static func play_run(run_seed: int) -> Dictionary:
 		if rng.int_below(4) == 0 and run.buy_slot():
 			out["slots"] += 1
 		# 정수: 가끔 사고(층당 한도), 대기석 유닛을 가끔 녹인다.
-		while rng.int_below(3) == 0 and run.can_buy_essence():
+		while rng.int_below(3) == 0 and run.can_buy_essence() and run.gold >= run.essence_cost() + 6:
 			var g0 := run.gold
 			var e0 := run.essence
 			if not run.buy_essence() or run.gold != g0 - run.essence_cost() or run.essence != e0 + 1:
@@ -40,7 +40,8 @@ static func play_run(run_seed: int) -> Dictionary:
 		if run.essence_left() < 0:
 			out["problems"].append("%d층: 정수를 층당 한도보다 많이 삼" % run.floor_no)
 		for i in range(run.roster.size() - 1, -1, -1):
-			if int(run.roster[i]["c"]) < 0 and rng.int_below(6) == 0 and run.can_melt(i):
+			# 대기석이 꽉 찼을 때 하급만 가끔 녹인다(봇이 전력을 함부로 버리지 않게)
+			if int(run.roster[i]["c"]) < 0 and run._free_bench_slot() < 0 and int(Data.balance()["units"][run.roster[i]["type"]]["tier"]) == 0 and rng.int_below(2) == 0 and run.can_melt(i):
 				var v := Run.melt_value(run.roster[i]["type"])
 				var g0 := run.gold
 				var e0 := run.essence

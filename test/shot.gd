@@ -198,6 +198,8 @@ func _play() -> void:
 	var mslot: int = _main.run._free_bench_slot()
 	if mslot >= 0:
 		_main.run.roster.append(_main.run._unit("hobgoblin", 5, -1, mslot))
+		_main.selected = -1  # 고른 유닛이 있으면 대기석을 눌렀을 때 그 유닛이 옮겨 간다
+		_main.sel_inst = -1
 		_main._refresh()
 		await _click(_main.bench_center(mslot))
 		_expect(_main.btn_melt.visible and not _main.btn_melt.disabled, "중급 유닛 정보 카드에 녹이기가 없음")
