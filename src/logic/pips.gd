@@ -6,7 +6,8 @@ const Data := preload("res://src/data.gd")
 
 
 ## 눈 목록으로 족보를 찾는다. {"kind": "none"|"pair"|"triple"|"fullhouse"|"straight"|"yacht", "p": 눈, "q": 둘째 눈}
-static func combo(pips: Array) -> Dictionary:
+## straight_len이 0보다 크면 스트레이트 길이를 그 값으로 본다(퍽 "외길 숭배").
+static func combo(pips: Array, straight_len: int = 0) -> Dictionary:
 	var counts := {}
 	for p in pips:
 		if int(p) > 0:  # 눈 없는 유닛(0)은 족보에 들지 않는다
@@ -24,7 +25,7 @@ static func combo(pips: Array) -> Dictionary:
 	for p in range(1, 7):
 		run = run + 1 if counts.has(p) else 0
 		longest = maxi(longest, run)
-	if longest >= int(Data.balance()["combos"]["straightLen"]):
+	if longest >= (straight_len if straight_len > 0 else int(Data.balance()["combos"]["straightLen"])):
 		return {"kind": "straight", "p": 0, "q": 0}
 	if best_n >= 3:
 		for p: int in counts:

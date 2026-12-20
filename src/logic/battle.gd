@@ -74,8 +74,9 @@ static func roll_enemies(floor_seed: int, floor_no: int) -> Array[Dictionary]:
 	var r: Dictionary = Data.balance()["run"]
 	var roll := Rng.new(Rng.mix(floor_seed, 0xe7e))
 	var types: Array = lesser_types()
-	var count := mini(int(r["enemyBase"]) + (floor_no - 1) / int(r["enemyEveryFloors"]), int(r["enemyMax"]))
-	var scale: float = float(r["enemyStartScale"]) + float(r["enemyScalePerFloor"]) * (floor_no - 1)
+	var eff := strength_floor(floor_no)
+	var count := mini(int(r["enemyBase"]) + (eff - 1) / int(r["enemyEveryFloors"]), int(r["enemyMax"]))
+	var scale: float = float(r["enemyStartScale"]) + float(r["enemyScalePerFloor"]) * (eff - 1)
 	var cells: Array[Vector2i] = []
 	for c in range(int(b["fieldW"]) - int(b["deployCols"]), int(b["fieldW"])):
 		for row in int(b["fieldH"]):
@@ -92,6 +93,17 @@ static func roll_enemies(floor_seed: int, floor_no: int) -> Array[Dictionary]:
 	return out
 
 
+## 적 강도를 정하는 층. 새 맵의 처음 몇 층(완충 구간)은 앞 맵 중간 층 강도로 낮춘다.
+static func strength_floor(floor_no: int) -> int:
+	var per := int(Data.balance()["run"]["floorsPerMap"])
+	var rt: Dictionary = Data.balance()["ritual"]
+	var map_no := (floor_no - 1) / per
+	var in_map := (floor_no - 1) % per + 1
+	if map_no > 0 and in_map <= int(rt["bufferFloors"]):
+		return (map_no - 1) * per + int(rt["bufferFromFloor"])
+	return floor_no
+
+
 ## 하급 유닛 목록(적 구성과 층 보상에 쓴다).
 static func lesser_types() -> Array:
 	return types_of_tier(0)
@@ -105,7 +117,7 @@ static func types_of_tier(tier: int) -> Array:
 	return out
 
 
-func _init(battle_seed: int, allies: Array, enemies: Array, inst: Array = []) -> void:
+func _init(battle_seed: int, allies: Array, enemies: Array, inst: Array = [], straight_len: int = 0) -> void:
 	seed_value = battle_seed & Rng.MASK
 	rng = Rng.new(seed_value)
 	for i: Dictionary in inst:
@@ -113,7 +125,7 @@ func _init(battle_seed: int, allies: Array, enemies: Array, inst: Array = []) ->
 	var pips: Array = []
 	for u: Dictionary in allies:
 		pips.append(int(u.get("pip", 0)))
-	combo = Pips.combo(pips)
+	combo = Pips.combo(pips, straight_len)
 	for u: Dictionary in allies:
 		_spawn(0, u)
 	for u: Dictionary in enemies:

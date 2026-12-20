@@ -12,6 +12,7 @@ const Yacht := preload("res://src/logic/yacht.gd")
 const Battle := preload("res://src/logic/battle.gd")
 const Art := preload("res://src/ui/art.gd")
 const Dice3D := preload("res://src/ui/dice3d.gd")
+const Ritual := preload("res://src/ui/ritual.gd")
 
 const SPEEDS := [1, 2, 4]
 
@@ -163,6 +164,9 @@ var _rays: Rays
 var _result_was := false
 var _result_body: Label
 var btn_start: Button
+var btn_continue: Button  # 저장본이 있을 때만(맵 첫 층에서 이어 하기)
+var save_path := "user://save.json"
+var _ritual: Ritual  # 계승 의식과 새 맵 소개 띠
 var btn_fight: Button
 var btn_speeds: Array[Button] = []
 var btn_pause: Button
@@ -325,6 +329,10 @@ func _build_title() -> void:
 	btn_start.pressed.connect(func() -> void:
 		_sfx.play("click")
 		start_run())
+	btn_continue = _button(_title, "primary", Vector2(100, 464))
+	btn_continue.pressed.connect(func() -> void:
+		_sfx.play("click")
+		continue_run())
 	_label(_title, Data.t("title.note", {"v": Data.meta()["version"]}), T.FONT_BODY, 13, T.BONE_DIM, Vector2(96, 658))
 
 
@@ -499,7 +507,12 @@ func _build_game() -> void:
 		paused = not paused
 		_refresh())
 
+	_ritual = Ritual.new()
+	_ritual.host = self
+	_ritual.build_banner(_game)
 	_build_yacht()
+	_game.add_child(_ritual)
+	_ritual.setup(self)
 	_build_merge()
 
 	# 결과
@@ -878,6 +891,17 @@ func _debug_slider(col: VBoxContainer, key: String, lo: float, hi: float, step: 
 # ---------------------------------------------------------------- 흐름
 
 func _show_title() -> void:
+	var save := _load_save()
+	btn_continue.visible = not save.is_empty()
+	if not save.is_empty():
+		var per := int(Data.balance()["run"]["floorsPerMap"])
+		var f := int(save["floor"])
+		btn_continue.text = Data.t("title.continue", {"map": (f - 1) / per + 1, "floor": (f - 1) % per + 1})
+	# 주 버튼은 하나: 저장본이 있으면 이어하기가 주 버튼, 새로 시작은 아래 작은 버튼
+	T.style_button(btn_start, "small" if btn_continue.visible else "primary")
+	btn_start.position = Vector2(100, 548) if btn_continue.visible else Vector2(100, 464)
+	btn_start.text = Data.t("title.new") if btn_continue.visible else Data.t("title.start")
+	btn_start.add_theme_font_override("font", T.FONT_BODY_BOLD)
 	_title.visible = true
 	_game.visible = false
 	_arena.run = null
@@ -895,7 +919,21 @@ func _new_seed() -> int:
 
 
 func start_run() -> void:
-	run = Run.new(_new_seed())
+	_delete_save()
+	_begin(Run.new(_new_seed()))
+
+
+## 맵 첫 층에서 저장한 런을 이어 한다.
+func continue_run() -> void:
+	var save := _load_save()
+	if save.is_empty():
+		start_run()
+		return
+	_begin(Run.from_save(save))
+
+
+func _begin(r: Run) -> void:
+	run = r
 	_choice = -1
 	selected = -1
 	_acc = 0.0
@@ -908,6 +946,36 @@ func start_run() -> void:
 	_arena.dim = false
 	_arena.reset()
 	_refresh()
+
+
+## 저장은 계승 의식을 마친 직후(새 맵 첫 층 정비) 한 번. 한 번 플레이 = 맵 하나.
+func _save_run() -> void:
+	if run == null or not run.can_save():
+		return
+	var f := FileAccess.open(save_path, FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(run.to_save()))
+
+
+func _load_save() -> Dictionary:
+	if not FileAccess.file_exists(save_path):
+		return {}
+	var d = JSON.parse_string(FileAccess.get_file_as_string(save_path))
+	return d if d is Dictionary and d.has("seed") else {}
+
+
+func _delete_save() -> void:
+	if FileAccess.file_exists(save_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path))
+
+
+## 상점·계승 의식 카드에 쓰는 설치물 그림.
+func new_inst_mark(type: String) -> Control:
+	var m := InstMark.new()
+	m.kind = type
+	m.text = Data.t("inst.%s.mark" % type)
+	m.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return m
 
 
 func _pips(n: int, total: int) -> String:
@@ -934,7 +1002,7 @@ func _refresh() -> void:
 	_ver.text = Data.t("hud.seed", {"v": Data.meta()["version"], "seed": run.seed_value})
 	_ver.position = Vector2(848, 576)
 
-	var yacht_on := run.phase == "yacht"
+	var yacht_on := run.phase == "yacht" or run.phase == "ritual"  # 둘 다 전장을 덮는 화면
 	_sfx.music("casino" if yacht_on else ("battle" if run.phase == "battle" else "calm"))
 	_score.visible = not deploy and not yacht_on
 	_info.visible = not yacht_on
@@ -967,6 +1035,8 @@ func _refresh() -> void:
 		btn_speeds[i].add_theme_font_override("font", T.FONT_BODY_BOLD)
 	btn_pause.visible = not deploy and not yacht_on
 	_refresh_yacht()
+	_ritual.refresh()
+	_ritual.refresh_banner()
 	btn_pause.text = Data.t("hud.resume" if paused else "hud.pause")
 	_debug.visible = debug_on
 	_build_info()
@@ -974,6 +1044,8 @@ func _refresh() -> void:
 	_update_battle_hud()
 
 	var ended := run.phase in ["won", "lost", "over", "clear"]
+	if run.phase in ["over", "clear"]:
+		_delete_save()
 	_result.visible = ended
 	if ended:
 		var kind := "clear"
@@ -1002,6 +1074,8 @@ func _refresh() -> void:
 				for t: String in run.last_lost:
 					names.append(Data.t("unit.%s.name" % t))
 				lines.append(Data.t("result.lostUnits", {"names": ", ".join(names)}))
+			if run.is_boss_floor() and kind != "clear":
+				lines.append(Data.t("result.boss" if run.last_boss > 0 else "result.bossLost", {"g": run.last_boss, "e": int(r["bossEssence"]), "n": int(Data.balance()["ritual"]["slotsWipe" if run.boss_wipe else "slots"])}))
 			lines.append(Data.t("result.gold", {"gold": run.last_gold}) + " · " + Data.t("result.rolls", {"n": run.yacht_rolls()}))
 			lines.append(Data.t("result.pick" if run.can_take() else "result.benchFull"))
 		_result_body.text = "\n".join(lines)
@@ -1196,7 +1270,7 @@ func _build_yacht() -> void:
 		var kind_taken := run.yacht.kind() if run != null and run.yacht != null else "none"
 		var bet_taken := run.yacht.bet if run != null and run.yacht != null else 0
 		if run.yacht_take():
-			_sfx.play("jackpot" if (bet_taken > 0 and float(Data.balance()["yacht"]["jackpot"].get(kind_taken, 0)) >= 1.0) else ("coin" if kind_taken == "none" else "chips"))
+			_sfx.play("jackpot" if (bet_taken > 0 and run.jackpot_mult(kind_taken) >= 1.0) else ("coin" if kind_taken == "none" else "chips"))
 			_arena.reset()
 			_refresh())
 	var stop := Panel.new()
@@ -1270,11 +1344,10 @@ func _build_yacht() -> void:
 		var st := _label(row, "", T.FONT_BODY_BOLD, 12, T.GOLD_BRIGHT, Vector2(250, 6))
 		st.size = Vector2(74, 18)
 		st.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		var m := float(Data.balance()["yacht"]["jackpot"][k])
-		var mult := _label(row, Data.t("yacht.multNone") if m <= 0.0 else Data.t("yacht.mult", {"n": str(int(m)) if m == floorf(m) else str(m)}), T.FONT_BODY, 11, T.BONE_DIM, Vector2(230, 32))
+		var mult := _label(row, "", T.FONT_BODY, 11, T.BONE_DIM, Vector2(230, 32))
 		mult.size = Vector2(94, 16)
 		mult.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		_rows.append({"kind": k, "panel": row, "state": st})
+		_rows.append({"kind": k, "panel": row, "state": st, "mult": mult})
 
 
 func _bet(step: int) -> void:
@@ -1288,6 +1361,10 @@ func _refresh_yacht() -> void:
 	_yl.visible = on
 	if not on:
 		return
+	for row: Dictionary in _rows:  # 잭팟 배율은 퍽(도박사의 손)에 따라 바뀐다
+		var m := run.jackpot_mult(row["kind"])
+		(row["mult"] as Label).text = Data.t("yacht.multNone") if m <= 0.0 else Data.t("yacht.mult", {"n": str(int(m)) if m == floorf(m) else str(m)})
+	btn_take.text = Data.t("yacht.takeRitual" if run.is_boss_floor() and run.floor_no < int(Data.balance()["run"]["floors"]) else "yacht.take")
 	var y := run.yacht
 	_dice3d.sync(y.dice, y.held, y.rolled > 0)
 	var rolling := _dice3d.is_rolling()   # 구르는 동안에는 결과 글자를 숨긴다
@@ -1484,6 +1561,10 @@ func _drop_drag() -> void:
 
 func _on_arena_input(event: InputEvent) -> void:
 	if run == null or run.phase != "deploy":
+		return
+	if not run.map_intro.is_empty() and event is InputEventMouseButton and event.pressed:
+		run.map_intro = {}  # 새 맵 소개 띠는 아무 곳이나 누르면 접힌다
+		_refresh()
 		return
 	if event is InputEventMouseMotion:
 		var t := _target_at(event.position)
