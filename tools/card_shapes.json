@@ -1,0 +1,48 @@
+{
+"symbols": {
+"s-spade": {
+"viewBox": "0 0 100 100",
+"body": "<path d=\"M50 4C38 26 10 40 10 62c0 14 11 22 22 22 7 0 12-3 15-7-1 8-5 15-12 19h30c-7-4-11-11-12-19 3 4 8 7 15 7 11 0 22-8 22-22C90 40 62 26 50 4z\"/>"
+},
+"s-club": {
+"viewBox": "0 0 100 100",
+"body": "<path d=\"M50 6a19 19 0 0 0-17 27A19 19 0 1 0 45 66c-1 11-5 20-12 28h34c-7-8-11-17-12-28a19 19 0 1 0 12-33A19 19 0 0 0 50 6z\"/>"
+},
+"s-diamond": {
+"viewBox": "0 0 100 100",
+"body": "<path d=\"M50 4C40 22 26 38 12 50c14 12 28 28 38 46 10-18 24-34 38-46C74 38 60 22 50 4z\"/>"
+},
+"s-heart": {
+"viewBox": "0 0 100 100",
+"body": "<path d=\"M50 92C34 76 6 58 6 34 6 18 18 8 31 8c9 0 16 5 19 12 3-7 10-12 19-12 13 0 25 10 25 26 0 24-28 42-44 58z\"/>"
+},
+"orn": {
+"viewBox": "0 0 60 60",
+"body": "<g fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\"><path d=\"M4 30V8a4 4 0 0 1 4-4h22\"/><path d=\"M10 26c0-9 7-16 16-16\"/><path d=\"M14 4c0 6 4 10 10 10\"/><path d=\"M4 14c6 0 10 4 10 10\"/><circle cx=\"18\" cy=\"18\" r=\"2.6\" fill=\"currentColor\"/><path d=\"M30 4c4 0 6 3 6 6s-3 5-5 4\"/><path d=\"M4 30c0 4 3 6 6 6s5-3 4-5\"/></g>"
+},
+"emblem": {
+"viewBox": "0 0 200 260",
+"body": "<g fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><circle cx=\"100\" cy=\"112\" r=\"74\"/><circle cx=\"100\" cy=\"112\" r=\"66\" stroke-width=\"1\" opacity=\".6\"/><path d=\"M48 112c16-24 34-36 52-36s36 12 52 36c-16 24-34 36-52 36s-36-12-52-36z\"/><circle cx=\"100\" cy=\"112\" r=\"16\"/><rect x=\"92\" y=\"104\" width=\"16\" height=\"16\" rx=\"3\" fill=\"currentColor\" stroke=\"none\"/><circle cx=\"96\" cy=\"108\" r=\"1.8\" fill=\"#0a0807\" stroke=\"none\"/><circle cx=\"104\" cy=\"116\" r=\"1.8\" fill=\"#0a0807\" stroke=\"none\"/><path d=\"M100 30v10M100 184v10M18 112h10M172 112h10M42 54l7 7M151 163l7 7M158 54l-7 7M49 163l-7 7\"/><path d=\"M72 30l28-18 28 18\" /></g><text x=\"100\" y=\"236\" text-anchor=\"middle\" font-family=\"Cinzel\" font-weight=\"700\" font-size=\"30\" letter-spacing=\"6\" fill=\"currentColor\">LXXII</text>"
+},
+"sigil": {
+"viewBox": "0 0 200 200",
+"body": "<g fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><circle cx=\"100\" cy=\"100\" r=\"94\"/><circle cx=\"100\" cy=\"100\" r=\"80\" stroke-width=\"1\"/><polygon points=\"100,22 168,140 32,140\"/><polygon points=\"100,178 32,60 168,60\" stroke-width=\"1\"/><circle cx=\"100\" cy=\"100\" r=\"26\"/><path d=\"M100 74v52M74 100h52M82 82l36 36M118 82l-36 36\" stroke-width=\"1\"/></g>"
+}
+},
+"icons": {
+"chip": "<circle cx=\"50\" cy=\"50\" r=\"34\"/><circle cx=\"50\" cy=\"50\" r=\"20\"/><path d=\"M50 16v10M50 74v10M16 50h10M74 50h10M26 26l7 7M67 67l7 7M74 26l-7 7M33 67l-7 7\"/>",
+"dice": "<rect x=\"22\" y=\"22\" width=\"56\" height=\"56\" rx=\"10\"/><circle cx=\"36\" cy=\"36\" r=\"4\"/><circle cx=\"64\" cy=\"64\" r=\"4\"/><circle cx=\"50\" cy=\"50\" r=\"4\"/><path d=\"M78 34l8-6M78 66l8 4\"/>",
+"hand": "<path d=\"M34 86V46c0-4 6-4 6 0v18M40 60V30c0-4 6-4 6 0v28M46 56V24c0-4 6-4 6 0v32M52 58V30c0-4 6-4 6 0v38c6-10 12-14 16-10 2 2-8 16-14 26-4 6-8 8-16 8h-6c-6 0-10-4-10-8\"/>",
+"seal": "<circle cx=\"50\" cy=\"56\" r=\"28\"/><path d=\"M38 50l24 12M62 50L38 62\"/><path d=\"M50 28V12M42 14h16\"/>",
+"pin": "<path d=\"M50 88V54\"/><circle cx=\"50\" cy=\"34\" r=\"20\"/><circle cx=\"44\" cy=\"28\" r=\"5\"/>",
+"wall": "<path d=\"M14 78h72M14 62h72M14 46h72M14 30h72M28 30v16M56 30v16M42 46v16M70 46v16M28 62v16M56 62v16M14 30v48M86 30v48\"/>",
+"tar": "<path d=\"M20 70c10-8 20 6 30 0s20-8 30 0\"/><path d=\"M30 60c0-14 8-30 20-40 12 10 20 26 20 40a20 20 0 0 1-40 0z\"/>",
+"cage": "<path d=\"M20 84h60M24 84V30c0-10 12-18 26-18s26 8 26 18v54M38 84V20M50 84V12M62 84V20\"/>",
+"key": "<circle cx=\"34\" cy=\"40\" r=\"16\"/><path d=\"M46 50l34 34M66 70l8-8M74 78l8-8\"/>",
+"scroll": "<path d=\"M28 18h44v64H28z\"/><path d=\"M36 32h28M36 44h28M36 56h18\"/><path d=\"M58 70l8 8 12-16\"/>",
+"eye": "<path d=\"M10 50c14-20 26-28 40-28s26 8 40 28c-14 20-26 28-40 28S24 70 10 50z\"/><circle cx=\"50\" cy=\"50\" r=\"12\"/>",
+"coins": "<ellipse cx=\"50\" cy=\"74\" rx=\"26\" ry=\"8\"/><path d=\"M24 74V62M76 74V62\"/><ellipse cx=\"50\" cy=\"62\" rx=\"26\" ry=\"8\"/><path d=\"M24 62V50M76 62V50\"/><ellipse cx=\"50\" cy=\"50\" rx=\"26\" ry=\"8\"/><path d=\"M30 30l6-14 6 14M58 30l6-14 6 14\"/>",
+"seat": "<path d=\"M26 84V40c0-14 10-22 24-22s24 8 24 22v44\"/><path d=\"M26 60h48M18 84h64\"/>",
+"ace": "<rect x=\"26\" y=\"14\" width=\"48\" height=\"72\" rx=\"6\"/><path d=\"M40 62l10-28 10 28M43 54h14\"/>"
+}
+}

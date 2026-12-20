@@ -368,7 +368,7 @@ func step(dt: float) -> void:
 			u.elev_t = 0.0
 		match k:
 			"spikes":
-				if u.float_t <= 0.0 and not u.hazard:
+				if u.float_t <= 0.0 and not u.hazard and u.boss == 0:  # 보스는 가시를 밟아도 버틴다
 					u.spike_acc += float(u.max_hp) * float(t["spikes"]["dpsMaxHp"]) * dt
 					if u.spike_acc >= 1.0 and fmod(float(b.tick), rate * 0.5) < 1.0:
 						var dmg := int(u.spike_acc)

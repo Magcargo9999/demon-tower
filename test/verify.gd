@@ -50,6 +50,8 @@ func _initialize() -> void:
 	_check("맵 크기와 지형 11종: 맵마다 넓어짐, 층 배치 원칙, 칸마다 규칙", _check_terrain)
 	_check("10층 보스 벨보이장: 벨 기절·손님·마감 벨·보스 판정", _check_bellboy)
 	_check("시너지: 혈통 7·역할군 10, 같은 유닛 한 번, 왕관·도발·회복·은신·방어/저항", _check_synergy)
+	_check("72악마 엔진·변이·에픽·♦ 장비", _check_engines_gear)
+	_check("카드팩·전리품·장비 가방·변이 승급·소모품·서커스 설치물", _check_cards_items)
 
 	var rep := {}
 	_check("봇 %d판: 막힘과 오류 없음" % runs, func() -> String:
@@ -119,7 +121,7 @@ func _check_numbers() -> String:
 			_expect(u["hp"] > 0, "%s.hp가 0 이하" % k)
 			continue
 		for f: String in ["hp", "atk", "range", "atkCd", "move"]:
-			_expect(u[f] > 0, "%s.%s가 0 이하" % [k, f])
+			_expect(u[f] > 0 or (f == "move" and u.get("turret", false)), "%s.%s가 0 이하" % [k, f])
 		_expect(u["role"] in ["melee", "mid", "ranged"], k + ".role이 잘못됨")
 	var r: Dictionary = bal["run"]
 	var cells := {}
@@ -174,6 +176,12 @@ func _check_strings() -> String:
 		used["cls." + r] = true
 		for n: String in Data.balance()["lineage"]["roles"][r]:
 			used["rl.%s.%s" % [r, n]] = true
+	for ks: Array in Data.balance()["terrain"]["byMap"]:
+		for k: String in ks:
+			for f: String in ["name", "mark", "desc"]:
+				used["terrain.%s.%s" % [k, f]] = true
+	for k: String in ["float", "scale", "wind", "rotate", "crumble"]:
+		used["fx.terrain." + k] = true
 	for k: String in ["dmg.phys", "dmg.magic", "syn.axis.line", "syn.axis.role"]:
 		used[k] = true
 	for n in 4:
@@ -429,7 +437,7 @@ func _check_ritual() -> String:
 	run.yacht_roll()
 	_expect(run.yacht_take() and run.phase == "ritual", "보스 층 요트 뒤에 계승 의식이 열리지 않음")
 	_expect(run.ritual_slots == (int(rt["slotsWipe"]) if won and run.battle.wipe else int(rt["slots"])), "계승 칸 수가 틀림")
-	_expect(run.perk_offer.size() == int(Data.balance()["perks"]["offer"]), "퍽이 3개 나오지 않음")
+	_expect(run.perk_offer.is_empty() and (not won or run.pending_packs.size() >= int(Data.balance()["packs"]["vault"]["count"])), "퍽 상점 대신 간부 금고 팩이 들어오지 않음")
 	_expect(not run.can_finish_ritual() or run.roster.is_empty(), "유닛 없이 의식을 마칠 수 있음")
 	var ogre := -1
 	for i in run.roster.size():
@@ -448,8 +456,7 @@ func _check_ritual() -> String:
 			expect_e += Run.leftover_essence(run.roster[i]["type"])
 	_expect(lo["essence"] == expect_e and Run.leftover_essence("ogre") == 2 and Run.leftover_essence("hobgoblin") == 1 and Run.leftover_essence("goblin") == 0, "남긴 유닛의 정수 환산이 틀림")
 	var g0 := run.gold
-	var bought := run.buy_perk(0)
-	_expect(bought and run.gold == g0 - Run.perk_cost(run.perk_offer[0]) and not run.buy_perk(0), "퍽을 사거나 두 번 사지 못하게 하는 것이 틀림")
+	_expect(not run.buy_perk(0) and run.gold == g0, "없앤 퍽 상점에서 퍽을 삼")
 	var e0 := run.essence
 	var g1 := run.gold
 	var kept_n := 0
@@ -475,14 +482,15 @@ func _check_ritual() -> String:
 	_expect(pr.interest() == int(Data.balance()["perks"]["usuryInterestMax"]), "고리대금 이자 한도가 틀림")
 	var Pips := preload("res://src/logic/pips.gd")
 	_expect(Pips.combo([2, 3, 4])["kind"] != "straight" and Pips.combo([2, 3, 4], 3)["kind"] == "straight", "외길 숭배 스트레이트가 틀림")
-	return "칸 %d, 퍽 %s" % [run.ritual_slots, run.perks[0]]
+	return "칸 %d, 금고 팩 %d" % [run.ritual_slots, run.pending_packs.size()]
 
 
 func _check_installs() -> String:
 	var Battle := preload("res://src/logic/battle.gd")
 	var types: Dictionary = Data.balance()["installs"]["types"]
 	var run := Run.new(21)
-	_expect(run.shop.size() == int(Data.balance()["installs"]["shopSlots"]) and run.shop[0] != run.shop[1], "상점 진열이 2개의 서로 다른 설치물이 아님")
+	_expect(run.shop.size() == int(Data.balance()["installs"]["shopSlots"]), "설치물 진열 수가 밸런스와 다름(카드팩으로만 얻음)")
+	run.shop = ["spikes", "tower"]  # 아래는 설치 규칙 검사용 진열
 	for e in run.enemies:
 		_expect(int(e["intel"]) >= 1 and int(e["intel"]) <= 10, "적 지능이 1~10이 아님")
 	run.gold = 0
@@ -691,6 +699,59 @@ func _check_role_move() -> String:
 	return ""
 
 
+func _check_engines_gear() -> String:
+	var Battle := preload("res://src/logic/battle.gd")
+	var Gear := preload("res://src/logic/gear.gd")
+	var Pips := preload("res://src/logic/pips.gd")
+	var tr := int(Data.balance()["battle"]["tickRate"])
+	var caps: Dictionary = Data.balance()["engineCaps"]
+	# 서열 배율: 왕 체력이 총재의 2배를 넘지 않는다(성능 차이 크지 않게)
+	var units: Dictionary = Data.balance()["units"]
+	_expect(float(units["paimon"]["hp"]) < float(units["buer"]["hp"]) * 2.0, "왕과 총재 능력치 차이가 너무 큼")
+	# 장비: 재료 둘 → 완성, 3칸, 눈 맞춤 1.5배, 계승 때 재료로 풀림
+	_expect(Gear.attach(["m1"], "m3") == ["c13"], "재료 둘이 완성 장비가 되지 않음")
+	_expect(Gear.attach(["c11", "c22", "c33"], "c44").is_empty(), "장비 칸 3을 넘어 붙음")
+	_expect(is_equal_approx(float(Gear.stats(["m6"], 6)["atk"]), 0.15 * float(Gear.data()["eyeMatch"])), "눈 맞춤 배율이 안 들어감")
+	_expect(Gear.unpack(["c25", "m4"]) == ["m2", "m5", "m4"], "완성 장비가 재료로 풀리지 않음")
+	_expect((Gear.data()["items"] as Dictionary).size() == 21 and (Gear.data()["materials"] as Dictionary).size() == 6, "재료 6·완성 21이 아님")
+	# 와일드 눈: 뼈 딜러가 페어를 트리플로
+	_expect(Pips.combo([3, 3, -1])["kind"] == "triple", "와일드 눈이 족보에서 아무 눈으로 치지 않음")
+	var bd := Battle.new(1, [_u("epic_dealer", 1.5, 1.5, 7, 0), _u("goblin", 1.5, 2.5, 3, 4), _u("goblin", 1.5, 3.5, 3, 4)], [_u("goblin", 10.5, 2.5, 2)])
+	_expect(bd.combo["kind"] == "triple", "뼈 딜러가 편성 족보에 와일드로 들지 않음: " + str(bd.combo))
+	# 파이몬 무한 시전: 버퍼 버프를 받을 때마다 쿨이 줄고, 최소 cdMin
+	var bp := Battle.new(2, [_u("paimon", 2.5, 2.5, 8), _u("piper", 1.5, 1.5, 5), _u("drummer", 1.5, 3.5, 5), _u("bandmaster", 0.5, 2.5, 5)], [_u("furgiant", 10.5, 2.5, 2)])
+	var base := bp.units[0].skill_base
+	var engine_n := 0
+	for i in tr * 12:
+		bp.step()
+		for e in bp.events:
+			if e["type"] == "engine" and int(e["id"]) == 0:
+				engine_n = maxi(engine_n, int(e["n"]))
+	_expect(engine_n >= 2, "파이몬 무한 시전 중첩이 쌓이지 않음(%d)" % engine_n)
+	_expect(bp.units[0].skill_cd >= float(caps["cdMin"]) - 0.001 and bp.units[0].skill_cd >= base * (1.0 - float(caps["cdrMax"])) - 0.001, "쿨 바닥을 넘어 줄어듦")
+	# 엘리고스: 같은 줄 아군이 시작에 함께 돌격
+	var be := Battle.new(3, [_u("eligos", 1.5, 2.5, 8), _u("goblin", 0.5, 2.5, 3), _u("goblin", 0.5, 4.5, 3)], [_u("goblin", 10.5, 2.5, 2)])
+	_expect(be.units[1].x > 1.5 and be.units[2].x < 1.0, "엘리고스 돌격이 같은 줄 아군에게만 걸리지 않음")
+	# 장비가 능력치에 들어간다: 선봉 투구 체력, 파멸 칼날 공격
+	var g0 := _u("goblin", 1.5, 2.5, 3, 1)
+	var g1 := _u("goblin", 1.5, 2.5, 3, 1)
+	g1["gear"] = ["m1", "m6"]
+	var b0 := Battle.new(4, [g0], [_u("goblin", 10.5, 2.5, 2)])
+	var b1 := Battle.new(4, [g1], [_u("goblin", 10.5, 2.5, 2)])
+	_expect(b1.units[0].max_hp > b0.units[0].max_hp and b1.units[0].atk > b0.units[0].atk, "장비가 능력치에 안 들어감")
+	# 무덤 해골: 뼈 잡몹을 부른다, 룰렛 마녀: 룰렛 이벤트
+	var bg := Battle.new(5, [_u("skeleton_grave", 2.5, 2.5, 6), _u("epic_roulette", 1.5, 1.5, 7)], [_u("hobgoblin", 6.5, 2.5, 2), _u("hobgoblin", 6.5, 3.5, 2)])
+	var seen := {}
+	for i in tr * 15:
+		bg.step()
+		for e in bg.events:
+			seen[e["type"]] = true
+		if bg.result != "":
+			break
+	_expect(seen.has("summon") and seen.has("roulette"), "무덤 해골 소환·룰렛 마녀 룰렛이 안 나옴: %s" % str(seen.keys()))
+	return "엔진 중첩 최대 %d, 쿨 %.1f→%.1f초" % [engine_n, base, bp.units[0].skill_cd]
+
+
 func _check_synergy() -> String:
 	var Battle := preload("res://src/logic/battle.gd")
 	var lg: Dictionary = Data.balance()["lineage"]
@@ -704,7 +765,7 @@ func _check_synergy() -> String:
 			continue
 		_expect((lg["lines"] as Dictionary).has(str(d.get("line", ""))), "혈통 없음: " + t)
 		var rs: Array = d.get("roles", [])
-		_expect(rs.size() == (2 if d.get("named", false) else 1), "역할군 수가 맞지 않음: " + t)
+		_expect(rs.size() == (2 if d.get("named", false) or d.get("epic", false) else 1), "역할군 수가 맞지 않음: " + t)
 	# 같은 유닛 두 마리는 하나로 센다
 	var c := Battle.synergy_count([{"type": "goblin"}, {"type": "goblin"}, {"type": "hobgoblin"}])
 	_expect(int(c["goblin"]["n"]) == 2 and int(c["goblin"]["level"]) == 2, "같은 유닛을 두 번 셈")
@@ -1027,7 +1088,7 @@ func _check_shop_demons() -> String:
 	for id: String in Data.balance()["demons"]["types"]:
 		var mats: Array = Data.balance()["demons"]["types"][id]["mats"]
 		for mt: String in mats:
-			_expect(units.has(mt), "72악마 %s의 재료 %s가 units에 없음" % [id, mt])
+			_expect(units.has(mt) or mt == "*tier2", "72악마 %s의 재료 %s가 units에 없음" % [id, mt])
 		var sorted_mats: Array = mats.duplicate()
 		sorted_mats.sort()
 		var key := str(sorted_mats)
@@ -1163,9 +1224,110 @@ func _check_battle() -> String:
 		pick.tick()
 	if pick.phase == "won":
 		var n := pick.roster.size()
-		_expect(pick.choices.size() == int(Data.balance()["run"]["rewardChoices"]), "3택 1 선택지 수가 틀림")
+		_expect(pick.choices.size() == int(Data.balance()["run"]["rewardChoices"]), "전리품 카드 수가 틀림")
+		for c: Dictionary in pick.choices:
+			_expect(c["kind"] != "unit" and int(c["rarity"]) < 2, "전리품에 유닛이나 에픽이 나옴: %s" % str(c))
 		_expect(not pick.pick_reward(9), "없는 선택지를 고를 수 있음")
-		_expect(pick.pick_reward(0) and pick.roster.size() == n + 1 and pick.roster[n]["c"] == -1, "고른 유닛이 대기석에 들어가지 않음")
-		_expect(not pick.pick_reward(1), "3택 1에서 두 번 고를 수 있음")
+		_expect(pick.pick_reward(0) and pick.roster.size() == n, "전리품을 고르지 못하거나 유닛이 늘어남")
+		_expect(not pick.pick_reward(1), "전리품을 두 번 고를 수 있음")
 	_expect(respawns == 0, "퍼즐식인데 판 중에 부활함(%d번)" % respawns)
 	return "40판: " + ", ".join(kinds.keys())
+
+
+
+func _check_cards_items() -> String:
+	var Gear := preload("res://src/logic/gear.gd")
+	var Battle := preload("res://src/logic/battle.gd")
+	var Cards := preload("res://src/logic/cards.gd")
+	var Rng := preload("res://src/logic/rng.gd")
+	var run := Run.new(77)
+	var n0 := run.roster.size()
+	_expect(run.pending_packs.size() == int(Data.balance()["packs"]["start"]["count"]), "시작 팩 수가 틀림")
+	var first := run.open_pending()
+	_expect(int(first["rarity"]) == 2 and first["kind"] == "unit" and Run.is_epic(first["id"]), "시작 팩 첫 장이 에픽 기물이 아님: %s" % str(first))
+	_expect(run.roster.size() == n0 + 1 and run.roster[-1]["c"] == -1, "에픽이 대기석에 안 들어감")
+	var ep := run.roster.size() - 1
+	_expect(run.contract_cost(ep) == int(Data.balance()["epics"]["contractCost"]) and not run.can_melt(ep), "에픽 혼 계약 값이나 녹이기 금지가 틀림")
+	# 천장과 황금 칩
+	run.gold = 999
+	run.pity = int(Data.balance()["packs"]["pity"]) - 1
+	_expect(int(run.buy_pack()["rarity"]) == 2 and run.pity == 0, "천장에서 에픽이 안 나옴")
+	run.golden_chip = true
+	_expect(int(run.buy_pack()["rarity"]) == 2 and not run.golden_chip, "황금 칩이 에픽을 확정하지 않음")
+	run.buy_pack()
+	_expect(not run.can_buy_pack() and not run.buy_pack().is_empty() == false, "층당 팩 한도를 넘어 삼")
+	# 카드 통계: 상점 팩 2000장, 전리품 300번
+	var kinds := {}
+	var epics := 0
+	var roll := Rng.new(5)
+	for k in 2000:
+		var c := Cards.pack_card(roll, Cards._rarity(roll, Data.balance()["packs"]["rarity"]), [], [])
+		kinds[c["kind"]] = int(kinds.get(c["kind"], 0)) + 1
+		_expect(Cards.kind_of(c["id"]) != "", "모르는 카드 키 %s" % c["id"])
+		if int(c["rarity"]) == 2:
+			epics += 1
+	for k in 300:
+		for c: Dictionary in Cards.loot(roll, 3, [], ["tower"]):
+			_expect(c["kind"] != "unit" and c["id"] != "tower", "전리품에 유닛이나 금지 카드가 나옴")
+	# 둘 곳이 없으면 정수
+	var full := Run.new(78)
+	for k in int(Gear.data()["carry"]):
+		full.items.append("smoke")
+	var e0 := full.essence
+	var got := full.gain_card(Cards.card("item", "plus", 0))
+	_expect(int(got["essence"]) >= 1 and full.essence == e0 + int(got["essence"]) and full.items.size() == int(Gear.data()["carry"]), "소모품 칸이 찼는데 정수로 안 바뀜")
+	full.perks.append("twin")
+	_expect(int(full.gain_card(Cards.card("perk", "twin", 1))["essence"]) == int(Data.balance()["packs"]["perkDupEssence"]), "겹친 퍽이 정수로 안 바뀜")
+	# 장비 가방: 붙이기·합치기·녹이면 돌려받기
+	var g := Run.new(79)
+	g.gear_bag.append("m6")
+	g.gear_bag.append("m2")
+	_expect(g.attach_gear(0, 0) == ["m6"] and g.attach_gear(0, 0) == ["c26"], "재료 둘이 완성 장비로 안 합쳐짐")
+	g.roster.append(Run._unit("goblin", 3, -1, 0))
+	g.roster[0]["c"] = -1
+	g.roster[0]["r"] = 1
+	_expect(g.melt(0) and g.gear_bag == ["c26"], "녹인 유닛의 장비가 가방으로 안 돌아옴: %s" % str(g.gear_bag))
+	# 변이 승급: 처치 8 이상 고블린이면 선택지에 피맛 홉고블린, 홉고블린+아크데블 = 데블고블린
+	var m := Run.new(80)
+	m.roster = [Run._unit("goblin", 2, 0, 0), Run._unit("goblin", 2, 0, 1), Run._unit("hobgoblin", 1, 1, 0), Run._unit("archdevil", 4, 1, 1)]
+	_expect(m.merge_options(0, 1) == ["hobgoblin"], "조건 없이 변이가 뜸")
+	m.roster[0]["kills"] = 9
+	_expect(m.merge_options(0, 1) == ["hobgoblin", "goblin_blood"], "처치 8 넘은 고블린에 변이 선택지가 없음: %s" % str(m.merge_options(0, 1)))
+	_expect(m.merge(0, 1, 0, "goblin_blood") and m.roster[0]["type"] == "goblin_blood", "변이를 골랐는데 일반이 나옴")
+	var hi := -1
+	var ai := -1
+	for i in m.roster.size():
+		if m.roster[i]["type"] == "hobgoblin":
+			hi = i
+		if m.roster[i]["type"] == "archdevil":
+			ai = i
+	_expect(Run.merge_result("hobgoblin", "archdevil") == "devilgoblin" and m.merge(hi, ai, 1) and m.roster.any(func(u: Dictionary) -> bool: return u["type"] == "devilgoblin"), "홉고블린+아크데블이 데블고블린이 안 됨")
+	_expect(Run.merge_result("goblin_blood", "hobgoblin") == "ogre" and Run.merge_result("devilgoblin", "hobgoblin") == "ogre" and Run.merge_result("skeleton_grave", "skeleton_grave") == "deathknight", "변이 → 상급 승급 길이 틀림")
+	_expect(Run.merge_result("epic_chip", "epic_chip") == "", "에픽이 승급됨")
+	# 요트 아이템
+	var y := Run.new(81)
+	y.start_battle()
+	while y.phase == "battle":
+		y.tick()
+	y.to_yacht()
+	y.items.append("plus")
+	y.items.append("hand")
+	y.items.append("mirror")
+	var r0: int = y.yacht.rolls_left
+	_expect(not y.use_yacht_item(1, 0, 6), "굴리기 전에 손 아이템이 써짐")
+	_expect(y.use_yacht_item(0) and y.yacht.rolls_left == r0 + 1, "더한 패가 굴림을 안 늘림")
+	y.yacht_roll()
+	_expect(y.use_yacht_item(0, 2, 6) and y.yacht.dice[2] == 6 and y.items == ["mirror"], "마술사의 손이 눈을 안 바꿈")
+	y.yacht.dice = [2, 2, 2, 5, 1]
+	y.yacht.twoface = 3
+	_expect(y.yacht.kind() == "fullhouse", "두 얼굴 주사위 풀하우스가 안 됨: %s" % y.yacht.kind())
+	# 전투 소모품·서커스 설치물
+	var allies := [{"type": "skeleton", "x": 1.5, "y": 2.5, "pip": 1}]
+	var bt := Battle.new(9, allies, [{"type": "goblin", "x": 9.5, "y": 2.5}], [{"type": "wall", "c": 3, "r": 2}, {"type": "tar", "c": 5, "r": 2}])
+	_expect(bt.units.any(func(u) -> bool: return u.type == "wall" and u.structure and u.team == 0), "돌벽이 구조물로 안 섬")
+	bt.use_items(["holy", "smoke"])
+	_expect(bt.holy_left == 1 and bt.units[0].stealth > 0.0, "성수병·연막탄이 안 먹음")
+	var kinds_txt := []
+	for k in kinds:
+		kinds_txt.append("%s %d" % [k, kinds[k]])
+	return "팩 2000장: %s, 에픽 %d" % [", ".join(kinds_txt), epics]

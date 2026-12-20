@@ -6,6 +6,7 @@ const Rng := preload("res://src/logic/rng.gd")
 const Run := preload("res://src/logic/run.gd")
 const Data := preload("res://src/data.gd")
 const Yacht := preload("res://src/logic/yacht.gd")
+const Gear := preload("res://src/logic/gear.gd")
 
 
 static func play_run(run_seed: int) -> Dictionary:
@@ -56,7 +57,32 @@ static func play_run(run_seed: int) -> Dictionary:
 				run.move_unit(i, -1, rng.int_below(Run.bench_slots()))
 			else:
 				run.move_unit(i, rng.int_below(run.deploy_cols()), rng.int_below(run.field_h()))
-		# 같은 유닛이 있으면 합친다(남길 눈은 첫째 후보).
+		# 카드팩: 받아 둔 무료 팩을 까고, 돈이 넉넉하면 상점 팩을 산다. ♦ 장비는 아무 유닛에나 붙이고, 전투 소모품은 가끔 골라 둔다.
+		while not run.pending_packs.is_empty():
+			if run.open_pending().is_empty():
+				out["problems"].append("%d층: 무료 팩을 깔 수 없음" % run.floor_no)
+				break
+			out["packs"] = int(out.get("packs", 0)) + 1
+		while rng.int_below(2) == 0 and run.can_buy_pack() and run.gold >= run.pack_cost() + 10:
+			var g0 := run.gold
+			var c := run.buy_pack()
+			if c.is_empty() or run.gold != g0 - run.pack_cost():
+				out["problems"].append("%d층: 팩 값이 맞지 않음" % run.floor_no)
+			out["packs"] = int(out.get("packs", 0)) + 1
+			if int(c.get("rarity", 0)) >= 2:
+				out["epics"] = int(out.get("epics", 0)) + 1
+		for gi in range(run.gear_bag.size() - 1, -1, -1):
+			var tgt := rng.int_below(run.roster.size())
+			if run.can_attach(gi, tgt):
+				var n0: int = run.roster[tgt].get("gear", []).size()
+				var res := run.attach_gear(gi, tgt)
+				if res.size() > int(Gear.data()["slots"]) or res.size() < n0:
+					out["problems"].append("%d층: 장비 칸이 이상함 %s" % [run.floor_no, str(res)])
+				out["gear"] = int(out.get("gear", 0)) + 1
+		for ii in run.items.size():
+			if Run.is_battle_item(run.items[ii]) and not run.is_armed(ii) and rng.int_below(3) == 0:
+				run.toggle_arm(ii)
+		# 같은 유닛이 있으면 합친다(남길 눈은 첫째 후보, 변이가 있으면 반쯤 고른다).
 		var merged := true
 		while merged:
 			merged = false
@@ -65,7 +91,11 @@ static func play_run(run_seed: int) -> Dictionary:
 					if not merged and run.can_merge(ia, ib):
 						var pv := run.merge_preview(ia, ib)
 						var keep: int = pv["choose"][0] if not pv["choose"].is_empty() else 0
-						if not run.merge(ia, ib, keep):
+						var opts: Array = pv["options"]
+						var pick: String = opts[-1] if opts.size() > 1 and rng.int_below(2) == 0 else opts[0]
+						if pick != opts[0]:
+							out["mutations"] = int(out.get("mutations", 0)) + 1
+						if not run.merge(ia, ib, keep, pick):
 							out["problems"].append("%d층: 승급이 거절됨" % run.floor_no)
 						merged = true
 		_exchange(run, out)
@@ -134,6 +164,11 @@ static func play_run(run_seed: int) -> Dictionary:
 			run.yacht.set_bet(rng.int_below(3), run.gold)
 			if not run.yacht_roll():
 				out["problems"].append("%d층: 요트를 굴릴 수 없음" % run.floor_no)
+			for ii in range(run.items.size() - 1, -1, -1):  # 요트 아이템은 보이면 쓴다
+				if run.can_use_yacht_item(ii):
+					var brand_u := rng.int_below(run.roster.size())
+					if run.use_yacht_item(ii, rng.int_below(5), 1 + rng.int_below(6), brand_u):
+						out["yachtItems"] = int(out.get("yachtItems", 0)) + 1
 			while run.yacht.can_roll() and Yacht.best(run.yacht.dice) in ["none", "triple"]:
 				for i in 5:
 					if run.yacht.dice.count(run.yacht.dice[i]) >= 2 and not run.yacht.held[i]:
@@ -162,6 +197,10 @@ static func play_run(run_seed: int) -> Dictionary:
 							break
 				if run.keep.size() > run.ritual_slots:
 					out["problems"].append("%d층: 계승 칸을 넘게 골랐음" % run.floor_no)
+				while not run.pending_packs.is_empty():
+					if run.open_pending().is_empty():
+						break
+					out["packs"] = int(out.get("packs", 0)) + 1
 				for i in run.perk_offer.size():
 					if rng.int_below(3) == 0:
 						run.buy_perk(i)

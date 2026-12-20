@@ -3,11 +3,23 @@ extends RefCounted
 ## 출전 유닛마다 대표 눈 1개를 세고, 그 눈들로 만들 수 있는 가장 높은 족보 하나가 전투 내내 켜진다.
 
 const Data := preload("res://src/data.gd")
+const RANK := ["none", "pair", "triple", "straight", "fullhouse", "yacht"]
 
 
 ## 눈 목록으로 족보를 찾는다. {"kind": "none"|"pair"|"triple"|"fullhouse"|"straight"|"yacht", "p": 눈, "q": 둘째 눈}
 ## straight_len이 0보다 크면 스트레이트 길이를 그 값으로 본다(퍽 "외길 숭배").
 static func combo(pips: Array, straight_len: int = 0) -> Dictionary:
+	# 와일드 눈(-1, 뼈 딜러·예언자의 주사위)은 1~6 중 가장 높은 족보가 되는 눈으로 친다.
+	var wild := pips.find(-1)
+	if wild >= 0:
+		var best := {"kind": "none", "p": 0, "q": 0}
+		for v in range(1, 7):
+			var trial := pips.duplicate()
+			trial[wild] = v
+			var c := combo(trial, straight_len)
+			if RANK.find(c["kind"]) > RANK.find(best["kind"]) or (c["kind"] == best["kind"] and int(c["p"]) > int(best["p"])):
+				best = c
+		return best
 	var counts := {}
 	for p in pips:
 		if int(p) > 0:  # 눈 없는 유닛(0)은 족보에 들지 않는다

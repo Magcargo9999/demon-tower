@@ -734,8 +734,8 @@
     },
     "buer": {
       "role": "mid",
-      "hp": 640,
-      "atk": 46,
+      "hp": 633,
+      "atk": 41,
       "range": 2.6,
       "atkCd": 0.9,
       "move": 2.2,
@@ -762,8 +762,8 @@
     },
     "malphas": {
       "role": "melee",
-      "hp": 1100,
-      "atk": 50,
+      "hp": 1145,
+      "atk": 48,
       "range": 1.0,
       "atkCd": 0.7,
       "move": 2.6,
@@ -789,8 +789,8 @@
     },
     "amon": {
       "role": "ranged",
-      "hp": 900,
-      "atk": 64,
+      "hp": 780,
+      "atk": 58,
       "range": 4.6,
       "atkCd": 1.0,
       "move": 1.9,
@@ -819,8 +819,8 @@
     },
     "eligos": {
       "role": "melee",
-      "hp": 1700,
-      "atk": 78,
+      "hp": 1383,
+      "atk": 58,
       "range": 1.0,
       "atkCd": 0.7,
       "move": 2.8,
@@ -848,8 +848,8 @@
     },
     "barbatos": {
       "role": "ranged",
-      "hp": 1300,
-      "atk": 84,
+      "hp": 870,
+      "atk": 65,
       "range": 4.6,
       "atkCd": 1.0,
       "move": 1.9,
@@ -876,8 +876,8 @@
     },
     "paimon": {
       "role": "mid",
-      "hp": 2600,
-      "atk": 110,
+      "hp": 844,
+      "atk": 55,
       "range": 2.6,
       "atkCd": 0.9,
       "move": 2.2,
@@ -961,9 +961,372 @@
       "def": 2,
       "res": 2
     },
-    "chipmine": {
+    "devilgoblin": {
+      "role": "mid",
+      "hp": 407,
+      "atk": 32,
+      "range": 2.6,
+      "atkCd": 1.0,
+      "move": 1.9,
+      "skill": {
+        "cd": 7.0,
+        "mult": 1.0,
+        "kind": "turret",
+        "minion": "fireturret",
+        "minionSec": 10.0
+      },
+      "tier": 1,
+      "line": "goblin",
+      "int": 6,
+      "roles": [
+        "engineer"
+      ],
+      "dmg": "magic",
+      "def": 5,
+      "res": 12,
+      "lines": [
+        "goblin",
+        "devil"
+      ],
+      "mutation": true
+    },
+    "goblin_blood": {
       "role": "melee",
-      "hp": 60,
+      "hp": 529,
+      "atk": 28,
+      "range": 1.0,
+      "atkCd": 0.7,
+      "move": 3.0,
+      "skill": {
+        "cd": 5.0,
+        "mult": 2.4,
+        "kind": "leap",
+        "reach": 4.5,
+        "killHeal": 0.2
+      },
+      "tier": 1,
+      "line": "goblin",
+      "next": "ogre",
+      "int": 5,
+      "roles": [
+        "assassin"
+      ],
+      "dmg": "phys",
+      "def": 10,
+      "res": 6,
+      "mutation": true
+    },
+    "skeleton_grave": {
+      "role": "mid",
+      "hp": 306,
+      "atk": 25,
+      "range": 2.6,
+      "atkCd": 0.9,
+      "move": 2.2,
+      "skill": {
+        "cd": 6.0,
+        "mult": 1.2,
+        "kind": "grave",
+        "minion": "bone",
+        "minionSec": 6.0,
+        "max": 2
+      },
+      "tier": 1,
+      "line": "skeleton",
+      "next": "deathknight",
+      "int": 6,
+      "roles": [
+        "summoner"
+      ],
+      "dmg": "magic",
+      "def": 16,
+      "res": 6,
+      "mutation": true
+    },
+    "fireturret": {
+      "role": "mid",
+      "hp": 160,
+      "atk": 18,
+      "range": 2.0,
+      "atkCd": 0.8,
+      "move": 0.0,
+      "skill": {
+        "cd": 99.0,
+        "mult": 1.0
+      },
+      "tier": 0,
+      "line": "",
+      "int": 1,
+      "art": "devil",
+      "minion": true,
+      "turret": true,
+      "burnSec": 2.0,
+      "burnDps": 0.4,
+      "roles": [],
+      "dmg": "magic",
+      "def": 6,
+      "res": 6
+    },
+    "epic_chip": {
+      "role": "melee",
+      "hp": 1049,
+      "atk": 44,
+      "range": 1.0,
+      "atkCd": 0.9,
+      "move": 2.3,
+      "skill": {
+        "cd": 5.0,
+        "mult": 2.0,
+        "kind": "leap",
+        "reach": 3.5
+      },
+      "tier": 2,
+      "line": "goblin",
+      "int": 7,
+      "roles": [
+        "bruiser",
+        "marksman"
+      ],
+      "dmg": "phys",
+      "res": 12,
+      "epic": true,
+      "pip": 1,
+      "def": 12,
+      "killGold": 1,
+      "killAtkStack": 0.01,
+      "body": "small"
+    },
+    "epic_boss": {
+      "role": "melee",
+      "hp": 1049,
+      "atk": 44,
+      "range": 1.0,
+      "atkCd": 0.9,
+      "move": 2.3,
+      "skill": {
+        "cd": 5.0,
+        "mult": 1.8,
+        "kind": "charge",
+        "dash": 3.0,
+        "stun": 0.8,
+        "knock": 1.0
+      },
+      "tier": 2,
+      "line": "goblin",
+      "int": 7,
+      "roles": [
+        "tank",
+        "control"
+      ],
+      "dmg": "phys",
+      "res": 12,
+      "epic": true,
+      "pip": 2,
+      "def": 12,
+      "absorbPact": 0.5,
+      "body": "brute"
+    },
+    "epic_dealer": {
+      "role": "mid",
+      "hp": 580,
+      "atk": 38,
+      "range": 2.6,
+      "atkCd": 0.9,
+      "move": 2.3,
+      "skill": {
+        "cd": 7.0,
+        "mult": 1.0,
+        "kind": "buff",
+        "radius": 99.0,
+        "sec": 5.0,
+        "haste": 0.12,
+        "power": 0.12
+      },
+      "tier": 2,
+      "line": "skeleton",
+      "int": 7,
+      "roles": [
+        "buffer",
+        "mage"
+      ],
+      "dmg": "magic",
+      "res": 12,
+      "epic": true,
+      "pip": 0,
+      "def": 12,
+      "wildPip": true,
+      "body": "humanoid"
+    },
+    "epic_keeper": {
+      "role": "melee",
+      "hp": 1049,
+      "atk": 44,
+      "range": 1.0,
+      "atkCd": 0.9,
+      "move": 2.3,
+      "skill": {
+        "cd": 5.0,
+        "mult": 1.6,
+        "kind": "taunt",
+        "radius": 2.0,
+        "sec": 3.0,
+        "cut": 0.3
+      },
+      "tier": 2,
+      "line": "skeleton",
+      "int": 7,
+      "roles": [
+        "tank",
+        "engineer"
+      ],
+      "dmg": "phys",
+      "res": 12,
+      "epic": true,
+      "pip": 4,
+      "def": 12,
+      "deathTrap": "spikes",
+      "body": "brute"
+    },
+    "epic_roulette": {
+      "role": "ranged",
+      "hp": 660,
+      "atk": 49,
+      "range": 4.2,
+      "atkCd": 0.9,
+      "move": 2.3,
+      "skill": {
+        "cd": 5.5,
+        "mult": 2.0,
+        "kind": "roulette",
+        "stun": 1.2,
+        "heal": 0.15
+      },
+      "tier": 2,
+      "line": "devil",
+      "int": 7,
+      "roles": [
+        "mage",
+        "buffer"
+      ],
+      "dmg": "magic",
+      "res": 12,
+      "epic": true,
+      "pip": 5,
+      "def": 12,
+      "body": "humanoid"
+    },
+    "epic_ledger": {
+      "role": "ranged",
+      "hp": 660,
+      "atk": 49,
+      "range": 4.2,
+      "atkCd": 0.9,
+      "move": 2.3,
+      "skill": {
+        "cd": 6.0,
+        "mult": 2.2,
+        "kind": "fire",
+        "behind": 1.0,
+        "burnSec": 3.0,
+        "burnDps": 0.35
+      },
+      "tier": 2,
+      "line": "devil",
+      "int": 7,
+      "roles": [
+        "mage",
+        "control"
+      ],
+      "dmg": "magic",
+      "res": 12,
+      "epic": true,
+      "pip": 6,
+      "def": 12,
+      "pierceShield": true,
+      "clearSeize": true,
+      "body": "brute"
+    },
+    "astaroth": {
+      "role": "mid",
+      "hp": 765,
+      "atk": 50,
+      "range": 2.6,
+      "atkCd": 0.8,
+      "move": 2.3,
+      "skill": {
+        "cd": 6.0,
+        "mult": 2.2,
+        "kind": "spear",
+        "pierce": 3,
+        "len": 2.5
+      },
+      "tier": 3,
+      "line": "goblin",
+      "int": 8,
+      "named": true,
+      "roles": [
+        "buffer",
+        "bruiser"
+      ],
+      "dmg": "phys",
+      "def": 16,
+      "res": 16,
+      "sealed": true
+    },
+    "agares": {
+      "role": "melee",
+      "hp": 1383,
+      "atk": 58,
+      "range": 1.0,
+      "atkCd": 0.8,
+      "move": 2.3,
+      "skill": {
+        "cd": 4.5,
+        "mult": 2.2,
+        "kind": "charge",
+        "dash": 3.0,
+        "stun": 0.8,
+        "knock": 1.0,
+        "quake": 1.2,
+        "quakeMult": 0.8
+      },
+      "tier": 3,
+      "line": "skeleton",
+      "int": 8,
+      "named": true,
+      "roles": [
+        "control",
+        "tank"
+      ],
+      "dmg": "phys",
+      "def": 16,
+      "res": 16,
+      "sealed": true
+    },
+    "wall": {
+      "role": "melee",
+      "hp": 700,
+      "atk": 1,
+      "range": 0.5,
+      "atkCd": 99,
+      "move": 0.01,
+      "skill": {
+        "cd": 99,
+        "mult": 1.0
+      },
+      "tier": 0,
+      "minion": true,
+      "structure": true,
+      "install": true,
+      "int": 1,
+      "roles": [],
+      "dmg": "phys",
+      "def": 30,
+      "res": 30
+    },
+    "cage": {
+      "role": "melee",
+      "hp": 400,
       "atk": 0,
       "range": 0.0,
       "atkCd": 99,
@@ -982,9 +1345,9 @@
       "def": 0,
       "res": 0
     },
-    "cage": {
+    "chipmine": {
       "role": "melee",
-      "hp": 400,
+      "hp": 60,
       "atk": 0,
       "range": 0.0,
       "atkCd": 99,
@@ -1066,6 +1429,27 @@
       "dmg": "phys",
       "def": 0,
       "res": 0
+    },
+    "bars": {
+      "role": "melee",
+      "hp": 450,
+      "atk": 1,
+      "range": 0.5,
+      "atkCd": 99,
+      "move": 0.01,
+      "skill": {
+        "cd": 99,
+        "mult": 1.0
+      },
+      "tier": 0,
+      "minion": true,
+      "structure": true,
+      "install": true,
+      "int": 1,
+      "roles": [],
+      "dmg": "phys",
+      "def": 20,
+      "res": 40
     }
   },
   "pips": {
@@ -1224,7 +1608,7 @@
       4,
       5
     ],
-    "shopSlots": 2,
+    "shopSlots": 0,
     "sellRatio": 0.5,
     "pool": [
       "tower",
@@ -1254,8 +1638,30 @@
         "radius": 2,
         "essencePer": 1,
         "maxPerBattle": 2
+      },
+      "wall": {
+        "kind": "block",
+        "cost": 4,
+        "unit": "wall"
+      },
+      "tar": {
+        "kind": "trap",
+        "cost": 4,
+        "slow": 0.4,
+        "fireSec": 2.0,
+        "fireDps": 20,
+        "fireR": 1.2,
+        "relight": 4.0
+      },
+      "bars": {
+        "kind": "block",
+        "cost": 6,
+        "unit": "bars",
+        "rangedCut": 0.5
       }
-    }
+    },
+    "_circusNote": "서커스 설치물 3종(기물 풀 문서): 돌벽·철창 방벽은 아군 편 구조물(적이 부숨, 말파스 체력 2배), 타르는 둔화 + 불붙으면 불바다(아몬이면 더 세게). 수치 초안.",
+    "_shopNote": "설치물은 상점에서 안 팔고 카드팩·전리품으로만(카드팩 설계 문서)."
   },
   "ritual": {
     "slots": 3,
@@ -1270,7 +1676,7 @@
     "bufferFromFloor": 5
   },
   "perks": {
-    "offer": 3,
+    "offer": 0,
     "pool": [
       "gambler",
       "usury",
@@ -1319,7 +1725,8 @@
     "usuryInterestMax": 5,
     "straight3Len": 3,
     "architectAdd": 1,
-    "ledgerGold": 1
+    "ledgerGold": 1,
+    "_offerNote": "퍽 상점(계승 의식 3개 중 구매)은 없앰. 퍽은 카드팩·전리품 ♥에서. 25골드 이하 희귀, 그 위 에픽."
   },
   "demons": {
     "_note": "72악마 교환 첫 6명(설계 문서 4Fin7qrgzGAr6f51pCwTqg P0, 와이어프레임 v0.6). 재료는 서열별 교환표(총재=중급2, 후작=상급+중급, 공작=상급2, 왕=네임드+상급)에 프로토타입 조합식 계통을 붙인 해석(가정). 정수는 2/5/9/16(2026-12-20 사용자 확정, 예전 2/6/12/25). 궁극기는 판당 1회, 악마 AI가 쓴다(확정). 궁극기 수치는 임시.",
@@ -1329,7 +1736,9 @@
       "amon",
       "eligos",
       "barbatos",
-      "paimon"
+      "paimon",
+      "astaroth",
+      "agares"
     ],
     "types": {
       "buer": {
@@ -1344,6 +1753,12 @@
           "kind": "heal",
           "ratio": 0.35,
           "when": 0.6
+        },
+        "engine": {
+          "kind": "overflow",
+          "ratio": 0.5,
+          "sec": 5.0,
+          "max": 0.6
         }
       },
       "malphas": {
@@ -1359,6 +1774,13 @@
           "cut": 0.4,
           "sec": 5.0,
           "when": 0.5
+        },
+        "engine": {
+          "kind": "fort",
+          "installHp": 2.0,
+          "r": 2.0,
+          "shield": 0.1,
+          "every": 8.0
         }
       },
       "amon": {
@@ -1375,6 +1797,13 @@
           "mult": 3.0,
           "burnSec": 3.0,
           "enemies": 2
+        },
+        "engine": {
+          "kind": "spread",
+          "r": 1.0,
+          "sec": 3.0,
+          "tarSec": 3.0,
+          "tarDps": 0.6
         }
       },
       "eligos": {
@@ -1391,6 +1820,12 @@
           "mult": 2.5,
           "stun": 1.0,
           "enemies": 2
+        },
+        "engine": {
+          "kind": "lance",
+          "dash": 2.0,
+          "stun": 1.0,
+          "row": 0.5
         }
       },
       "barbatos": {
@@ -1405,6 +1840,11 @@
           "kind": "volley",
           "mult": 1.5,
           "enemies": 3
+        },
+        "engine": {
+          "kind": "hunt",
+          "sec": 4.0,
+          "amp": 0.2
         }
       },
       "paimon": {
@@ -1422,12 +1862,68 @@
           "haste": 0.3,
           "sec": 5.0,
           "enemies": 3
+        },
+        "engine": {
+          "kind": "cast",
+          "cdPer": 0.15,
+          "max": 5
+        }
+      },
+      "astaroth": {
+        "rank": "duke",
+        "no": 29,
+        "mats": [
+          "*tier2",
+          "epic_boss"
+        ],
+        "essence": 9,
+        "sealed": true,
+        "ult": {
+          "kind": "blast",
+          "radius": 2.0,
+          "mult": 2.5,
+          "burnSec": 0.0,
+          "enemies": 2
+        },
+        "engine": {
+          "kind": "pactfall",
+          "atk": 0.08
+        }
+      },
+      "agares": {
+        "rank": "duke",
+        "no": 2,
+        "mats": [
+          "*tier2",
+          "epic_keeper"
+        ],
+        "essence": 9,
+        "sealed": true,
+        "ult": {
+          "kind": "lance",
+          "band": 0.9,
+          "mult": 2.5,
+          "stun": 1.0,
+          "enemies": 2
+        },
+        "engine": {
+          "kind": "quake",
+          "r": 1.0,
+          "mult": 0.6,
+          "stun": 0.3
         }
       }
     },
     "pipSlots": 3,
     "ultAfterSec": 4.0,
-    "ultHoldMaxSec": 20.0
+    "ultHoldMaxSec": 20.0,
+    "rankMult": {
+      "president": 1.2,
+      "marquis": 1.3,
+      "duke": 1.45,
+      "king": 1.6
+    },
+    "_rankNote": "서열은 힘이 아니라 기믹 크기(사용자 방향 2026-12-20). 능력치 = 같은 사거리형 상급 평균 × rankMult(○ 초안, 설계 명세 2절)."
   },
   "shop": {
     "_note": "유닛 상점(설계 문서 P0 초안, 와이어프레임 v0.6 가정값). 출전 칸 가격은 밸런스 원본 확정값.",
@@ -1650,6 +2146,108 @@
       "closeAfterSec": 20.0,
       "closeWarnSec": 2.0
     }
+  },
+  "engineCaps": {
+    "_note": "무한을 재미있게 두는 바닥(덱 문서): 스킬 쿨 최소 0.8초, 쿨 가속 합계 최대 70%, 버프 중첩 한 유닛 최대 5.",
+    "cdMin": 0.8,
+    "cdrMax": 0.7,
+    "buffMax": 5
+  },
+  "mutations": {
+    "_note": "변이는 중급 자리(설계 명세 3절). 승급 때 일반/변이 고름. 능력치 = 대체 중급 × 1.1.",
+    "goblin_blood": {
+      "from": "goblin",
+      "killsAtLeast": 8
+    },
+    "skeleton_grave": {
+      "from": "skeleton",
+      "sawFallAtLeast": 3,
+      "sawRadius": 2.0
+    },
+    "devilgoblin": {
+      "recipe": [
+        "hobgoblin",
+        "archdevil"
+      ]
+    },
+    "upgrade": {
+      "goblin_blood": "ogre",
+      "skeleton_grave": "deathknight",
+      "devilgoblin": "ogre"
+    }
+  },
+  "epics": {
+    "_note": "에픽 기물(설계 명세 4절): 상급 ×1.1, 승급 없음, 눈 칸 2, 계승 칸 1, 혼 계약 8골드, 역할 2개. 카드팩 전용.",
+    "pipSlots": 2,
+    "contractCost": 8,
+    "keys": {
+      "epic_chip": "beleth",
+      "epic_boss": "astaroth",
+      "epic_dealer": "bael",
+      "epic_keeper": "agares",
+      "epic_roulette": "belial",
+      "epic_ledger": "purson"
+    }
+  },
+  "packs": {
+    "_note": "런 안 하우스 카드팩(카드팩 설계 문서 8eN3XBLjhFFK9xPgVBG8St + 밸런스 v0.18). 팩 하나에 카드 1장, 사면 바로 깜. 에픽 = 에픽 기물. 겹치거나 둘 곳이 없으면 정수.",
+    "cost": 8,
+    "perFloor": 3,
+    "rarity": [
+      0.735,
+      0.25,
+      0.015
+    ],
+    "start": {
+      "count": 3,
+      "epic": 1
+    },
+    "vault": {
+      "floors": [
+        10,
+        20,
+        30,
+        40
+      ],
+      "count": 2,
+      "rarity": [
+        0.0,
+        0.9,
+        0.1
+      ],
+      "countWipe": 3
+    },
+    "pity": 25,
+    "goldenChip": "yacht",
+    "kinds": {
+      "unit": 0.35,
+      "install": 0.3,
+      "item": 0.25,
+      "perk": 0.1
+    },
+    "installs": [
+      [
+        "spikes",
+        "wall",
+        "tower"
+      ],
+      [
+        "tar",
+        "bars",
+        "altar"
+      ]
+    ],
+    "dupEssence": [
+      1,
+      1,
+      3
+    ],
+    "perkDupEssence": 2,
+    "skipGold": 2,
+    "lootRarity": [
+      0.78,
+      0.22
+    ]
   },
   "hazards": {
     "_note": "하우스 함정(명세 8절 초안). 적 편 설치물, 정찰에 보임. dmgMaxHp는 맞은 유닛 최대 체력 비율.",

@@ -15,6 +15,7 @@ var rolls_left: int
 var rolled := 0
 var bet := 0
 var bet_max: int
+var twoface := -1  # 두 얼굴 주사위: 이 주사위를 두 눈으로 셈(풀하우스·포카드 판정에서만)
 
 
 func _init(s: int, rolls: int, max_bet: int) -> void:
@@ -128,4 +129,23 @@ static func main_pip(d: Array) -> int:
 
 
 func kind() -> String:
-	return best(dice) if rolled > 0 else "none"
+	if rolled == 0:
+		return "none"
+	var k := best(dice)
+	if twoface < 0:
+		return k
+	var c := _counts(dice)
+	c[dice[twoface]] = int(c[dice[twoface]]) + 1
+	var four := false
+	var full := false
+	for v in c:
+		if int(c[v]) >= 4:
+			four = true
+		if int(c[v]) >= 3:
+			for w in c:
+				if w != v and int(c[w]) >= 2:
+					full = true
+	for extra in ["four", "fullhouse"]:
+		if (extra == "four" and four or extra == "fullhouse" and full) and ORDER.find(extra) > ORDER.find(k):
+			return extra
+	return k
