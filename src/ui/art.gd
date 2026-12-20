@@ -41,7 +41,7 @@ static func info(kind: String) -> Dictionary:
 		if units.has(kind) and units[kind].has("art") and str(units[kind]["art"]) != kind:
 			entry = info(str(units[kind]["art"])).duplicate()
 			if entry.has("body"):  # 키는 빌린 그림이 아니라 이 유닛의 단계로
-				entry["h"] = height_of(kind, str(units[kind].get("body", entry["body"])))
+				entry["h"] = height_of(kind, str(units[kind].get("body", (_read("art")["_size"] as Dictionary).get("bodyOf", {}).get(kind, entry["body"]))))
 			_info[kind] = entry
 			return entry
 	if not entry.is_empty():

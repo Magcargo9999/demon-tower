@@ -62,6 +62,10 @@ var _drawn: Dictionary = {}   # 전투 유닛 id → {pos(전장 좌표), lag(�
 var _texts: Array[Dictionary] = []   # 떠오르는 숫자·글자
 var _pending: Array[Dictionary] = []  # 조금 뒤에 터질 타격 {t, fn}
 var _flashes: Array[Dictionary] = []  # 잠깐 번쩍이는 빛 {pos, col, t, life, r}
+var _zones: Array[Dictionary] = []    # 바닥 장판 {p(규칙 좌표), r, t, life, team}
+var _rows: Array[Dictionary] = []     # 줄 공격이 훑고 가는 빛 {y, team, t}
+var _trails: Array[Dictionary] = []   # 돌진 잔상 {a, b, team, t}
+var _expired := {}                    # 시간이 다 돼 사라진 잡몹 id(처치 글자를 띄우지 않음)
 var _decor: Array[UnitView] = []
 var _bat: UnitView
 var _time := 0.0
@@ -331,6 +335,11 @@ func _process(delta: float) -> void:
 		_flashes[i]["t"] += dt
 		if _flashes[i]["t"] >= _flashes[i]["life"]:
 			_flashes.remove_at(i)
+	for arr: Array[Dictionary] in [_zones, _rows, _trails]:
+		for i in range(arr.size() - 1, -1, -1):
+			arr[i]["t"] += dt
+			if arr[i]["t"] >= float(arr[i].get("life", 0.45)):
+				arr.remove_at(i)
 
 	# 화면 흔들림과 확대 반동
 	_trauma = maxf(0.0, _trauma - delta * 1.9)
@@ -804,6 +813,121 @@ func add_event(e: Dictionary, battle: Battle) -> void:
 		"altar":
 			var u := battle.units[e["id"]]
 			_text(_unit_screen(u) - Vector2(0, 70), Data.t("hud.essence", {"n": "+1"}), T.BLOOD_BRIGHT, 18, 1.1)
+		_:
+			_effect_event(e, battle)
+
+
+## 스킬 부가 효과·궁극기의 그림 연출(v.0.18 전투 이벤트). 글과 소리는 main.gd가 붙인다.
+func _effect_event(e: Dictionary, battle: Battle) -> void:
+	var kind := str(e["type"])
+	var u: Battle.Unit = battle.units[int(e["id"])] if e.has("id") else null
+	var v: UnitView = _views.get("b%d" % u.id) if u != null else null
+	match kind:
+		"dash":   # 돌진: 출발점에서 지금 자리까지 잔상 줄과 먼지
+			var a := to_screen(float(e["fx"]), float(e["fy"]))
+			var b := _unit_screen(u)
+			_trails.append({"a": a, "b": b, "team": u.team, "t": 0.0, "life": 0.35})
+			_spawn_fx("poof", a - Vector2(0, 8), 2.2)
+			if v != null:
+				v.attack(b - a, true, 1.3)
+			shake(0.15)
+		"knock":  # 밀쳐짐: 크게 휘청, 발밑 먼지
+			var p := _unit_screen(u)
+			_spawn_fx("poof", p - Vector2(0, 6), 2.6)
+			if v != null:
+				v.hurt(p + Vector2(-40.0 if u.team == 1 else 40.0, 0), true, 1.8)
+		"stun":   # 기절: 머리 위 별은 _draw_status가 u.stun 동안 그린다. 여기서는 번쩍임
+			if v != null:
+				_spawn_fx("spark_" + ("enemy" if u.team == 0 else "ally"), _unit_screen(u) - Vector2(0, v.top() - 6.0), 2.6)
+		"splash", "burn":
+			var to: Battle.Unit = battle.units[int(e["to"])]
+			var tv: UnitView = _views.get("b%d" % to.id)
+			var p := _unit_screen(to) - Vector2(0, 40)
+			if kind == "splash":
+				var side := "ally" if battle.units[int(e["from"])].team == 0 else "enemy"
+				_spawn_fx("spark_" + side, p, 2.6, randf() * TAU, 0.05)
+				if tv != null:
+					tv.hurt(_unit_screen(battle.units[int(e["from"])]), false)
+			else:
+				_spawn_fx("flame", p + Vector2(randf_range(-10, 10), 6), 2.0).life = 0.45
+				if tv != null:
+					tv.tint(Color(1.0, 0.5, 0.2), 0.5)
+		"zone":   # 장판: 바닥에 번지는 원(규칙 좌표 반지름)이 sec 동안 남는다
+			_zones.append({"p": Vector2(float(e["x"]), float(e["y"])), "r": float(e["r"]), "t": 0.0, "life": float(e["sec"]), "team": int(e["team"])})
+			var c := to_screen(float(e["x"]), float(e["y"]))
+			_spawn_fx("boom_" + ("ally" if int(e["team"]) == 0 else "enemy"), c - Vector2(0, 20), 3.0)
+			_light(c, Color(1.0, 0.45, 0.2), 0.5, 240.0)
+		"row":    # 줄 공격: 그 줄을 끝에서 끝까지 훑는 빛
+			_rows.append({"y": float(e["y"]), "team": int(e["team"]), "t": 0.0, "life": 0.45})
+			shake(0.2)
+		"summon":
+			if v != null:
+				v.spawn()
+			var p := _unit_screen(u)
+			_spawn_fx("summon_" + ("ally" if u.team == 0 else "enemy"), p - Vector2(0, 52), 1.6)
+			_light(p - Vector2(0, 20), T.BONE, 0.25, 140.0)
+		"revive":  # 해골이 다시 일어남: 금빛 기둥과 영혼이 내려앉음
+			var p := _unit_screen(u)
+			if v != null:
+				v.spawn()
+			_spawn_fx("soul", p - Vector2(0, 70), 3.0)
+			_spawn_fx("aura_" + ("ally" if u.team == 0 else "enemy"), p - Vector2(0, 26), 3.0)
+			_light(p - Vector2(0, 40), T.GOLD_BRIGHT, 0.6, 260.0)
+		"expire":
+			_expired[u.id] = true
+		"ult":
+			_ult_fx(u, str(e["kind"]), battle)
+
+
+## 72악마 궁극기: 시전자에게 빛 기둥과 화면 번쩍임, 종류별로 맞는 쪽 연출.
+func _ult_fx(u: Battle.Unit, kind: String, battle: Battle) -> void:
+	var side := "ally" if u.team == 0 else "enemy"
+	var col := T.GOLD_BRIGHT if u.team == 0 else T.BLOOD_BRIGHT
+	var p := _unit_screen(u)
+	_spawn_fx("aura_" + side, p - Vector2(0, 30), 4.5)
+	_spawn_fx("summon_" + side, p - Vector2(0, 90), 3.0)
+	_light(p - Vector2(0, 60), col, 0.9, 420.0)
+	_flash = 0.4
+	_flash_col = col
+	_zoom_v += 0.7
+	_aberration = 0.008
+	_stop(0.08)
+	_focus = p - Vector2(0, 60)
+	shake(0.5)
+	var friends: Array = []
+	var foes: Array = []
+	for o in battle.units:
+		if o.alive:
+			(friends if o.team == u.team else foes).append(o)
+	match kind:
+		"heal":
+			for i in friends.size():
+				var a: Battle.Unit = friends[i]
+				_spawn_fx("soul", _unit_screen(a) - Vector2(0, 60), 2.4, 0.0, 0.05 * i)
+				_light(_unit_screen(a) - Vector2(0, 30), Color(0.7, 1.0, 0.6), 0.5, 120.0)
+				if _views.has("b%d" % a.id):
+					(_views["b%d" % a.id] as UnitView).tint(Color(0.75, 1.0, 0.65), 0.7)
+		"shield":
+			for a: Battle.Unit in friends:
+				_spawn_fx("aura_" + side, _unit_screen(a) - Vector2(0, 20), 2.6)
+		"blast":
+			for i in foes.size():
+				var o: Battle.Unit = foes[i]
+				_spawn_fx("boom_" + side, _unit_screen(o) - Vector2(0, 40), 4.0, 0.0, 0.08 + 0.05 * i)
+		"lance", "volley":
+			for i in foes.size():
+				var o: Battle.Unit = foes[i]
+				var m1 := p - Vector2(0, 60)
+				var d := (_unit_screen(o) - Vector2(0, 40)) - m1
+				var fly := clampf(d.length() / 900.0, 0.08, 0.25)
+				var b := _spawn_fx(("spear_" if kind == "lance" else "bolt_") + side, m1, 3.0, d.angle(), 0.04 * i)
+				b.life = fly
+				b.vel = d / fly
+		"decree":
+			for o: Battle.Unit in foes:
+				_spawn_fx("spark_" + side, _unit_screen(o) - Vector2(0, 70), 3.4)
+			for a: Battle.Unit in friends:
+				_spawn_fx("aura_" + side, _unit_screen(a) - Vector2(0, 20), 2.4)
 
 
 func add_hit(e: Dictionary, battle: Battle) -> void:
@@ -888,6 +1012,8 @@ func _on_death(u: Battle.Unit, v: UnitView) -> void:
 		_flash = 0.5
 		_flash_col = Color(0.55, 0.04, 0.04)
 		_slow = maxf(_slow, 0.35)
+	elif _expired.has(u.id):
+		_expired.erase(u.id)
 	elif u.team == 1 and boss_of(u) > 0:
 		# 보스가 쓰러짐: 덩어리가 깨져 흩어지고 금빛 섬광
 		_text(p - Vector2(0, v.height + 10.0), Data.t("battle.killPop"), T.GOLD_BRIGHT, 30, 1.2, true)
@@ -997,6 +1123,71 @@ func _draw_ground(ci: CanvasItem) -> void:
 				ci.draw_arc(Vector2.ZERO, 20.0, -PI / 2.0, -PI / 2.0 + TAU * clampf(1.0 - u.respawn / total, 0.0, 1.0), 32, _a(color, 0.9), 2.5, true)
 				ci.draw_set_transform(Vector2.ZERO)
 
+	_draw_zones(ci)
+
+
+## 상태 표시: 기절(머리 위 도는 별), 방패(몸을 두른 반투명 테), 가속(옆으로 흐르는 선). 돌진 잔상과 줄 공격 빛도 여기서.
+func _draw_status(ci: CanvasItem) -> void:
+	for tr in _trails:
+		var k: float = tr["t"] / tr["life"]
+		var col: Color = T.GOLD_BRIGHT if int(tr["team"]) == 0 else T.BLOOD_BRIGHT
+		var a: Vector2 = tr["a"] - Vector2(0, 30)
+		var b: Vector2 = tr["b"] - Vector2(0, 30)
+		for j in 3:
+			var off := Vector2(0, (j - 1) * 10.0)
+			ci.draw_line(a.lerp(b, k * 0.8) + off, b + off, _a(col, (0.55 - 0.15 * j) * (1.0 - k)), 5.0 - j, true)
+	for rw in _rows:
+		var k: float = rw["t"] / rw["life"]
+		var col: Color = T.GOLD_BRIGHT if int(rw["team"]) == 0 else T.BLOOD_BRIGHT
+		var w := float(Data.balance()["battle"]["fieldW"])
+		var x0 := 0.0 if int(rw["team"]) == 0 else w
+		var x1 := w if int(rw["team"]) == 0 else 0.0
+		var head := lerpf(x0, x1, ease(minf(1.0, k * 1.6), 0.5))
+		var a := to_screen(x0, rw["y"]) - Vector2(0, 26)
+		var b := to_screen(head, rw["y"]) - Vector2(0, 26)
+		ci.draw_line(a, b, _a(col, 0.35 * (1.0 - k)), 16.0, true)
+		ci.draw_line(a, b, _a(Color(1, 0.95, 0.85), 0.7 * (1.0 - k)), 4.0, true)
+	for u in run.battle.units:
+		if not u.alive or not _views.has("b%d" % u.id):
+			continue
+		var v: UnitView = _views["b%d" % u.id]
+		var top := v.position - Vector2(0, v.top())
+		if u.stun > 0.0:
+			for j in 3:
+				var ang := _time * 5.0 + j * TAU / 3.0
+				var sp := top + Vector2(cos(ang) * 16.0, sin(ang) * 5.0 - 6.0)
+				var c := Color(1.0, 0.92, 0.5)
+				ci.draw_rect(Rect2(sp.round() - Vector2(3, 1), Vector2(6, 2)), c)
+				ci.draw_rect(Rect2(sp.round() - Vector2(1, 3), Vector2(2, 6)), c)
+		if u.shield > 0.0:
+			var mid := v.position - Vector2(0, v.height * 0.45)
+			ci.draw_set_transform(mid, 0.0, Vector2(1.0, 1.25))
+			ci.draw_arc(Vector2.ZERO, v.height * 0.42, 0.0, TAU, 40, _a(Color(0.75, 0.85, 1.0), 0.35 + 0.15 * sin(_time * 6.0)), 2.5, true)
+			ci.draw_circle(Vector2.ZERO, v.height * 0.42, _a(Color(0.6, 0.75, 1.0), 0.07))
+			ci.draw_set_transform(Vector2.ZERO)
+		if u.haste > 0.0:
+			var side := -1.0 if v.facing > 0.0 else 1.0
+			for j in 3:
+				var y := v.position.y - v.height * (0.25 + 0.2 * j)
+				var x := v.position.x + side * (v.height * 0.32 + fmod(_time * 120.0 + j * 17.0, 24.0))
+				ci.draw_line(Vector2(x, y), Vector2(x + side * 14.0, y), _a(T.GOLD_BRIGHT, 0.6), 2.0)
+
+
+## 장판: 진영 색으로 번지는 타원, 가장자리 고리가 숨쉬고 끝날 때 옅어진다.
+func _draw_zones(ci: CanvasItem) -> void:
+	for z in _zones:
+		var c := to_screen(z["p"].x, z["p"].y)
+		var k: float = z["t"] / z["life"]
+		var grow := ease(minf(1.0, z["t"] / 0.25), 0.4)
+		var r: float = float(z["r"]) * TW * 0.5 * 1.41 * grow
+		var col: Color = Color(1.0, 0.42, 0.18) if int(z["team"]) == 0 else Color(0.75, 0.15, 0.3)
+		var fade := 1.0 - pow(k, 3.0)
+		ci.draw_set_transform(c, 0.0, Vector2(1.0, 0.5))
+		ci.draw_circle(Vector2.ZERO, r, _a(col, 0.16 * fade))
+		ci.draw_circle(Vector2.ZERO, r * 0.6, _a(col, 0.12 * fade))
+		ci.draw_arc(Vector2.ZERO, r, 0.0, TAU, 48, _a(col.lightened(0.3), (0.55 + 0.25 * sin(_time * 9.0)) * fade), 3.0, true)
+		ci.draw_set_transform(Vector2.ZERO)
+
 
 ## 설치물 바닥 표시: 그림(_sync_props) 아래에 깔리는 그림자와, 골랐을 때의 금빛 테.
 func _draw_installs(ci: CanvasItem) -> void:
@@ -1033,6 +1224,7 @@ func _draw_over(ci: CanvasItem) -> void:
 			if u.alive and _drawn.has(u.id) and _views.has("b%d" % u.id):
 				var v: UnitView = _views["b%d" % u.id]
 				bars.append([v.position + Vector2(0, -v.top() - 12.0), u, v])
+		_draw_status(ci)
 		bars.sort_custom(func(a: Array, b: Array) -> bool: return (a[0] as Vector2).y > (b[0] as Vector2).y)
 		var placed: Array[Rect2] = []
 		for b: Array in bars:

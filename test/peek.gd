@@ -7,6 +7,7 @@ var _main: Control
 var _only: PackedStringArray = []
 var _out := "res://test/peek"
 var _burst := false    # --burst: 전투를 2프레임마다 60장(움짤용)
+var _demons := false   # --demons: 72악마 셋으로 싸움(궁극기·새 효과 확인)
 var _lineup := false   # --lineup: 9종을 단계별로 세워 크기 비교
 var _floor := 0     # --floor=N: 그 층부터(보스 층 확인용)
 
@@ -17,6 +18,8 @@ func _initialize() -> void:
 			_only = a.get_slice("=", 1).split(",")
 		elif a == "--burst":
 			_burst = true
+		elif a == "--demons":
+			_demons = true
 		elif a == "--lineup":
 			_lineup = true
 		elif a.begins_with("--floor="):
@@ -57,6 +60,12 @@ func _play() -> void:
 				k += 1
 		_main.run.enemies.clear()
 		_main._refresh()
+	if _demons:
+		_main.run.roster.clear()
+		var ds := ["eligos", "amon", "paimon", "malphas", "barbatos", "buer"]
+		for j in ds.size():
+			_main.run.roster.append(_main.run._unit(ds[j], 1 + j, j % 3, 1 + (j / 3) * 3 + j % 2))
+		_main._refresh()
 	if _floor > 0:
 		_main.run.floor_no = _floor
 		_main.run.enemies = Battle.roll_enemies(_main.run._floor_seed(), _floor)
@@ -77,6 +86,7 @@ func _play() -> void:
 	_main.btn_fight.pressed.emit()
 	_main.debug_speed = 0.35   # 연출을 보려고 천천히
 	if _burst:
+		_main.debug_speed = 0.2
 		await _frames(40)
 		for i in 72:
 			await _frames(2)
