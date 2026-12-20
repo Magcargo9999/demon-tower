@@ -653,7 +653,7 @@ func demon_state(id: String) -> Dictionary:
 		var pick := -1
 		for pass_bench in [true, false]:
 			for i in roster.size():
-				if used.has(i) or roster[i]["type"] != m:
+				if used.has(i) or not _mat_ok(str(roster[i]["type"]), m):
 					continue
 				if (roster[i]["c"] < 0) == pass_bench:
 					pick = i
@@ -664,10 +664,21 @@ func demon_state(id: String) -> Dictionary:
 			used[pick] = true
 			have += 1
 		mats.append({"type": m, "idx": pick})
-	var locked: bool = not Data.balance()["units"].has(str(d["mats"][0])) or not Data.balance()["units"].has(str(d["mats"][1]))
+	var locked := false
+	for m: String in d["mats"]:
+		if not m.begins_with("*") and not Data.balance()["units"].has(m):
+			locked = true
 	var ess := int(d["essence"])
 	return {"mats": mats, "have": have, "essence": ess, "essence_ok": essence >= ess, "locked": locked,
 		"ready": phase == "deploy" and not locked and have == mats.size() and essence >= ess}
+
+
+## 재료 칸 m에 이 유닛을 바칠 수 있나. "*tier2" = 상급 아무거나(에픽·72악마 제외).
+static func _mat_ok(type: String, m: String) -> bool:
+	if m == "*tier2":
+		var d: Dictionary = Data.balance()["units"][type]
+		return int(d["tier"]) == 2 and not d.get("epic", false) and not d.get("named", false)
+	return type == m
 
 
 ## 72악마를 부른다: 재료를 바치고 정수를 낸다. 악마는 첫 재료 자리에 서고, 재료의 눈을 물려받는다.

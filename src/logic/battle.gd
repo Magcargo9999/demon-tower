@@ -20,6 +20,7 @@ extends RefCounted
 const Rng := preload("res://src/logic/rng.gd")
 const Data := preload("res://src/data.gd")
 const Pips := preload("res://src/logic/pips.gd")
+const Gear := preload("res://src/logic/gear.gd")
 
 
 class Unit:
@@ -93,6 +94,21 @@ class Unit:
 	var crowned := false  # 왕관(버퍼 3 몰아주기 대상)
 	var dodge_t := 0.0  # 예고 타일을 비켜 가는 남은 초
 	var dodge_to := Vector2.ZERO
+	# ---- 장비·엔진·에픽(설계 명세 2~5절)
+	var gear: Array = []  # 장비 키(Gear)
+	var gx := {}  # 장비 효과 합계
+	var skill_base := 0.0  # 쿨 가속 전 스킬 쿨
+	var cdr := 0.0  # 장비 쿨 가속
+	var engine := {}  # 72악마 엔진 능력(balance demons.types.*.engine)
+	var stacks := 0  # 파이몬 무한 시전 중첩
+	var mark_t := 0.0  # 사냥 표식 남은 초
+	var mark_amp := 0.0
+	var first_stun := 0.0  # 돌격(엘리고스·돌격 깃창): 첫 충돌 기절
+	var hits_n := 0  # 평타 횟수(연타 장갑)
+	var tick_a := 0.0  # 주기 효과 타이머(말파스 보호막, 성채 방패)
+	var epic := false
+	var chip_stack := 0  # 칩 삼키는 고블린: 런 내내 쌓인 처치 수
+	var absorb := 0.0  # 빚쟁이 두목: 흡수한 공격력
 	var tgt_id := -1  # 지금 노리는 적(암살자가 맞으면 다른 뒷줄로 옮길 때 쓴다)
 	var avoid_id := -1  # 암살자: 잠깐 피할 적
 	var hop_t := 0.0  # 암살자: avoid_id를 피하는 남은 초
@@ -124,6 +140,10 @@ var combo := {"kind": "none", "p": 0, "q": 0}  # 아군 편성 족보
 var ally_wiped := false  # 결사가 모두 쓰러져 진 판
 var installs: Array[Dictionary] = []  # 아군 설치물 {type, c, r, used(함정), count(제단)}
 var altar_essence := 0  # 피의 제단에서 나온 정수
+var gold_bonus := 0  # 처치 골드(칩 방패·칩 삼키는 고블린)
+var essence_bonus := 0  # 제물 단도
+var chip_gain := {}  # 아군 유닛 순번 → 이 판 처치(칩 삼키는 고블린 누적용)
+var _fallen: Array[Vector2] = []  # 쓰러진 자리(무덤 해골)
 var _trap_seen := {}  # 함정마다 적이 밟을지 한 번만 정한다
 var zones: Array[Dictionary] = []  # 화염 장판 {x, y, r, t, dps, src, team}
 var lineage := {}  # 시너지 키(혈통·역할군) → 켜진 단계(2·3·4). 시너지가 꺼져 있으면 비어 있다
@@ -203,7 +223,7 @@ static func types_of_tier(tier: int) -> Array:
 	var out: Array = []
 	for k: String in Data.balance()["units"]:
 		var d: Dictionary = Data.balance()["units"][k]
-		if int(d["tier"]) == tier and not d.get("minion", false) and not d.get("named", false) and not d.get("boss", false):
+		if int(d["tier"]) == tier and not d.get("minion", false) and not d.get("named", false) and not d.get("boss", false) and not d.get("epic", false) and not d.get("mutation", false):
 			out.append(k)
 	return out
 
@@ -215,7 +235,8 @@ func _init(battle_seed: int, allies: Array, enemies: Array, inst: Array = [], st
 		installs.append({"type": i["type"], "c": int(i["c"]), "r": int(i["r"]), "used": false, "count": 0})
 	var pips: Array = []
 	for u: Dictionary in allies:
-		pips.append(int(u.get("pip", 0)))
+		var wild := bool(Data.balance()["units"][u["type"]].get("wildPip", false)) or bool(Gear.stats(u.get("gear", []), int(u.get("pip", 0))).get("wildPip", false))
+		pips.append(-1 if wild else int(u.get("pip", 0)))
 	combo = Pips.combo(pips, straight_len)
 	lineage = lineage_of(allies)
 	for u: Dictionary in allies:
@@ -223,6 +244,7 @@ func _init(battle_seed: int, allies: Array, enemies: Array, inst: Array = [], st
 	for u: Dictionary in enemies:
 		_spawn(1, u)
 	_start_synergy()
+	_start_gear()
 
 
 func _spawn(team: int, src: Dictionary) -> void:
@@ -282,6 +304,15 @@ func _spawn(team: int, src: Dictionary) -> void:
 		u.move *= 1.0 + _pip(u, 5, "move")
 		if combo["kind"] == "straight":
 			u.skill_cd *= 1.0 - float(Data.balance()["combos"]["straightCdCut"])
+		_apply_gear(u, src)
+		u.chip_stack = int(src.get("chips", 0))
+		if u.chip_stack > 0:
+			u.atk *= 1.0 + float(d.get("killAtkStack", 0.0)) * u.chip_stack
+	u.epic = bool(d.get("epic", false))
+	if u.named and Data.balance()["demons"]["types"].has(u.type):
+		u.engine = Data.balance()["demons"]["types"][u.type].get("engine", {})
+	u.skill_base = u.skill_cd
+	u.skill_cd = _cd(u)
 	u.skill_t = u.skill_cd * float(Data.balance()["ai"]["skillStartRatio"])
 	units.append(u)
 
@@ -484,8 +515,13 @@ func _range(u: Unit) -> float:
 	if u.team == 0:
 		for i in installs:
 			if i["type"] == "tower" and int(floorf(u.x)) == i["c"] and int(floorf(u.y)) == i["r"]:
-				return u.attack_range + float(Data.balance()["installs"]["types"]["tower"]["rangeAdd"])
-	return u.attack_range
+				return u.attack_range + float(Data.balance()["installs"]["types"]["tower"]["rangeAdd"]) + _scope(u)
+	return u.attack_range + _scope(u)
+
+
+## 망원 렌즈: 설치물 2칸 안이면 사거리 더.
+func _scope(u: Unit) -> float:
+	return float(u.gx.get("rangeNearInstall", 0.0)) if u.gx.has("rangeNearInstall") and _near_install(u, 2.0) else 0.0
 
 
 ## 적이 가시 함정 칸에 들어서면 지능에 따라 밟는다(판마다 한 번). 피해로는 죽지 않는다.
@@ -985,6 +1021,7 @@ func _kill(t: Unit, by: Unit) -> void:
 			for e in units:
 				if e != t and e.alive and e.team == t.team and _dist(e, t) <= spread:
 					_burn(by, e, t.burn, t.burn_dps)
+	_on_kill(t, by)
 	t.hp = 0
 	t.alive = false
 	t.deaths += 1
@@ -1062,10 +1099,16 @@ func _deal(src: Unit, t: Unit, raw: float, skill: bool, kind: String = "hit") ->
 		t.hop_cd = float(rm["hopCd"])
 	if t.fx.has(1) and tick <= int(Data.balance()["pips"]["1"]["sec"]) * int(b["tickRate"]):
 		taken -= _pip(t, 1, "dmgTakenCut")
-	if t.shield > 0.0:
+	var pierce := bool(Data.balance()["units"][src.type].get("pierceShield", false))  # 장부 태우는 악마: 보호막 무시
+	if t.shield > 0.0 and not pierce:
 		taken -= t.shield_cut
-	if t.guard_t > 0.0:
+	if t.guard_t > 0.0 and not pierce:
 		taken -= t.guard_cut
+	if t.mark_t > 0.0:  # 사냥 표식
+		taken += t.mark_amp
+	taken -= float(t.gx.get("cut", 0.0))  # 성채 방패
+	if kind != "burn" and src.gx.has("execBelow") and float(t.hp) < float(t.max_hp) * float(src.gx["execBelow"]):  # 처형 칼날
+		raw *= float(src.gx["execMult"])
 	if t.team == 1 and (t.stun > 0.0 or t.rooted > 0.0):  # 통제 4: 묶인 적은 더 아프다
 		taken += _role("control", 4, "dmgTaken", 0.0)
 	if t.team == 0 and t.line != "fur" and _lin("fur", 4, "between", 0.0) > 0.0 and _furs_near(t) >= 2:
@@ -1077,7 +1120,7 @@ func _deal(src: Unit, t: Unit, raw: float, skill: bool, kind: String = "hit") ->
 		armor *= 1.0 - _role("mage", 4, "resDown", 0.3)
 	var k := float(lg.get("armorK", 100))
 	var dmg := maxi(1, roundi(raw * maxf(0.1, taken) * k / (k + maxf(0.0, armor))))
-	if t.barrier > 0.0:  # 보호막이 먼저 받는다
+	if t.barrier > 0.0 and not pierce:  # 보호막이 먼저 받는다
 		var soak := mini(dmg - 1, int(t.barrier))
 		t.barrier -= soak
 		dmg -= soak
@@ -1106,7 +1149,9 @@ func _deal(src: Unit, t: Unit, raw: float, skill: bool, kind: String = "hit") ->
 		if _has(t, "tank", 4) and src.alive:  # 탱커 4: 때린 적 둔화
 			src.slow = _role("tank", 4, "slowSec", 2.0)
 			src.slow_mul = 1.0 - _role("tank", 4, "slow", 0.3)
-	if t.hp <= 0:
+	if src.team != t.team:
+		_on_hit(src, t, dmg, skill, kind)
+	if t.hp <= 0 and t.alive:
 		_kill(t, src)
 	return dmg
 
@@ -1139,7 +1184,7 @@ func _stun(t: Unit, sec: float, src: Unit = null) -> void:
 ## 스킬 한 방의 피해(눈 6 파멸 반영).
 func _skill_dmg(u: Unit) -> float:
 	var mage := _role("mage", 2, "skillDmg", 0.0) if _has(u, "mage", 2) else 0.0
-	return u.atk * _power(u) * u.skill_mult * (1.0 + _pip(u, 6, "skillDmg") + mage) * (1.0 + rng.in_range(-0.1, 0.1))
+	return u.atk * _power(u) * u.skill_mult * (1.0 + _pip(u, 6, "skillDmg") + mage + float(u.gx.get("skillDmg", 0.0))) * (1.0 + rng.in_range(-0.1, 0.1))
 
 
 ## 버프 합계. 백파이프 2가 켜지면 서로 다른 버프가 겹치고(합), 아니면 가장 센 것 하나.
@@ -1165,6 +1210,12 @@ func _heal(src: Unit, a: Unit, amount: float) -> void:
 		amount *= 1.0 + _role("healer", 2, "heal", 0.0)
 	var over := a.hp + roundi(amount) - a.max_hp
 	a.hp = mini(a.max_hp, a.hp + roundi(amount))
+	if over > 0:  # 부에르: 넘친 회복이 공격력으로
+		for bu in units:
+			if bu.alive and bu.team == a.team and bu.engine.get("kind", "") == "overflow":
+				var pw := minf(float(bu.engine["max"]), float(over) * float(bu.engine["ratio"]) / maxf(1.0, a.atk))
+				_give_buff(a, "buer", {"t": float(bu.engine["sec"]), "haste": 0.0, "power": pw})
+				break
 	if over > 0 and _has(src, "healer", 4):
 		a.barrier = minf(float(a.max_hp) * _role("healer", 4, "overShield", 0.0), a.barrier + over)
 
@@ -1172,8 +1223,11 @@ func _heal(src: Unit, a: Unit, amount: float) -> void:
 ## 고유 스킬을 쓴다.
 func _cast(u: Unit, t: Unit) -> void:
 	var sk := u.skill
+	u.skill_cd = _cd(u)
 	u.skill_t = u.skill_cd
 	u.hold = 0.0
+	if u.engine.get("kind", "") == "cast" and u.stacks > 0:
+		events.append({"type": "engine", "id": u.id, "n": u.stacks})
 	match str(sk.get("kind", "")):
 		"charge":
 			# 돌진: 대상 바로 앞까지 달려가 박는다. 중급은 지나간 적을 밀치고, 상급은 착지 충격파.
@@ -1242,6 +1296,7 @@ func _cast(u: Unit, t: Unit) -> void:
 						n = int(_lin("skeleton", 4, "minions", 1.0))
 					if _has(u, "summoner", 2):
 						n += int(_role("summoner", 2, "extra", 0.0))
+					n += int(u.gx.get("summonAdd", 0))  # 망자의 등불
 					for k in n:
 						_summon(u.team, str(sk["minion"]), at + Vector2(0.0, 0.3 * k), float(sk.get("minionSec", 5.0)))
 						if _has(u, "summoner", 2):
@@ -1304,6 +1359,42 @@ func _cast(u: Unit, t: Unit) -> void:
 			_taunt(u)
 		"mend", "buff":
 			_support(u)
+		"turret":
+			# 데블고블린: 앞 칸에 화염 포탑(설치물 취급, minionSec초, 2칸 사거리 불창)
+			var side := 1.0 if u.team == 0 else -1.0
+			_summon(u.team, str(sk["minion"]), Vector2(u.x + side * 0.9, u.y), float(sk.get("minionSec", 10.0)))
+			var m := units[-1]
+			m.atk = u.atk * 0.6
+		"grave":
+			# 무덤 해골: 쓰러진 자리(아군·적)에 뼈 잡몹, 최대 max마리
+			var n := int(sk.get("max", 2)) + int(u.gx.get("summonAdd", 0))
+			var spots: Array[Vector2] = []
+			for k in range(_fallen.size() - 1, -1, -1):
+				if spots.size() >= n:
+					break
+				spots.append(_fallen[k])
+			while spots.size() < n:
+				spots.append(Vector2(u.x + (0.8 if u.team == 0 else -0.8), u.y + 0.4 * spots.size()))
+			for at in spots:
+				_summon(u.team, str(sk["minion"]), at, float(sk.get("minionSec", 6.0)))
+			_deal(u, t, _skill_dmg(u), true)
+		"roulette":
+			# 룰렛 마녀: 피해 2배 / 아군 회복 / 적 기절
+			var roll := rng.int_below(3)
+			events.append({"type": "roulette", "id": u.id, "n": roll})
+			if roll == 0:
+				_deal(u, t, _skill_dmg(u) * 2.0, true)
+			elif roll == 1:
+				_deal(u, t, _skill_dmg(u), true)
+				var to: Array = []
+				for a in units:
+					if a.alive and a.team == u.team and not a.structure and _dist(u, a) <= 3.0:
+						_heal(u, a, a.max_hp * float(sk.get("heal", 0.15)))
+						to.append(a.id)
+				events.append({"type": "heal", "id": u.id, "to": to})
+			else:
+				_deal(u, t, _skill_dmg(u), true)
+				_stun(t, float(sk.get("stun", 1.2)), u)
 		_:
 			_deal(u, t, _skill_dmg(u), true)
 
@@ -1352,6 +1443,7 @@ func _crown_for(u: Unit) -> Unit:
 ## 불씨 나눔(자기 체력을 태워 주변 아군 회복) · 행진곡·북소리·지휘(주변 아군 공격 속도·공격력).
 func _support(u: Unit) -> void:
 	var sk := u.skill
+	u.skill_cd = _cd(u)
 	u.skill_t = u.skill_cd
 	u.hold = 0.0
 	var to: Array = []
@@ -1374,10 +1466,12 @@ func _support(u: Unit) -> void:
 		for a in units:
 			if a.alive and a.team == u.team and not a.minion and not a.structure and _dist(u, a) <= float(sk.get("radius", 2.0)):
 				targets.append(a)
+	mult *= 1.0 + float(u.gx.get("buffMult", 0.0))  # 마왕의 악보
+	sec += float(u.gx.get("buffSec", 0.0))
 	for a in targets:
 		var m := mult * (_role("bruiser", 4, "buffMult", 1.0) if _has(a, "bruiser", 4) else 1.0)
-		a.buffs[u.type] = {"t": sec, "haste": float(sk.get("haste", 0.0)) * m, "power": float(sk.get("power", 0.0)) * m}
-		to.append(a.id)
+		if _give_buff(a, u.type, {"t": sec, "haste": float(sk.get("haste", 0.0)) * m, "power": float(sk.get("power", 0.0)) * m}):
+			to.append(a.id)
 	events.append({"type": "buff", "id": u.id, "to": to, "crown": crown != null})
 
 
@@ -1548,11 +1642,19 @@ func step() -> void:
 			u.spawn_safe -= dt
 		if u.res_down > 0.0:
 			u.res_down -= dt
+		if u.mark_t > 0.0:
+			u.mark_t -= dt
+			if u.mark_t <= 0.0:
+				u.mark_amp = 0.0
+		_gear_tick(u, dt)
 		if not u.buffs.is_empty():
 			for k: String in u.buffs.keys():
 				u.buffs[k]["t"] = float(u.buffs[k]["t"]) - dt
 				if float(u.buffs[k]["t"]) <= 0.0:
 					u.buffs.erase(k)
+			if u.buffs.is_empty() and u.stacks > 0:  # 버프가 다 풀리면 무한 시전 중첩도 풀린다
+				u.stacks = 0
+				u.skill_cd = _cd(u)
 		if u.haste > 0.0:
 			u.haste -= dt
 		if u.slow > 0.0:
@@ -1637,6 +1739,9 @@ func step() -> void:
 			var hits := 1
 			if u.fx.has(2) and rng.next() < _pip(u, 2, "chance"):
 				hits = 2
+			u.hits_n += 1
+			if u.gx.has("extraEvery") and u.hits_n % int(u.gx["extraEvery"]) == 0:  # 연타 장갑
+				hits += 1
 			for h in hits:
 				if not t.alive:
 					break
@@ -1707,6 +1812,207 @@ func step() -> void:
 		else:
 			overtime = true
 
+
+
+# ---------------------------------------------------------------- 장비·72악마 엔진·에픽(설계 명세 2~5절)
+
+## 스킬 쿨: 장비 쿨 가속과 파이몬 무한 시전 중첩을 더하되 합계 cdrMax까지, 쿨은 cdMin초 아래로 안 내려간다.
+func _cd(u: Unit) -> float:
+	if u.skill_base >= 50.0:  # 스킬 없는 유닛(잡몹)
+		return u.skill_base
+	var caps: Dictionary = Data.balance()["engineCaps"]
+	var cut := u.cdr
+	if u.engine.get("kind", "") == "cast":
+		cut += float(u.engine["cdPer"]) * u.stacks
+	cut = minf(cut, float(caps["cdrMax"]))
+	return maxf(minf(float(caps["cdMin"]), u.skill_base), u.skill_base * (1.0 - cut))
+
+
+## 장비 능력치를 붙인다(아군만).
+func _apply_gear(u: Unit, src: Dictionary) -> void:
+	u.gear = src.get("gear", [])
+	if u.gear.is_empty():
+		return
+	u.gx = Gear.stats(u.gear, u.pip)
+	var g := u.gx
+	u.hp = roundi(u.hp * (1.0 + float(g.get("hp", 0.0))))
+	u.max_hp = u.hp
+	u.atk *= 1.0 + float(g.get("atk", 0.0))
+	u.defv += float(g.get("def", 0.0))
+	u.resv += float(g.get("res", 0.0))
+	u.attack_range += float(g.get("range", 0.0))
+	u.steal += float(g.get("steal", 0.0))
+	u.cdr = float(g.get("cdr", 0.0))
+	if g.has("haste"):
+		u.atk_cd /= 1.0 + float(g["haste"])
+
+
+## 전투 시작 때 켜지는 장비·엔진: 수호 깃발, 그림자 망토, 고정 갑주(시작 도발), 돌격 깃창·엘리고스(시작 돌격).
+func _start_gear() -> void:
+	for u in units:
+		if u.team != 0 or u.structure:
+			continue
+		var g := u.gx
+		if g.has("auraHp"):
+			for a in units:
+				if a.team == 0 and a != u and not a.structure and _dist(u, a) <= float(g["auraR"]):
+					var add := roundi(a.max_hp * float(g["auraHp"]))
+					a.max_hp += add
+					a.hp += add
+		if g.has("stealthStart"):
+			u.stealth = maxf(u.stealth, float(g["stealthStart"]))
+		if g.has("tauntStart"):
+			var n := 0
+			for e in units:
+				if e.team == 1 and not e.structure:
+					e.taunt_t = float(g["tauntStart"])
+					e.taunt_by = u.id
+					n += 1
+			u.guard_t = float(g["tauntStart"])
+			u.guard_cut = 0.3
+			events.append({"type": "taunt", "id": u.id, "n": n, "sec": float(g["tauntStart"])})
+		if g.has("chargeStart"):
+			_lance(u, float(g["chargeStart"]), float(g.get("chargeStun", 1.0)))
+	for u in units:
+		if u.team == 0 and u.engine.get("kind", "") == "lance":  # 엘리고스: 같은 가로줄 아군이 함께 돌격
+			for a in units:
+				if a.team == 0 and not a.structure and not a.minion and absf(a.y - u.y) <= float(u.engine["row"]) and a.first_stun <= 0.0:
+					_lance(a, float(u.engine["dash"]), float(u.engine["stun"]))
+
+
+func _lance(a: Unit, dash: float, stun: float) -> void:
+	var from := Vector2(a.x, a.y)
+	a.x += dash * (1.0 if a.team == 0 else -1.0)
+	_clamp_to_field(a)
+	a.first_stun = stun
+	events.append({"type": "dash", "id": a.id, "fx": from.x, "fy": from.y})
+
+
+## 버프를 건다. 한 유닛 버프 최대 buffMax개, 같은 버프는 시간만 늘어난다. 파이몬은 받을 때마다 중첩.
+func _give_buff(a: Unit, key: String, bf: Dictionary) -> bool:
+	var cap := int(Data.balance()["engineCaps"]["buffMax"])
+	if not a.buffs.has(key) and a.buffs.size() >= cap:
+		return false
+	if a.buffs.has(key):
+		bf["t"] = maxf(float(bf["t"]), float(a.buffs[key]["t"]))
+	a.buffs[key] = bf
+	if a.engine.get("kind", "") == "cast":
+		a.stacks = mini(int(a.engine["max"]), a.stacks + 1)
+		a.skill_cd = _cd(a)
+		a.skill_t = minf(a.skill_t, a.skill_cd)
+		events.append({"type": "engine", "id": a.id, "n": a.stacks})
+	return true
+
+
+func _alive_engine(team: int, kind: String) -> Unit:
+	for u in units:
+		if u.alive and u.team == team and u.engine.get("kind", "") == kind:
+			return u
+	return null
+
+
+## 맞힌 뒤: 돌격 첫 충돌 기절, 사냥 표식(화살통·바르바토스), 불씨 단검·포탑 화상, 저주 렌즈, 가시 갑옷 반사, 아가레스 파동, 거인의 주먹.
+func _on_hit(src: Unit, t: Unit, dmg: int, skill: bool, kind: String) -> void:
+	if kind == "burn":
+		return
+	var d: Dictionary = Data.balance()["units"][src.type]
+	if kind == "hit" and src.first_stun > 0.0:
+		_stun(t, src.first_stun, src)
+		src.first_stun = 0.0
+	if src.gx.has("mark"):
+		t.mark_t = float(src.gx["markSec"])
+		t.mark_amp = maxf(t.mark_amp, float(src.gx["mark"]))
+	if src.minion:
+		var hunter := _alive_engine(src.team, "hunt")
+		if hunter != null:
+			t.mark_t = float(hunter.engine["sec"])
+			t.mark_amp = maxf(t.mark_amp, float(hunter.engine["amp"]))
+	if not skill and kind == "hit":
+		if src.gx.has("burnSec"):
+			_burn(src, t, float(src.gx["burnSec"]), src.atk * float(src.gx.get("burnMult", 0.25)))
+		if d.has("burnSec"):
+			_burn(src, t, float(d["burnSec"]), src.atk * float(d.get("burnDps", 0.3)))
+		if src.gx.has("splash"):
+			for e in units:
+				if e != t and e.alive and e.team == t.team and not e.structure and _dist(e, t) <= float(src.gx["splashR"]):
+					_deal(src, e, dmg * float(src.gx["splash"]), false, "splash")
+	if skill and src.gx.has("resShred"):
+		t.res_down = maxf(t.res_down, float(src.gx["resShredSec"]))
+	if kind == "hit" and t.gx.has("reflect") and src.alive:
+		_deal(t, src, dmg * float(t.gx["reflect"]), false, "splash")
+	if kind == "hit" and src.engine.get("kind", "") == "quake" and (t.stun > 0.0 or t.rooted > 0.0):
+		events.append({"type": "blast", "id": t.id, "x": t.x, "y": t.y, "r": float(src.engine["r"])})
+		for e in units:
+			if e != t and e.alive and e.team == t.team and not e.structure and _dist(e, t) <= float(src.engine["r"]):
+				_deal(src, e, src.atk * float(src.engine["mult"]), false, "splash")
+				_stun(e, float(src.engine["stun"]), src)
+
+
+## 쓰러뜨림·쓰러짐에 붙는 것: 아몬 번짐, 처치 골드·누적, 다시 은신, 처치 회복, 제물 단도, 빚쟁이 두목 흡수, 아스타로트, 묘지기 가시.
+func _on_kill(t: Unit, by: Unit) -> void:
+	_fallen.append(Vector2(t.x, t.y))
+	if _fallen.size() > 8:
+		_fallen.pop_front()
+	if t.burn > 0.0:
+		var amon := _alive_engine(by.team, "spread")
+		if amon != null and t.team != amon.team:
+			for e in units:
+				if e != t and e.alive and e.team == t.team and _dist(e, t) <= float(amon.engine["r"]):
+					_burn(amon, e, float(amon.engine["sec"]), maxf(t.burn_dps, amon.atk * 0.35))
+	if by.team == 0 and by != t:
+		var bd: Dictionary = Data.balance()["units"][by.type]
+		gold_bonus += int(by.gx.get("killGold", 0)) + int(bd.get("killGold", 0))
+		if bd.has("killAtkStack"):
+			chip_gain[by.id] = int(chip_gain.get(by.id, 0)) + 1
+			by.atk *= 1.0 + float(bd["killAtkStack"])
+		if by.gx.has("restealth"):
+			by.stealth = maxf(by.stealth, float(by.gx["restealth"]))
+		if by.skill.has("killHeal"):
+			by.hp = mini(by.max_hp, by.hp + roundi(by.max_hp * float(by.skill["killHeal"])))
+	if t.team == 0 and not t.minion:
+		if t.gx.has("deathEssence"):
+			essence_bonus += int(t.gx["deathEssence"])
+			for a in units:
+				if a.alive and a.team == 0 and a != t:
+					a.atk *= 1.0 + float(t.gx.get("deathAtk", 0.0))
+		if not t.soul:  # 결사가 쓰러짐
+			for a in units:
+				if not a.alive or a.team != 0 or a == t:
+					continue
+				var ad: Dictionary = Data.balance()["units"][a.type]
+				if ad.has("absorbPact"):
+					a.absorb += t.atk * float(ad["absorbPact"])
+					a.atk += t.atk * float(ad["absorbPact"])
+				if a.engine.get("kind", "") == "pactfall":
+					for b2 in units:
+						if b2.alive and b2.team == 0:
+							b2.atk *= 1.0 + float(a.engine["atk"])
+					events.append({"type": "engine", "id": a.id, "n": 1})
+		if str(Data.balance()["units"][t.type].get("deathTrap", "")) != "":
+			installs.append({"type": str(Data.balance()["units"][t.type]["deathTrap"]), "c": int(floorf(t.x)), "r": int(floorf(t.y)), "used": false, "count": 0, "extra": true})
+
+
+## 주기 효과: 말파스 요새 보호막, 성채 방패 옆 보호막.
+func _gear_tick(u: Unit, dt: float) -> void:
+	var every := 0.0
+	if u.engine.get("kind", "") == "fort":
+		every = float(u.engine["every"])
+	elif u.gx.has("adjShieldEvery"):
+		every = float(u.gx["adjShieldEvery"])
+	if every <= 0.0:
+		return
+	u.tick_a -= dt
+	if u.tick_a > 0.0:
+		return
+	u.tick_a = every
+	if u.engine.get("kind", "") == "fort":
+		for a in units:
+			if a.alive and a.team == u.team and not a.structure and _near_install(a, float(u.engine["r"])):
+				a.barrier = maxf(a.barrier, a.max_hp * float(u.engine["shield"]))
+	if u.gx.has("adjShieldEvery"):
+		for a in units:
+			if a.alive and a.team == u.team and a != u and not a.structure and _dist(a, u) <= 1.6:
+				a.barrier = maxf(a.barrier, a.max_hp * float(u.gx["adjShield"]))
 
 ## 같은 시드가 같은 결과를 내는지 비교할 때 쓰는 요약 문자열.
 func digest() -> String:

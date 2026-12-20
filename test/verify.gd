@@ -114,7 +114,7 @@ func _check_numbers() -> String:
 	for k: String in bal["units"]:
 		var u: Dictionary = bal["units"][k]
 		for f: String in ["hp", "atk", "range", "atkCd", "move"]:
-			_expect(u[f] > 0, "%s.%s가 0 이하" % [k, f])
+			_expect(u[f] > 0 or (f == "move" and u.get("turret", false)), "%s.%s가 0 이하" % [k, f])
 		_expect(u["role"] in ["melee", "mid", "ranged"], k + ".role이 잘못됨")
 	var r: Dictionary = bal["run"]
 	var cells := {}
@@ -698,7 +698,7 @@ func _check_synergy() -> String:
 			continue
 		_expect((lg["lines"] as Dictionary).has(str(d.get("line", ""))), "혈통 없음: " + t)
 		var rs: Array = d.get("roles", [])
-		_expect(rs.size() == (2 if d.get("named", false) else 1), "역할군 수가 맞지 않음: " + t)
+		_expect(rs.size() == (2 if d.get("named", false) or d.get("epic", false) else 1), "역할군 수가 맞지 않음: " + t)
 	# 같은 유닛 두 마리는 하나로 센다
 	var c := Battle.synergy_count([{"type": "goblin"}, {"type": "goblin"}, {"type": "hobgoblin"}])
 	_expect(int(c["goblin"]["n"]) == 2 and int(c["goblin"]["level"]) == 2, "같은 유닛을 두 번 셈")
@@ -824,7 +824,7 @@ func _check_shop_demons() -> String:
 	for id: String in Data.balance()["demons"]["types"]:
 		var mats: Array = Data.balance()["demons"]["types"][id]["mats"]
 		for mt: String in mats:
-			_expect(units.has(mt), "72악마 %s의 재료 %s가 units에 없음" % [id, mt])
+			_expect(units.has(mt) or mt == "*tier2", "72악마 %s의 재료 %s가 units에 없음" % [id, mt])
 		var sorted_mats: Array = mats.duplicate()
 		sorted_mats.sort()
 		var key := str(sorted_mats)
