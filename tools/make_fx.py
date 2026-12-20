@@ -262,6 +262,57 @@ def coin():
     return frames, 12
 
 
+def spear(ramp):
+    """데블의 원거리 평타: 던진 창(오른쪽으로 날아간다). 자루·쇠 촉·바람 줄. 반복 재생."""
+    W, H, N = 48, 12, 3
+    cols = {"shaft": hexc("#7a4a24"), "shaft_hi": hexc("#b07a3e"), "ink": hexc("#1a1214"), "iron": hexc("#c9cdd6"), "iron_dk": hexc("#5d6170")}
+    streak = [hexc(c) for c in RAMPS[ramp]]
+    frames = []
+    for f in range(N):
+        img = np.zeros((H, W, 4), np.uint8)
+        y = H // 2
+        for x in range(2, 40):           # 바람 줄(뒤로 갈수록 흐림, 프레임마다 끊긴 자리가 바뀜)
+            if (x + f * 3) % 7 < 4 and x < 22:
+                c = streak[1 if x < 10 else 2]
+                img[y - 3, x] = (*c, 255) if (x % 2 == 0) else img[y - 3, x]
+                img[y + 3, x + 1] = (*c, 255) if (x % 3 == 0) else img[y + 3, x + 1]
+        img[y - 1, 12:38] = (*cols["ink"], 255)
+        img[y, 12:38] = (*cols["shaft"], 255)
+        img[y, 14:36:3] = (*cols["shaft_hi"], 255)
+        img[y + 1, 12:38] = (*cols["ink"], 255)
+        for i, x in enumerate(range(38, 47)):   # 쇠 촉(마름모)
+            hh = 3 - abs(i - 2) if i < 4 else max(0, (8 - i) // 2)
+            img[y - hh - 1:y + hh + 2, x] = (*cols["ink"], 255)
+            if hh > 0:
+                img[y - hh:y + hh + 1, x] = (*cols["iron"], 255)
+                img[y + hh, x] = (*cols["iron_dk"], 255)
+        img[y - 2:y + 3, 9:12] = (*cols["ink"], 255)  # 꽁지 깃
+        img[y - 1:y + 2, 9:11] = (*streak[2], 255)
+        frames.append(img)
+    return frames, 18
+
+
+def shards(ramp):
+    """결사 영구 사망: 깨진 조각이 사방으로 튀고 붉은 금이 간다."""
+    W = H = 64; N = 9
+    xx, yy = grid(W, H)
+    r2 = np.random.default_rng(666)
+    bits = [(r2.random() * 6.28, 6 + r2.random() * 20, 1.5 + r2.random() * 2.2) for _ in range(16)]
+    frames = []
+    for f in range(N):
+        t = f / (N - 1)
+        v = np.zeros((H, W), np.float32)
+        for (a, d, s) in bits:
+            cx = 32 + math.cos(a) * d * (0.2 + 1.3 * t)
+            cy = 34 + math.sin(a) * d * (0.2 + 1.0 * t) + 18 * t * t
+            v = np.maximum(v, np.clip(1 - (np.abs(xx - cx) + np.abs(yy - cy)) / (s * (1 - 0.5 * t) + 0.6), 0, 1))
+        if t < 0.5:
+            ring = np.clip(1 - np.abs(np.hypot(xx - 32, yy - 34) - 26 * t / 0.5) / 2.2, 0, 1) * (1 - t / 0.5)
+            v = np.maximum(v, ring)
+        frames.append(quant(v * (1 - t ** 3), ramp, cut=0.2))
+    return frames, 20
+
+
 def save(name, frames, fps, info, loop=False):
     strip = np.concatenate(frames, axis=1)
     cv2.imwrite(os.path.join(OUT, name + ".png"), cv2.cvtColor(strip, cv2.COLOR_RGBA2BGRA))
@@ -285,6 +336,9 @@ def main():
     f, fps = flame(); save("flame", f, fps, info, loop=True)
     f, fps = ember(); save("ember", f, fps, info, loop=True)
     f, fps = coin(); save("coin", f, fps, info, loop=True)
+    f, fps = spear("gold"); save("spear_ally", f, fps, info, loop=True)
+    f, fps = spear("blood"); save("spear_enemy", f, fps, info, loop=True)
+    f, fps = shards("blood"); save("shards", f, fps, info)
     json.dump(info, open(os.path.join(ROOT, "data/fx.json"), "w"), indent=1)
     # 확인용 시트
     rows = []

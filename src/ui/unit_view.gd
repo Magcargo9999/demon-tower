@@ -16,6 +16,7 @@ var hover_y := 0.0      # 떠 있는 종류(박쥐)의 높이
 var selected := false
 var pact := false
 var dead := false       # 소멸이 끝나 안 보이는 상태
+var partner := 0.0      # 합칠 짝일 때 반짝이는 정도(0~1, 끌어다 대면 1)
 var mat: ShaderMaterial
 
 var _body: Node2D
@@ -251,9 +252,14 @@ func tick(delta: float, anim_time: float, lights_pos: PackedVector3Array, lights
 	mat.set_shader_parameter("dissolve", _dissolve)
 	mat.set_shader_parameter("blink", _blink)
 	mat.set_shader_parameter("fade", _alpha)
-	var want_outline := selected or _glow > 0.0
-	mat.set_shader_parameter("outline", 3.0 / _scale if want_outline else 0.0)
-	mat.set_shader_parameter("outline_col", Color(1.0, 0.86, 0.5, 1.0 if selected else _glow))
+	var tw := 0.0
+	if partner > 0.0:
+		tw = partner * (0.55 + 0.45 * sin(anim_time * 9.0 + _phase))
+		_flash = maxf(_flash, 0.18 * partner * maxf(0.0, sin(anim_time * 4.5 + _phase)))
+		_flash_col = Color(1.0, 0.92, 0.6)
+	var want_outline := selected or _glow > 0.0 or tw > 0.0
+	mat.set_shader_parameter("outline", (3.0 + 2.0 * tw) / _scale if want_outline else 0.0)
+	mat.set_shader_parameter("outline_col", Color(1.0, 0.86, 0.5, 1.0 if selected else maxf(_glow, tw)))
 	mat.set_shader_parameter("light_n", light_n)
 	mat.set_shader_parameter("light_pos", lights_pos)
 	mat.set_shader_parameter("light_col", lights_col)

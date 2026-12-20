@@ -40,7 +40,8 @@ const FILES := {
 	"multiply": ["multiply", -3.0, 0.0, ""],
 	"tick": ["score_tick", -8.0, 0.0, ""],
 	"contract": ["sponsor", -4.0, 0.0, "big"],
-	"merge": ["summon", -4.0, 0.0, "big"],
+	"merge": ["multiply", -2.0, 0.0, "big"],   # 합성 "빠밤"(전용 소리가 오면 바꾼다)
+	"twinkle": ["coin", -10.0, 0.12, ""],      # 합칠 짝에 끌어다 댈 때 반짝
 	"respawn": ["hold", -10.0, 0.1, ""],
 }
 const MUSIC_DB := -11.0

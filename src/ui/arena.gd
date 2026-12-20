@@ -42,6 +42,11 @@ var sel_inst := -1  # 고른 설치물 번호
 var drag_pos := Vector2.ZERO
 var hitstop := 0.0  # 큰 타격 때 잠깐 멈춤(초). main이 이 동안 전투 틱을 멈춘다
 var time_scale := 1.0  # 전투 배속(연출도 같이 빨라진다)
+signal partner_hover  # 합칠 짝 위에 끌어다 댔을 때(소리용)
+
+var hold_sparkle := false  # 승급 확인 창이 떠 있는 동안 짝 반짝임을 멈춘다
+var bench_rect_fn: Callable  # main.bench_rect: 대기석 칸 번호 → 화면 사각형
+var intro := 0.0  # 전투 시작 연출이 남은 시간(초). main이 이 동안 전투 틱을 시작하지 않는다
 
 var _world: Node2D
 var _ground: DrawLayer
@@ -76,6 +81,22 @@ var _ln := 0
 var _box := StyleBoxFlat.new()
 var _fg: Sprite2D
 var _props: Dictionary = {}   # "종류:칸:줄" → Sprite2D
+var _intro_len := 1.0
+var _intro_title := ""
+var _intro_sub := ""
+var _go := 0.0          # "시작!" 글자가 남은 시간
+var _slow := 0.0        # 마지막 일격 느린 화면이 남은 시간(실제 초)
+var _focus := Vector2.ZERO   # 마지막으로 쓰러진 자리(느린 화면 때 그쪽으로 당긴다)
+var _focus_k := 0.0
+var _desat := 0.0       # 결사 영구 사망 때 잠깐 색이 빠진다
+var _top: DrawLayer          # 화면 UI보다 위(대기석 카드 위 반짝임, 합성 빠밤)
+var _stars: Array[Dictionary] = []   # 반짝이 알갱이 {p, v, t, life, s, c}
+var _partners: Array[Vector2] = []   # 지금 반짝일 짝의 화면 자리
+var _hot := Vector2(-9999, -9999)    # 끌어다 댄 짝
+var _banner := 0.0                   # "승급!" 글자
+var _banner_at := Vector2.ZERO
+var _banner_text := ""
+var _sep: Dictionary = {}    # 몰린 유닛을 비켜 세우는 화면 오프셋(규칙 좌표는 그대로)
 var _pan := Vector2.ZERO      # 타이틀에서는 무대를 오른쪽으로 밀고 조금 당겨 본다
 var _cam := 1.0
 
@@ -168,6 +189,13 @@ func _ready() -> void:
 	_over = DrawLayer.new()
 	_over.fn = _draw_over
 	add_child(_over)
+
+	var layer := CanvasLayer.new()
+	layer.layer = 5
+	add_child(layer)
+	_top = DrawLayer.new()
+	_top.fn = _draw_top
+	layer.add_child(_top)
 
 	_make_decor()
 
@@ -262,6 +290,18 @@ func _process(delta: float) -> void:
 	var dt := delta * (0.05 if frozen else clampf(time_scale, 1.0, 2.5))
 	if run == null or run.battle == null:
 		dt = delta
+	if _slow > 0.0:
+		_slow = maxf(0.0, _slow - delta)
+		dt = delta * 0.22
+	if intro > 0.0:
+		intro = maxf(0.0, intro - delta)
+		if intro <= 0.0:
+			_go = 0.7
+			shake(0.35)
+			_zoom_v += 0.5
+	_go = maxf(0.0, _go - delta)
+	_desat = maxf(0.0, _desat - delta * 1.4)
+	_focus_k = move_toward(_focus_k, 1.0 if _slow > 0.0 else 0.0, delta * (5.0 if _slow > 0.0 else 2.0))
 	_anim += dt
 
 	_update_lights(delta)
@@ -308,9 +348,10 @@ func _process(delta: float) -> void:
 	var title_on := run == null
 	_pan = _pan.lerp(Vector2(190, 6) if title_on else Vector2.ZERO, minf(1.0, delta * 3.0))
 	_cam = lerpf(_cam, 1.16 if title_on else 1.0, minf(1.0, delta * 3.0))
-	var z := _zoom * _cam
+	var z := _zoom * _cam * (1.0 + 0.14 * _focus_k)
+	var piv := PIVOT.lerp(_focus, _focus_k * 0.85)
 	_world.scale = Vector2(z, z)
-	_world.position = PIVOT * (1.0 - z) + shake + _pan
+	_world.position = piv * (1.0 - z) + shake + _pan
 	_fg.position = (_fg.get_meta("base") as Vector2) + shake * 1.7 + Vector2(_pan.x * 0.25 - 16.0, (z - 1.0) * 60.0)
 	_fg.scale = Vector2(0.5, 0.5) * 1.03
 	_over.scale = _world.scale
@@ -326,7 +367,18 @@ func _process(delta: float) -> void:
 	_post_mat.set_shader_parameter("aberration", _aberration)
 	_post_mat.set_shader_parameter("frenzy", _frenzy)
 	_post_mat.set_shader_parameter("dim", 0.0)
+	_post_mat.set_shader_parameter("saturation", 1.0 - 0.75 * _desat)
 	_fog_mat.set_shader_parameter("time", _time)
+	_update_partners(delta)
+	for i in range(_stars.size() - 1, -1, -1):
+		var st: Dictionary = _stars[i]
+		st["t"] += delta
+		st["p"] += (st["v"] as Vector2) * delta
+		st["v"] *= 1.0 - minf(1.0, delta * 3.0)
+		if st["t"] >= st["life"]:
+			_stars.remove_at(i)
+	_banner = maxf(0.0, _banner - delta)
+	_top.queue_redraw()
 	_ground.queue_redraw()
 	_over.queue_redraw()
 
@@ -374,6 +426,8 @@ func _sync_views(dt: float) -> void:
 	if run != null:
 		mode = "battle" if run.battle != null else "deploy"
 	if mode != _mode:
+		if mode == "battle":
+			_begin_intro()
 		_mode = mode
 	if mode == "battle":
 		for u in run.battle.units:
@@ -381,6 +435,18 @@ func _sync_views(dt: float) -> void:
 			want[key] = true
 			var fresh := not _views.has(key)
 			var v := _view(key, u.type, u.team)
+			if fresh and intro > 0.0 and u.alive:
+				# 입장: 진영별로 차례로 소환진에서 솟아난다
+				v.visible = false
+				var wait := 0.12 + 0.11 * float(u.id % 6) + (0.0 if u.team == 0 else 0.18)
+				var vv := v
+				var tm := u.team
+				_later(wait, func() -> void:
+					if not is_instance_valid(vv):
+						return
+					vv.spawn()
+					_spawn_fx("summon_ally" if tm == 0 else "summon_enemy", vv.position - Vector2(0, 62), 2.0)
+					_light(vv.position - Vector2(0, 30), T.GOLD_BRIGHT if tm == 0 else T.BLOOD_BRIGHT, 0.3, 200.0))
 			if not _drawn.has(u.id):
 				_drawn[u.id] = {"pos": Vector2(u.x, u.y), "lag": 1.0, "alive": u.alive}
 				if not u.alive:
@@ -406,6 +472,7 @@ func _sync_views(dt: float) -> void:
 			v.set_alpha(1.0)
 			if fresh and u.alive:
 				v.face(1.0 if u.team == 0 else -1.0)
+		_separate(run.battle)
 	elif mode == "deploy":
 		for i in run.roster.size():
 			var u: Dictionary = run.roster[i]
@@ -454,6 +521,148 @@ func _sync_views(dt: float) -> void:
 	_sync_props()
 	for key: String in _views:
 		(_views[key] as UnitView).tick(dt, _anim, _lpos, _lcol, _ln)
+
+
+# ---------------------------------------------------------------- 합성 반짝임과 빠밤
+
+## 대기석·전장의 편성 번호 i 유닛이 화면 어디에 있는지(카드 가운데 또는 발 위 몸통).
+func roster_screen_pos(i: int) -> Vector2:
+	if run == null or i < 0 or i >= run.roster.size():
+		return PIVOT
+	var u: Dictionary = run.roster[i]
+	if u["c"] < 0:
+		if bench_rect_fn.is_valid():
+			return (bench_rect_fn.call(int(u["r"])) as Rect2).get_center()
+		return PIVOT
+	var key := "a%d:%s" % [i, u["type"]]
+	if _views.has(key):
+		var v: UnitView = _views[key]
+		return _world.get_global_transform() * (v.position - Vector2(0, v.height * 0.45))
+	return _world.get_global_transform() * to_screen(u["c"] + 0.5, u["r"] + 0.5)
+
+
+## 고르거나 끌고 있는 유닛과 합칠 수 있는 짝을 찾아 반짝이게 한다. 끌어다 대면 더 세게.
+func _update_partners(delta: float) -> void:
+	_partners.clear()
+	for key: String in _views:
+		(_views[key] as UnitView).partner = 0.0
+	var src := drag_idx if drag_idx >= 0 else selected
+	var hot := Vector2(-9999, -9999)
+	if run != null and run.phase == "deploy" and src >= 0 and not hold_sparkle:
+		for j in run.roster.size():
+			if not run.can_merge(src, j):
+				continue
+			var p := roster_screen_pos(j)
+			_partners.append(p)
+			var u: Dictionary = run.roster[j]
+			var near := false
+			if drag_idx >= 0:
+				if u["c"] < 0 and bench_rect_fn.is_valid():
+					near = (bench_rect_fn.call(int(u["r"])) as Rect2).has_point(drag_pos)
+				else:
+					near = hover == Vector2i(int(u["c"]), int(u["r"]))
+			if near:
+				hot = p
+			var key := "a%d:%s" % [j, u["type"]]
+			if _views.has(key):
+				(_views[key] as UnitView).partner = 1.0 if near else 0.55
+			# 짝 둘레에 별이 돋는다(끌어다 대면 더 많이)
+			if randf() < delta * (26.0 if near else 7.0):
+				var r := Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * (Vector2(46, 40) if near else Vector2(36, 32))
+				_stars.append({"p": p + r, "v": Vector2(0, -randf_range(8.0, 26.0)), "t": 0.0, "life": randf_range(0.35, 0.7),
+					"s": randf_range(3.0, 7.0) * (1.3 if near else 1.0), "c": T.GOLD_BRIGHT if randf() < 0.7 else Color(1, 1, 1)})
+	if hot.x > -9000 and _hot.distance_to(hot) > 1.0:
+		partner_hover.emit()
+	_hot = hot
+
+
+## 합성 완료: 금빛 고리가 터지고 별이 흩어지며 "승급!".
+func merge_burst(at: Vector2) -> void:
+	burst(at, Data.t("merge.pop"), 46)
+	_flash = 0.55
+	_flash_col = Color(1.0, 0.9, 0.6)
+	shake(0.35)
+	_zoom_v += 0.6
+	_light(_world.get_global_transform().affine_inverse() * at, T.GOLD_BRIGHT, 0.6, 320.0)
+
+
+## 화면 맨 위에서 터지는 금빛 별과 글자(합성·요트 족보 완성에 같이 쓴다).
+func burst(at: Vector2, text: String, amount: int = 30) -> void:
+	for i in amount:
+		var a := randf() * TAU
+		var sp := randf_range(90.0, 340.0)
+		_stars.append({"p": at, "v": Vector2(cos(a), sin(a) * 0.8) * sp, "t": 0.0, "life": randf_range(0.5, 1.0),
+			"s": randf_range(4.0, 10.0), "c": T.GOLD_BRIGHT if i % 3 else Color(1, 1, 1)})
+	_stars.append({"p": at, "v": Vector2.ZERO, "t": 0.0, "life": 0.55, "s": 0.0, "c": T.GOLD_BRIGHT, "ring": true})
+	_banner = 1.1
+	_banner_at = at
+	_banner_text = text
+
+
+func _draw_top(ci: CanvasItem) -> void:
+	for st in _stars:
+		var k: float = st["t"] / st["life"]
+		var c: Color = st["c"]
+		if st.get("ring", false):
+			var rr := 20.0 + 150.0 * ease(k, 0.4)
+			ci.draw_set_transform(st["p"], 0.0, Vector2(1.0, 0.62))
+			ci.draw_arc(Vector2.ZERO, rr, 0.0, TAU, 48, _a(c, 1.0 - k), 6.0 * (1.0 - k) + 1.0, true)
+			ci.draw_set_transform(Vector2.ZERO)
+			continue
+		# 네 갈래 별: 커졌다가 사라진다(도트처럼 각지게)
+		var s := float(st["s"]) * sin(minf(1.0, k * 1.2) * PI)
+		if s < 0.6:
+			continue
+		var p: Vector2 = (st["p"] as Vector2).round()
+		var al := 1.0 - k * k
+		ci.draw_rect(Rect2(p - Vector2(s, 1), Vector2(s * 2.0, 2)), _a(c, al))
+		ci.draw_rect(Rect2(p - Vector2(1, s), Vector2(2, s * 2.0)), _a(c, al))
+		ci.draw_rect(Rect2(p - Vector2(2, 2), Vector2(4, 4)), _a(Color(1, 1, 1), al))
+	if _banner > 0.0:
+		var k := 1.0 - _banner / 1.1
+		var size := int(round(lerpf(70.0, 46.0, ease(minf(1.0, k / 0.2), 0.4))))
+		var at := _banner_at + Vector2(0, -60.0 - 26.0 * k)
+		_text_center(ci, T.FONT_TITLE, at, _banner_text, size, _a(T.GOLD_BRIGHT, 1.0 - pow(k, 3.0)), 8)
+
+
+## 같은 자리에 몰린 유닛을 화면에서만 조금씩 비켜 세운다(누가 누군지 읽히게). 규칙 좌표는 건드리지 않는다.
+func _separate(battle: Battle) -> void:
+	var list: Array = []
+	for u in battle.units:
+		var key := "b%d" % u.id
+		if u.alive and _views.has(key):
+			list.append(key)
+	var push := {}
+	for i in list.size():
+		push[list[i]] = Vector2.ZERO
+	for i in list.size():
+		var a: UnitView = _views[list[i]]
+		for j in range(i + 1, list.size()):
+			var b: UnitView = _views[list[j]]
+			var d := a.position - b.position
+			d.y *= 2.0   # 쿼터뷰라 세로 거리는 두 배로 본다
+			var reach := 30.0 + (a.height + b.height) * 0.17
+			var l := d.length()
+			if l < reach:
+				var dir := d / l if l > 0.5 else Vector2(1.0 if i % 2 == 0 else -1.0, 0.3)
+				var f := (reach - l) * 0.5
+				push[list[i]] += Vector2(dir.x, dir.y * 0.5) * f
+				push[list[j]] -= Vector2(dir.x, dir.y * 0.5) * f
+	for key: String in list:
+		var cur: Vector2 = _sep.get(key, Vector2.ZERO)
+		cur = cur.lerp((push[key] as Vector2).limit_length(44.0), 0.15)
+		_sep[key] = cur
+		(_views[key] as UnitView).position += cur
+
+
+func _begin_intro() -> void:
+	var per := int(Data.balance()["run"]["floorsPerMap"])
+	var in_map := (run.floor_no - 1) % per + 1
+	_intro_title = Data.t("map.title", {"n": run.map_no() + 1}) + " " + Data.t("hud.floor", {"n": in_map})
+	_intro_sub = Data.t("hud.bossFloor") if run.is_boss_floor() else Data.t("info.title")
+	_intro_len = 1.5 / clampf(time_scale, 1.0, 4.0)
+	intro = _intro_len
+	_sep.clear()
 
 
 ## 설치물 그림. 유닛과 같은 층에서 발 위치 순으로 그려져, 뒤에 선 유닛은 가리고 위에 선 유닛은 앞에 온다.
@@ -570,7 +779,8 @@ func add_hit(e: Dictionary, battle: Battle) -> void:
 		t.scale = Vector2(maxf(1.5, dir.length() / 58.0), 4.0 if skill else 3.0)
 	else:
 		var fly := clampf(dir.length() / 760.0, 0.1, 0.32)
-		var b := _spawn_fx("bolt_" + side, m1, 4.0 if skill else 3.0, dir.angle(), 0.1)
+		var proj := "spear_" if str(Art.info(from.type).get("proj", "")) == "spear" else "bolt_"
+		var b := _spawn_fx(proj + side, m1, (3.0 if skill else 2.0) if proj == "spear_" else (4.0 if skill else 3.0), dir.angle(), 0.1)
 		b.life = fly
 		b.vel = dir / fly
 		b.offset = Vector2(-8, 0)
@@ -605,12 +815,23 @@ func _on_death(u: Battle.Unit, v: UnitView) -> void:
 	shake(0.55 if u.gone else 0.32)
 	_aberration = maxf(_aberration, 0.004)
 	_stop(0.07)
+	_focus = p - Vector2(0, v.height * 0.4)
 	if u.gone:
-		_text(p - Vector2(0, v.height + 16.0), Data.t("battle.gone"), T.BLOOD_BRIGHT, 20, 1.4, true)
+		# 결사 영구 사망: 깨지는 조각, 붉은 섬광, 화면 색이 잠깐 빠진다
+		_text(p - Vector2(0, v.height + 16.0), Data.t("battle.gone"), T.BLOOD_BRIGHT, 24, 1.8, true)
+		_spawn_fx("shards", p - Vector2(0, v.height * 0.45), 3.0)
+		_light(p - Vector2(0, 30), T.BLOOD_BRIGHT, 0.6, 340.0)
+		_desat = 1.0
+		_flash = 0.5
+		_flash_col = Color(0.55, 0.04, 0.04)
+		_slow = maxf(_slow, 0.35)
+	elif u.team == 1:
+		_text(p - Vector2(0, v.height + 10.0), Data.t("battle.killPop"), T.GOLD_BRIGHT, 20, 0.8, true)
 
 
 ## 판이 끝났을 때의 한 방(전멸 승리는 크게).
 func finale(kind: String) -> void:
+	_slow = (0.9 if kind == "wipe" else 0.55) / clampf(time_scale, 1.0, 4.0)
 	if kind == "wipe":
 		_flash = 1.0
 		_flash_col = Color(1.0, 0.92, 0.7)
@@ -771,6 +992,7 @@ func _draw_over(ci: CanvasItem) -> void:
 				continue
 			var v: UnitView = _views[key]
 			T.draw_pip(ci, v.position + Vector2(v.height * 0.3 + 6.0, -v.height * 0.25), u["pip"], 8.0)
+	_draw_intro(ci)
 	for f in _texts:
 		var k: float = f["t"] / f["life"]
 		var pop := 1.0 + 0.9 * maxf(0.0, 1.0 - f["t"] / 0.12) if f["big"] else 1.0 + 0.5 * maxf(0.0, 1.0 - f["t"] / 0.09)
@@ -778,6 +1000,30 @@ func _draw_over(ci: CanvasItem) -> void:
 		var alpha := 1.0 - pow(k, 3.0)
 		var size := int(round(float(f["size"]) * pop))
 		_text_center(ci, T.FONT_TITLE if f["big"] else T.FONT_BODY_BOLD, at, f["text"], size, _a(f["color"], alpha), 6 if f["big"] else 4)
+
+
+## 전투 시작 띠: "1맵 3층 / 이번 층: 결투" → "시작!". 확대·흔들림과 무관하게 화면 가운데.
+func _draw_intro(ci: CanvasItem) -> void:
+	if intro <= 0.0 and _go <= 0.0:
+		return
+	var inv := _over.get_global_transform().affine_inverse()
+	ci.draw_set_transform_matrix(inv)
+	var c := Vector2(640, 300)
+	if intro > 0.0:
+		var t := 1.0 - intro / _intro_len
+		var a := clampf(t / 0.15, 0.0, 1.0) * clampf((1.0 - t) / 0.2, 0.0, 1.0)
+		var w := 1280.0 * clampf(t / 0.2, 0.0, 1.0)
+		ci.draw_rect(Rect2(c.x - w / 2.0, c.y - 46, w, 92), Color(T.INK, 0.72 * a))
+		ci.draw_rect(Rect2(c.x - w / 2.0, c.y - 46, w, 1.5), _a(T.GOLD, a))
+		ci.draw_rect(Rect2(c.x - w / 2.0, c.y + 44.5, w, 1.5), _a(T.GOLD, a))
+		var slide := (1.0 - ease(clampf(t / 0.25, 0.0, 1.0), 0.3)) * 60.0
+		_text_center(ci, T.FONT_TITLE, c + Vector2(-slide, -8), _intro_title, 44, _a(T.BONE, a), 6)
+		_text_center(ci, T.FONT_BODY_BOLD, c + Vector2(slide, 28), _intro_sub, 16, _a(T.GOLD_BRIGHT, a), 4)
+	elif _go > 0.0:
+		var k := 1.0 - _go / 0.7
+		var size := int(round(lerpf(96.0, 60.0, ease(minf(1.0, k / 0.25), 0.4))))
+		_text_center(ci, T.FONT_TITLE, c, Data.t("battle.go"), size, _a(T.GOLD_BRIGHT, 1.0 - pow(k, 2.0)), 8)
+	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
 
 
 func _draw_bar(ci: CanvasItem, v: UnitView, u: Battle.Unit, d: Dictionary, at: Vector2) -> void:

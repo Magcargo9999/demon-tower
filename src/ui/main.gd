@@ -299,6 +299,8 @@ func _build() -> void:
 	_arena = Arena.new()
 	_arena.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_arena.gui_input.connect(_on_arena_input)
+	_arena.bench_rect_fn = bench_rect
+	_arena.partner_hover.connect(func() -> void: _sfx.play("twinkle"))
 	add_child(_arena)
 
 	_sfx = Sfx.new()
@@ -985,6 +987,13 @@ func _pips(n: int, total: int) -> String:
 	return s
 
 
+## 전투 음악: 평소 → 보스 층은 한 단계 센 곡 → 마지막 10초는 가장 빠른 곡.
+func _battle_track() -> String:
+	if run.battle != null and run.battle.frenzy():
+		return "battle_i2"
+	return "battle_i1" if run.is_boss_floor() else "battle"
+
+
 ## 단계가 바뀔 때마다 화면 글자와 버튼 상태를 맞춘다.
 func _refresh() -> void:
 	var deploy := run.phase == "deploy"
@@ -1003,7 +1012,7 @@ func _refresh() -> void:
 	_ver.position = Vector2(848, 576)
 
 	var yacht_on := run.phase == "yacht" or run.phase == "ritual"  # 둘 다 전장을 덮는 화면
-	_sfx.music("casino" if yacht_on else ("battle" if run.phase == "battle" else "calm"))
+	_sfx.music("casino" if yacht_on else (_battle_track() if run.phase == "battle" else "calm"))
 	_score.visible = not deploy and not yacht_on
 	_info.visible = not yacht_on
 	btn_fight.visible = deploy
@@ -1085,11 +1094,13 @@ func _refresh() -> void:
 		_rays.burst(1.0 if kind in ["wipe", "clear"] else (0.5 if kind == "win" else 0.0), T.GOLD_BRIGHT)
 		if not _result_was:
 			# 창이 툭 튀어나온다
+			# 마지막 일격을 느리게 보여 준 뒤에 뜬다(배속이 빠르면 그만큼 짧게)
+			var wait := (0.85 if kind == "wipe" else 0.5) / clampf(float(SPEEDS[speed_idx]) * debug_speed, 1.0, 8.0)
 			_result_panel.scale = Vector2(0.86, 0.86)
-			_result_panel.modulate.a = 0.0
+			_result.modulate.a = 0.0
 			var tw := create_tween().set_parallel(true)
-			tw.tween_property(_result_panel, "scale", Vector2.ONE, 0.32).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-			tw.tween_property(_result_panel, "modulate:a", 1.0, 0.14)
+			tw.tween_property(_result, "modulate:a", 1.0, 0.18).set_delay(wait)
+			tw.tween_property(_result_panel, "scale", Vector2.ONE, 0.32).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT).set_delay(wait)
 	_result_was = ended
 	_arena.selected = selected
 	_arena.queue_redraw()
@@ -1099,8 +1110,14 @@ func _update_battle_hud() -> void:
 	if run.battle == null:
 		return
 	var bt := run.battle
-	_score_ally.text = str(bt.score[0])
-	_score_enemy.text = str(bt.score[1])
+	for pair: Array in [[_score_ally, bt.score[0]], [_score_enemy, bt.score[1]]]:
+		var lb: Label = pair[0]
+		if lb.text != str(pair[1]):
+			lb.text = str(pair[1])
+			if pair[1] > 0:  # 킬 점수가 오르면 숫자가 툭 튄다
+				lb.pivot_offset = lb.size / 2.0
+				lb.scale = Vector2(1.7, 1.7)
+				create_tween().tween_property(lb, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	_time.text = Data.t("battle.overtime") if bt.overtime else Data.t("battle.time", {"n": ceili(bt.time_left())})
 	_timer_fill.size.x = 240.0 * bt.time_left() / float(Data.balance()["battle"]["timeLimitSec"])
 	_timer_fill.color = T.BLOOD_BRIGHT if bt.frenzy() else T.GOLD
@@ -1240,7 +1257,12 @@ func _build_yacht() -> void:
 	_dice3d.landed.connect(func(_i: int) -> void: _sfx.play("dice"))
 	_dice3d.settled.connect(func() -> void:
 		if run != null and run.phase == "yacht":
-			_refresh())
+			_refresh()
+			# 족보가 완성되면 판 위에서 이름이 터진다(요트는 잭팟 소리)
+			var k: String = run.yacht_preview()["kind"]
+			if k != "none":
+				_arena.burst(tray.get_global_rect().get_center() + Vector2(0, 10), Data.t("yacht.kind." + k) + "!", 60 if k == "yacht" else 28)
+				_sfx.play("jackpot" if k in ["yacht", "large", "four"] else "multiply"))
 	for i in 5:
 		var die := Die.new()
 		die.size = Vector2(92, 92)
@@ -1439,6 +1461,7 @@ func _build_merge() -> void:
 ## a를 b 위에 겹쳤을 때 연다. 되돌릴 수 없는 일이라 한 번 확인한다.
 func _open_merge(a: int, b: int) -> void:
 	merge_a = a
+	_arena.hold_sparkle = true
 	merge_b = b
 	merge_keep = 0
 	_sfx.play("click")
@@ -1447,6 +1470,7 @@ func _open_merge(a: int, b: int) -> void:
 
 func _close_merge() -> void:
 	merge_a = -1
+	_arena.hold_sparkle = false
 	merge_b = -1
 	_merge.visible = false
 
@@ -1535,8 +1559,10 @@ func _refresh_merge() -> void:
 	btn_merge_ok.text = Data.t("merge.ok")
 	btn_merge_ok.disabled = p["pip"] == 0
 	btn_merge_ok.pressed.connect(func() -> void:
+		var at := _arena.roster_screen_pos(merge_b)
 		if run.merge(merge_a, merge_b, merge_keep):
 			_sfx.play("merge")
+			_arena.merge_burst(at)
 		selected = -1
 		_close_merge()
 		_refresh())
@@ -1640,7 +1666,7 @@ func _process(delta: float) -> void:
 		var b: Dictionary = Data.balance()["battle"]
 		var tick_len := 1.0 / float(b["tickRate"])
 		_arena.time_scale = float(SPEEDS[speed_idx]) * debug_speed
-		if _arena.hitstop <= 0.0:
+		if _arena.hitstop <= 0.0 and _arena.intro <= 0.0:  # 시작 연출 동안은 전투를 세운다
 			_acc += minf(delta, 0.1) * SPEEDS[speed_idx] * debug_speed
 		while _acc >= tick_len and run.phase == "battle":
 			_acc -= tick_len
@@ -1658,6 +1684,8 @@ func _process(delta: float) -> void:
 				_acc = minf(_acc, tick_len)
 				break
 		_update_battle_hud()
+		if run.phase == "battle":
+			_sfx.music(_battle_track())
 		if run.phase != "battle":
 			_arena.finale("lose" if run.phase in ["lost", "over"] else ("wipe" if run.battle.wipe else "win"))
 			_sfx.play("lose" if run.phase in ["lost", "over"] else ("wipe" if run.battle.wipe else "win"))

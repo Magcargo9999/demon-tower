@@ -36,6 +36,12 @@ def main():
             ff(["-i", str(SRC / f"music_{name}.wav"), "-t", f"{sec:.4f}", "-af", f"afade=t=out:st={sec - 0.03:.4f}:d=0.03",
                 "-c:a", "libvorbis", "-q:a", "4", str(DST / f"music_{name}.ogg")])
         n += 1
+    # 전투 강도 층(사운드 담당 v0.2 루프): i1 = 보스 층, i2 = 마지막 10초
+    for name in ("battle_i1", "battle_i2"):
+        loop = SRC / f"music_{name}_loop.wav"
+        if loop.exists():
+            ff(["-i", str(loop), "-c:a", "libvorbis", "-q:a", "4", str(DST / f"music_{name}.ogg")])
+            n += 1
     (DST / "출처.txt").write_text(f"사운드 담당 시안에서 가져옴: {SRC}\n다시 가져오려면 python tools/sync_audio.py <wav 폴더>\n", encoding="utf-8")
     print(f"{n}개 가져옴 → {DST.relative_to(ROOT)}")
 
