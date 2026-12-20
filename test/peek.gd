@@ -2,15 +2,19 @@ extends SceneTree
 ## 빠른 화면 확인(개발용). 한 판을 버튼으로 진행하며 몇 장만 찍는다.
 ## xvfb-run -a godot --path <절대경로> --rendering-driver opengl3 --audio-driver Dummy --resolution 1280x720 --script res://test/peek.gd -- --seed=7 [--only=title,deploy,battle,yacht]
 
+const Battle := preload("res://src/logic/battle.gd")
 var _main: Control
 var _only: PackedStringArray = []
 var _out := "res://test/peek"
+var _floor := 0     # --floor=N: 그 층부터(보스 층 확인용)
 
 
 func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--only="):
 			_only = a.get_slice("=", 1).split(",")
+		elif a.begins_with("--floor="):
+			_floor = int(a.get_slice("=", 1))
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(_out))
 	_main = load("res://src/ui/main.tscn").instantiate()
 	root.add_child(_main)
@@ -37,6 +41,10 @@ func _play() -> void:
 	if _want("title"):
 		await _shot("1-title")
 	_main.start_run()
+	if _floor > 0:
+		_main.run.floor_no = _floor
+		_main.run.enemies = Battle.roll_enemies(_main.run._floor_seed(), _floor)
+		_main._refresh()
 	await _frames(30)
 	if _want("deploy"):
 		await _shot("2-deploy")

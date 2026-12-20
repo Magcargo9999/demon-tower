@@ -358,5 +358,11 @@
   "ritual.leftLine": "남겨질 것: 유닛 {n}마리 → 정수 +{e} · 설치물 {i}개 → 금화 +{g} · 다음 맵 정수 {e1}, 금화 {g1}",
   "pop.unit": "{tier} · {role}",
   "pop.keptShort": "계약 유지 · 쓰러져도 부활",
-  "card.enemy": "적 · {role}"
+  "card.enemy": "적 · {role}",
+  "boss.1.name": "벨보이장",
+  "boss.2.name": "영혼 환전상",
+  "boss.3.name": "대금고지기",
+  "boss.4.name": "천장의 감시 눈",
+  "boss.5.name": "하우스 주인",
+  "boss.intro": "보스 · {name}"
 }
