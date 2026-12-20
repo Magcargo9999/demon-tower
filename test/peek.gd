@@ -6,6 +6,7 @@ const Battle := preload("res://src/logic/battle.gd")
 var _main: Control
 var _only: PackedStringArray = []
 var _out := "res://test/peek"
+var _lineup := false   # --lineup: 9종을 단계별로 세워 크기 비교
 var _floor := 0     # --floor=N: 그 층부터(보스 층 확인용)
 
 
@@ -13,6 +14,8 @@ func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--only="):
 			_only = a.get_slice("=", 1).split(",")
+		elif a == "--lineup":
+			_lineup = true
 		elif a.begins_with("--floor="):
 			_floor = int(a.get_slice("=", 1))
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(_out))
@@ -41,6 +44,16 @@ func _play() -> void:
 	if _want("title"):
 		await _shot("1-title")
 	_main.start_run()
+	if _lineup:
+		_main.run.roster.clear()
+		var kinds := [["goblin", "skeleton", "devil"], ["hobgoblin", "boneknight", "archdevil"], ["ogre", "deathknight", "balrog"]]
+		var k := 0
+		for t in 3:
+			for j in 3:   # 화면 가로 한 줄(c+r 일정)로 80px 간격, 단계 사이는 한 칸 더 띄움
+				_main.run.roster.append(_main.run._unit(kinds[t][j], 1 + j, 2 + k, 9 - k))
+				k += 1
+		_main.run.enemies.clear()
+		_main._refresh()
 	if _floor > 0:
 		_main.run.floor_no = _floor
 		_main.run.enemies = Battle.roll_enemies(_main.run._floor_seed(), _floor)

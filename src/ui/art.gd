@@ -3,6 +3,7 @@ extends RefCounted
 ## 연결표는 data/art.json(손으로 고침), 크기·눈 위치는 data/art_sizes.json(tools/process_art.py가 씀),
 ## FX 프레임 정보는 data/fx.json(tools/make_fx.py가 씀).
 
+const Data := preload("res://src/data.gd")
 const DIR := "res://assets/processed/"
 
 static var _json: Dictionary = {}
@@ -42,8 +43,20 @@ static func info(kind: String) -> Dictionary:
 		entry["footX"] = float(size.get("footX", 50))
 		entry["pad"] = float(size.get("pad", 0))
 		entry["eyes"] = size.get("eyes", [])
+		if entry.has("body"):
+			entry["h"] = height_of(kind, str(entry["body"]))
 	_info[kind] = entry
 	return entry
+
+
+## 전장 키(px): 진화 단계 기본 키 × 체형 배율을 그 단계의 최소~최대 안으로(data/art.json _size).
+static func height_of(kind: String, body: String) -> float:
+	var rule: Dictionary = _read("art")["_size"]
+	var units: Dictionary = Data.balance()["units"]
+	var tier := int(units[kind]["tier"]) if units.has(kind) else 0
+	tier = clampi(tier, 0, (rule["tierH"] as Array).size() - 1)
+	var h := float(rule["tierH"][tier]) * float((rule["body"] as Dictionary).get(body, 1.0))
+	return roundf(clampf(h, float(rule["tierMin"][tier]), float(rule["tierMax"][tier])))
 
 
 static func has(kind: String) -> bool:
