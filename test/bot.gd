@@ -14,19 +14,28 @@ static func play_run(run_seed: int) -> Dictionary:
 	var tick_cap := (maxi(int(b["timeLimitSec"]), int(Data.balance()["bosses"]["timeSec"])) + int(b["overtimeSec"])) * int(b["tickRate"]) + 5
 	var rng := Rng.new(Rng.mix(run_seed, 0xb07))
 	var run := Run.new(run_seed)
-	var out := {"seed": run_seed, "battles": [], "problems": [], "refreshes": 0, "bought": 0, "slots": 0, "demons": 0, "ults": 0, "essenceBought": 0, "melts": 0}
+	var out := {"seed": run_seed, "battles": [], "problems": [], "bought": 0, "slots": 0, "demons": 0, "ults": 0, "essenceBought": 0, "melts": 0}
 
 	while run.phase == "deploy":
-		# 유닛 상점: 가끔 새로고침, 살 수 있으면 사고, 출전 칸도 가끔 산다.
-		if rng.int_below(3) == 0 and run.refresh_units():
-			out["refreshes"] += 1
-		for i in run.units_shop.size():
-			if rng.int_below(2) == 0 and run.can_buy_unit(i):
-				var g0 := run.gold
-				var n0 := run.roster.size()
-				if not run.buy_unit(i) or run.roster.size() != n0 + 1 or run.gold != g0 - int(run.units_shop[i]["cost"]):
-					out["problems"].append("%d층: 유닛 상점 구매가 맞지 않음" % run.floor_no)
-				out["bought"] += 1
+		# 상점은 없다. 받아 둔 무료 팩을 까고, 하우스 팩(카운터 시리즈 중 하나)을 산다. 출전 칸도 가끔 산다.
+		while not run.pending_packs.is_empty():
+			if run.open_pending().is_empty():
+				out["problems"].append("%d층: 무료 팩을 깔 수 없음" % run.floor_no)
+				break
+			out["packs"] = int(out.get("packs", 0)) + 1
+		while rng.int_below(4) != 0 and run.can_buy_pack() and run.gold >= run.pack_cost() + 2:
+			var g0 := run.gold
+			var sers := run.counter_series()
+			var p := run.buy_pack(int(sers[rng.int_below(sers.size())]))
+			if p.is_empty() or run.gold != g0 - run.pack_cost() or p["cards"].is_empty() or p["cards"][0]["kind"] != "unit":
+				out["problems"].append("%d층: 하우스 팩 값이나 구성이 맞지 않음" % run.floor_no)
+			out["packs"] = int(out.get("packs", 0)) + 1
+			out["bought"] += 1
+			for c: Dictionary in p.get("cards", []):
+				if int(c.get("rarity", 0)) >= 2:
+					out["epics"] = int(out.get("epics", 0)) + 1
+				if str(c.get("temper", "")) != "":
+					out["tempers"] = int(out.get("tempers", 0)) + 1
 		if rng.int_below(4) == 0 and run.buy_slot():
 			out["slots"] += 1
 		# 정수: 가끔 사고(층당 한도), 대기석 유닛을 가끔 녹인다.
@@ -57,20 +66,7 @@ static func play_run(run_seed: int) -> Dictionary:
 				run.move_unit(i, -1, rng.int_below(Run.bench_slots()))
 			else:
 				run.move_unit(i, rng.int_below(run.deploy_cols()), rng.int_below(run.field_h()))
-		# 카드팩: 받아 둔 무료 팩을 까고, 돈이 넉넉하면 상점 팩을 산다. ♦ 장비는 아무 유닛에나 붙이고, 전투 소모품은 가끔 골라 둔다.
-		while not run.pending_packs.is_empty():
-			if run.open_pending().is_empty():
-				out["problems"].append("%d층: 무료 팩을 깔 수 없음" % run.floor_no)
-				break
-			out["packs"] = int(out.get("packs", 0)) + 1
-		while rng.int_below(2) == 0 and run.can_buy_pack() and run.gold >= run.pack_cost() + 10:
-			var g0 := run.gold
-			var c := run.buy_pack()
-			if c.is_empty() or run.gold != g0 - run.pack_cost():
-				out["problems"].append("%d층: 팩 값이 맞지 않음" % run.floor_no)
-			out["packs"] = int(out.get("packs", 0)) + 1
-			if int(c.get("rarity", 0)) >= 2:
-				out["epics"] = int(out.get("epics", 0)) + 1
+		# ♦ 장비는 아무 유닛에나 붙이고, 전투 소모품은 가끔 골라 둔다.
 		for gi in range(run.gear_bag.size() - 1, -1, -1):
 			var tgt := rng.int_below(run.roster.size())
 			if run.can_attach(gi, tgt):
@@ -238,11 +234,11 @@ static func _exchange(run: Run, out: Dictionary) -> void:
 
 static func simulate(runs: int, first_seed: int = 1) -> Dictionary:
 	var tick_rate := float(Data.balance()["battle"]["tickRate"])
-	var rep := {"runs": runs, "problems": [], "battles": 0, "timeouts": 0, "clears": 0, "reached": {}, "lengths": [], "refreshes": 0, "bought": 0, "slots": 0, "demons": 0, "ults": 0, "essenceBought": 0, "melts": 0, "bossFights": 0, "bossWins": 0, "bossKills": 0, "bossCut": 0.0}
+	var rep := {"runs": runs, "problems": [], "battles": 0, "timeouts": 0, "clears": 0, "reached": {}, "lengths": [], "tempers": 0, "epics": 0, "bought": 0, "slots": 0, "demons": 0, "ults": 0, "essenceBought": 0, "melts": 0, "bossFights": 0, "bossWins": 0, "bossKills": 0, "bossCut": 0.0}
 	for i in runs:
 		var r := play_run(first_seed + i)
-		for k: String in ["refreshes", "bought", "slots", "demons", "ults", "essenceBought", "melts"]:
-			rep[k] += int(r[k])
+		for k: String in ["tempers", "epics", "bought", "slots", "demons", "ults", "essenceBought", "melts"]:
+			rep[k] += int(r.get(k, 0))
 		for p: String in r["problems"]:
 			rep["problems"].append({"seed": r["seed"], "what": p})
 		for bt: Dictionary in r["battles"]:
@@ -283,7 +279,7 @@ static func report_markdown(rep: Dictionary) -> String:
 		"| 전투 길이(초) 최소 / 중앙 / 90%% / 최대 | %s / %s / %s / %s |" % [q.call(0.0), q.call(0.5), q.call(0.9), q.call(1.0)],
 		"| 전멸 승리로 끝난 전투 | %d (%s) |" % [rep["timeouts"], _pct(rep["timeouts"], rep["battles"])],
 		"| 완주한 판 | %d (%s) |" % [rep["clears"], _pct(rep["clears"], rep["runs"])],
-		"| 유닛 상점 구매 / 새로고침 / 출전 칸 | %d / %d / %d |" % [rep["bought"], rep["refreshes"], rep["slots"]],
+		"| 하우스 팩 구매 / 단련 / 에픽 / 출전 칸 | %d / %d / %d / %d |" % [rep["bought"], rep["tempers"], rep["epics"], rep["slots"]],
 		"| 72악마 교환 / 궁극기 | %d / %d |" % [rep["demons"], rep["ults"]],
 		"| 10층 보스전 / 이김 / 처치 / 평균 깎은 체력 | %d / %s / %s / %s |" % [rep["bossFights"], _pct(rep["bossWins"], rep["bossFights"]), _pct(rep["bossKills"], rep["bossFights"]),
 			"%.0f%%" % (rep["bossCut"] * 100.0 / rep["bossFights"]) if rep["bossFights"] > 0 else "-"],

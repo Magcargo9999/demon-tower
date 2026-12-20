@@ -84,27 +84,32 @@ func _play() -> void:
 	await _frames(30)
 	if _want("deploy"):
 		await _shot("2-deploy")
-	if _main._inv.btn_reveal_next.visible:  # 시작 팩: 하나 까서 찍고, 나머지 모두 까서 찍고 닫는다
+	if _main._inv.btn_reveal_next.visible:  # 시작 공통팩: 밀랍 그대로 → 누름 → 갈라짐 → 카드 펼침
+		if _want("pack"):
+			await _shot("2-pack-0-sealed")
 		_main._inv.btn_reveal_next.pressed.emit()
-		await _frames(50)
+		await _frames(8)
 		if _want("pack"):
-			await _shot("2-pack-1")
-		_main._inv.btn_reveal_all.pressed.emit()
-		await _frames(60)
+			await _shot("2-pack-1-crack")
+		await _frames(150)
 		if _want("pack"):
-			await _shot("2-pack-all")
+			await _shot("2-pack-2-fan")
 		_main._inv.btn_reveal_close.pressed.emit()
 		await _frames(10)
-	_main.run.gold += 20
+	_main.run.gold += 30
 	_main._refresh()
-	_main._tabs.open(2)  # 상점 탭(와이어프레임 v0.5)
+	_main._tabs.open(2)  # 하우스 팩 탭(상점 대신)
 	await _frames(4)
 	if _want("pack"):
 		await _shot("2-shop")
 	for k in 2:
 		if _main._tabs.btn_buys.size() > 0 and not _main._tabs.btn_buys[0].disabled:
 			_main._tabs.btn_buys[0].pressed.emit()
-			await _frames(40)
+			await _frames(4)
+			if _want("pack") and k == 0:
+				await _shot("2-pack-shop-sealed")
+			_main._inv.btn_reveal_next.pressed.emit()
+			await _frames(150)
 			if _want("pack") and k == 0:
 				await _shot("2-pack-shop")
 			if _main._inv.btn_reveal_close.visible:

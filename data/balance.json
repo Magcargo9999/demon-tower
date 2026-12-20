@@ -43,7 +43,18 @@
     "frenzyAtkSpeed": 0.3,
     "overtimeSec": 20,
     "puzzle": true,
-    "_puzzleNote": "퍼즐식 전투(명세 8절, 2026-12-20 사용자 확정): 적·아군 모두 판 중 부활 없음(혼 계약은 다음 판에 돌아옴), 결과는 승리(시간 안에 적 전멸, 보스 층은 보스 처치)와 패배뿐. respawnSec·enemyRespawnAddSec·overtimeSec은 puzzle이 false일 때만 쓴다."
+    "_puzzleNote": "퍼즐식 전투(명세 8절, 2026-12-20 사용자 확정): 적·아군 모두 판 중 부활 없음(혼 계약은 다음 판에 돌아옴), 결과는 승리(시간 안에 적 전멸, 보스 층은 보스 처치)와 패배뿐. respawnSec·enemyRespawnAddSec·overtimeSec은 puzzle이 false일 때만 쓴다.",
+    "atkTable": [
+      1,
+      9,
+      14,
+      20,
+      28,
+      38,
+      50,
+      64
+    ],
+    "_atkNote": "공격력 등급(2026-12-20 사용자 지시: 1~6, 왕급만 7). units.atk는 등급이고, 실제 한 대 세기는 atkTable[등급](0은 구조물·함정). Data.balance()가 읽을 때 units.atk를 실제 값으로 바꾸고 등급은 grade에 남긴다."
   },
   "run": {
     "floors": 50,
@@ -140,7 +151,7 @@
     "goblin": {
       "role": "melee",
       "hp": 260,
-      "atk": 14,
+      "atk": 2,
       "range": 1.0,
       "atkCd": 0.7,
       "move": 2.6,
@@ -165,7 +176,7 @@
     "skeleton": {
       "role": "mid",
       "hp": 150,
-      "atk": 13,
+      "atk": 2,
       "range": 2.6,
       "atkCd": 0.9,
       "move": 2.2,
@@ -190,7 +201,7 @@
     "devil": {
       "role": "ranged",
       "hp": 200,
-      "atk": 16,
+      "atk": 2,
       "range": 4.6,
       "atkCd": 1.0,
       "move": 1.9,
@@ -216,7 +227,7 @@
     "hobgoblin": {
       "role": "melee",
       "hp": 481,
-      "atk": 25,
+      "atk": 4,
       "range": 1.0,
       "atkCd": 0.7,
       "move": 2.6,
@@ -242,7 +253,7 @@
     "boneknight": {
       "role": "mid",
       "hp": 278,
-      "atk": 23,
+      "atk": 3,
       "range": 2.6,
       "atkCd": 0.9,
       "move": 2.2,
@@ -269,7 +280,7 @@
     "archdevil": {
       "role": "ranged",
       "hp": 370,
-      "atk": 29,
+      "atk": 4,
       "range": 4.6,
       "atkCd": 1.0,
       "move": 1.9,
@@ -298,7 +309,7 @@
     "ogre": {
       "role": "melee",
       "hp": 858,
-      "atk": 42,
+      "atk": 5,
       "range": 1.0,
       "atkCd": 0.7,
       "move": 2.6,
@@ -325,7 +336,7 @@
     "deathknight": {
       "role": "mid",
       "hp": 495,
-      "atk": 39,
+      "atk": 5,
       "range": 2.6,
       "atkCd": 0.9,
       "move": 2.2,
@@ -353,7 +364,7 @@
     "balrog": {
       "role": "ranged",
       "hp": 660,
-      "atk": 48,
+      "atk": 6,
       "range": 4.6,
       "atkCd": 1.0,
       "move": 1.9,
@@ -379,7 +390,7 @@
     "batimp": {
       "role": "melee",
       "hp": 170,
-      "atk": 15,
+      "atk": 2,
       "range": 1.0,
       "atkCd": 0.6,
       "move": 3.0,
@@ -405,7 +416,7 @@
     "vampbat": {
       "role": "melee",
       "hp": 315,
-      "atk": 27,
+      "atk": 4,
       "range": 1.0,
       "atkCd": 0.6,
       "move": 3.0,
@@ -431,7 +442,7 @@
     "batlord": {
       "role": "ranged",
       "hp": 520,
-      "atk": 44,
+      "atk": 5,
       "range": 3.8,
       "atkCd": 0.8,
       "move": 2.2,
@@ -457,7 +468,7 @@
     "emberlamb": {
       "role": "mid",
       "hp": 220,
-      "atk": 9,
+      "atk": 1,
       "range": 2.2,
       "atkCd": 1.0,
       "move": 2.0,
@@ -487,7 +498,7 @@
     "flameram": {
       "role": "mid",
       "hp": 400,
-      "atk": 16,
+      "atk": 2,
       "range": 2.2,
       "atkCd": 1.0,
       "move": 2.0,
@@ -517,7 +528,7 @@
     "hellsheep": {
       "role": "ranged",
       "hp": 620,
-      "atk": 42,
+      "atk": 5,
       "range": 4.0,
       "atkCd": 1.0,
       "move": 1.9,
@@ -550,7 +561,7 @@
     "piper": {
       "role": "mid",
       "hp": 190,
-      "atk": 10,
+      "atk": 1,
       "range": 3.0,
       "atkCd": 1.0,
       "move": 2.0,
@@ -578,7 +589,7 @@
     "drummer": {
       "role": "mid",
       "hp": 350,
-      "atk": 18,
+      "atk": 3,
       "range": 3.0,
       "atkCd": 1.0,
       "move": 2.0,
@@ -606,7 +617,7 @@
     "bandmaster": {
       "role": "mid",
       "hp": 560,
-      "atk": 30,
+      "atk": 4,
       "range": 3.2,
       "atkCd": 1.0,
       "move": 2.0,
@@ -633,7 +644,7 @@
     "furling": {
       "role": "melee",
       "hp": 330,
-      "atk": 10,
+      "atk": 1,
       "range": 1.0,
       "atkCd": 0.9,
       "move": 2.0,
@@ -660,7 +671,7 @@
     "bigfur": {
       "role": "melee",
       "hp": 600,
-      "atk": 18,
+      "atk": 3,
       "range": 1.0,
       "atkCd": 0.9,
       "move": 2.0,
@@ -686,7 +697,7 @@
     "furgiant": {
       "role": "melee",
       "hp": 1050,
-      "atk": 38,
+      "atk": 5,
       "range": 1.0,
       "atkCd": 0.8,
       "move": 2.4,
@@ -714,7 +725,7 @@
     "bone": {
       "role": "melee",
       "hp": 90,
-      "atk": 9,
+      "atk": 1,
       "range": 1.0,
       "atkCd": 0.8,
       "move": 2.4,
@@ -735,7 +746,7 @@
     "buer": {
       "role": "mid",
       "hp": 633,
-      "atk": 41,
+      "atk": 5,
       "range": 2.6,
       "atkCd": 0.9,
       "move": 2.2,
@@ -763,7 +774,7 @@
     "malphas": {
       "role": "melee",
       "hp": 1145,
-      "atk": 48,
+      "atk": 6,
       "range": 1.0,
       "atkCd": 0.7,
       "move": 2.6,
@@ -790,7 +801,7 @@
     "amon": {
       "role": "ranged",
       "hp": 780,
-      "atk": 58,
+      "atk": 6,
       "range": 4.6,
       "atkCd": 1.0,
       "move": 1.9,
@@ -820,7 +831,7 @@
     "eligos": {
       "role": "melee",
       "hp": 1383,
-      "atk": 58,
+      "atk": 6,
       "range": 1.0,
       "atkCd": 0.7,
       "move": 2.8,
@@ -849,7 +860,7 @@
     "barbatos": {
       "role": "ranged",
       "hp": 870,
-      "atk": 65,
+      "atk": 6,
       "range": 4.6,
       "atkCd": 1.0,
       "move": 1.9,
@@ -877,7 +888,7 @@
     "paimon": {
       "role": "mid",
       "hp": 844,
-      "atk": 55,
+      "atk": 7,
       "range": 2.6,
       "atkCd": 0.9,
       "move": 2.2,
@@ -905,7 +916,7 @@
     "bellboy": {
       "role": "melee",
       "hp": 3000,
-      "atk": 18,
+      "atk": 3,
       "range": 1.2,
       "atkCd": 0.9,
       "move": 1.6,
@@ -925,7 +936,7 @@
     "bell": {
       "role": "melee",
       "hp": 260,
-      "atk": 1,
+      "atk": 0,
       "range": 0.5,
       "atkCd": 9,
       "move": 0.01,
@@ -945,7 +956,7 @@
     "guest": {
       "role": "melee",
       "hp": 90,
-      "atk": 8,
+      "atk": 1,
       "range": 1.0,
       "atkCd": 0.8,
       "move": 2.2,
@@ -964,7 +975,7 @@
     "devilgoblin": {
       "role": "mid",
       "hp": 407,
-      "atk": 32,
+      "atk": 4,
       "range": 2.6,
       "atkCd": 1.0,
       "move": 1.9,
@@ -993,7 +1004,7 @@
     "goblin_blood": {
       "role": "melee",
       "hp": 529,
-      "atk": 28,
+      "atk": 4,
       "range": 1.0,
       "atkCd": 0.7,
       "move": 3.0,
@@ -1019,7 +1030,7 @@
     "skeleton_grave": {
       "role": "mid",
       "hp": 306,
-      "atk": 25,
+      "atk": 4,
       "range": 2.6,
       "atkCd": 0.9,
       "move": 2.2,
@@ -1046,7 +1057,7 @@
     "fireturret": {
       "role": "mid",
       "hp": 160,
-      "atk": 18,
+      "atk": 3,
       "range": 2.0,
       "atkCd": 0.8,
       "move": 0.0,
@@ -1070,7 +1081,7 @@
     "epic_chip": {
       "role": "melee",
       "hp": 1049,
-      "atk": 44,
+      "atk": 5,
       "range": 1.0,
       "atkCd": 0.9,
       "move": 2.3,
@@ -1099,7 +1110,7 @@
     "epic_boss": {
       "role": "melee",
       "hp": 1049,
-      "atk": 44,
+      "atk": 5,
       "range": 1.0,
       "atkCd": 0.9,
       "move": 2.3,
@@ -1129,7 +1140,7 @@
     "epic_dealer": {
       "role": "mid",
       "hp": 580,
-      "atk": 38,
+      "atk": 5,
       "range": 2.6,
       "atkCd": 0.9,
       "move": 2.3,
@@ -1160,7 +1171,7 @@
     "epic_keeper": {
       "role": "melee",
       "hp": 1049,
-      "atk": 44,
+      "atk": 5,
       "range": 1.0,
       "atkCd": 0.9,
       "move": 2.3,
@@ -1190,7 +1201,7 @@
     "epic_roulette": {
       "role": "ranged",
       "hp": 660,
-      "atk": 49,
+      "atk": 6,
       "range": 4.2,
       "atkCd": 0.9,
       "move": 2.3,
@@ -1218,7 +1229,7 @@
     "epic_ledger": {
       "role": "ranged",
       "hp": 660,
-      "atk": 49,
+      "atk": 6,
       "range": 4.2,
       "atkCd": 0.9,
       "move": 2.3,
@@ -1249,7 +1260,7 @@
     "astaroth": {
       "role": "mid",
       "hp": 765,
-      "atk": 50,
+      "atk": 6,
       "range": 2.6,
       "atkCd": 0.8,
       "move": 2.3,
@@ -1276,7 +1287,7 @@
     "agares": {
       "role": "melee",
       "hp": 1383,
-      "atk": 58,
+      "atk": 6,
       "range": 1.0,
       "atkCd": 0.8,
       "move": 2.3,
@@ -1306,7 +1317,7 @@
     "wall": {
       "role": "melee",
       "hp": 700,
-      "atk": 1,
+      "atk": 0,
       "range": 0.5,
       "atkCd": 99,
       "move": 0.01,
@@ -1433,7 +1444,7 @@
     "bars": {
       "role": "melee",
       "hp": 450,
-      "atk": 1,
+      "atk": 0,
       "range": 0.5,
       "atkCd": 99,
       "move": 0.01,
@@ -1926,8 +1937,8 @@
     "_rankNote": "서열은 힘이 아니라 기믹 크기(사용자 방향 2026-12-20). 능력치 = 같은 사거리형 상급 평균 × rankMult(○ 초안, 설계 명세 2절)."
   },
   "shop": {
-    "_note": "유닛 상점(설계 문서 P0 초안, 와이어프레임 v0.6 가정값). 출전 칸 가격은 밸런스 원본 확정값.",
-    "unitSlots": 5,
+    "_note": "상점은 없앴다(2026-12-20 사용자 지시, 하우스 팩이 대신함). 유닛 진열·새로고침 값은 쓰지 않는다. 출전 칸·정수는 하우스 팩 탭 카운터 옆 창구에 남음.",
+    "unitSlots": 0,
     "unitCost": [
       3,
       6
@@ -2190,8 +2201,8 @@
     }
   },
   "packs": {
-    "_note": "런 안 하우스 카드팩(카드팩 설계 문서 8eN3XBLjhFFK9xPgVBG8St + 밸런스 v0.18). 팩 하나에 카드 1장, 사면 바로 깜. 에픽 = 에픽 기물. 겹치거나 둘 곳이 없으면 정수.",
-    "cost": 8,
+    "_note": "하우스 팩(2026-12-20 사용자 지시: 상점을 없애고 하우스 팩이 상점 대신, 시리즈별로 나오는 카드가 다름). 팩마다 카드 여러 장, 사면 밀랍을 떼고 깐다. 정비 하우스 팩 탭 카운터에는 이번 맵 시리즈와 바로 앞 맵 시리즈가 놓인다. 에픽 = 에픽 기물. 둘 곳이 없거나 겹친 카드는 단련(temper)이나 정수.",
+    "cost": 9,
     "perFloor": 3,
     "rarity": [
       0.735,
@@ -2199,8 +2210,15 @@
       0.015
     ],
     "start": {
-      "count": 3,
-      "epic": 1
+      "_note": "시작 공통팩(사용자 지시: 시작에서 까면 함정·유닛 등이 한 번에). 5장 고정 구성, 1시리즈 풀. 에픽 보장 없음(예전 시작 팩 3장 중 에픽 1 보장은 뺌, 너무 쉬움).",
+      "cards": [
+        "unit",
+        "unit",
+        "install",
+        "material",
+        "consumable"
+      ],
+      "series": 0
     },
     "vault": {
       "floors": [
@@ -2215,7 +2233,8 @@
         0.9,
         0.1
       ],
-      "countWipe": 3
+      "countWipe": 3,
+      "cards": 1
     },
     "pity": 25,
     "goldenChip": "yacht",
@@ -2247,7 +2266,145 @@
     "lootRarity": [
       0.78,
       0.22
-    ]
+    ],
+    "house": {
+      "cards": 3,
+      "firstKind": "unit",
+      "_note": "하우스 팩 3장: 첫 장은 ♠ 기물 보장, 나머지 둘은 kinds 무게로."
+    },
+    "series": [
+      {
+        "id": "alley",
+        "lines": [
+          "goblin",
+          "skeleton",
+          "devil"
+        ],
+        "installs": [
+          [
+            "spikes",
+            "wall"
+          ],
+          [
+            "bars"
+          ]
+        ],
+        "mats": [
+          "m1",
+          "m4",
+          "m6"
+        ],
+        "epics": [
+          "epic_chip",
+          "epic_roulette"
+        ]
+      },
+      {
+        "id": "roost",
+        "lines": [
+          "goblin",
+          "bat",
+          "sheep"
+        ],
+        "installs": [
+          [
+            "spikes",
+            "tower"
+          ],
+          [
+            "tar"
+          ]
+        ],
+        "mats": [
+          "m2",
+          "m5",
+          "m6"
+        ],
+        "epics": [
+          "epic_boss",
+          "epic_ledger"
+        ]
+      },
+      {
+        "id": "stage",
+        "lines": [
+          "skeleton",
+          "piper",
+          "fur"
+        ],
+        "installs": [
+          [
+            "wall",
+            "tar"
+          ],
+          [
+            "altar"
+          ]
+        ],
+        "mats": [
+          "m1",
+          "m3",
+          "m4"
+        ],
+        "epics": [
+          "epic_dealer",
+          "epic_keeper"
+        ]
+      },
+      {
+        "id": "vault",
+        "lines": [
+          "devil",
+          "bat",
+          "piper",
+          "fur"
+        ],
+        "installs": [
+          [
+            "tower",
+            "tar"
+          ],
+          [
+            "altar",
+            "bars"
+          ]
+        ],
+        "mats": [
+          "m2",
+          "m3",
+          "m5"
+        ],
+        "epics": [
+          "epic_chip",
+          "epic_boss",
+          "epic_keeper"
+        ]
+      },
+      {
+        "id": "vip",
+        "lines": [],
+        "installs": [
+          [
+            "spikes",
+            "wall",
+            "tower"
+          ],
+          [
+            "tar",
+            "bars",
+            "altar"
+          ]
+        ],
+        "mats": [],
+        "epics": []
+      }
+    ],
+    "counterBack": 1,
+    "temper": {
+      "_note": "중복 카드 단련(사용자 지시: 중복 카드는 근소하게 유닛 스탯을 높인다). 단계마다 체력·공격 +step, 최대 max단계. 런 안: 대기석이 가득해 못 받은 기물 카드나 이미 가진 에픽 = 같은 종류 유닛 단련 +1(없으면 정수). 메인 화면 마도서: 같은 기물 사본이 늘면 그 기물이 런에서 단련을 달고 나옴(사본 2장째부터 1단계).",
+      "step": 0.05,
+      "max": 4
+    }
   },
   "hazards": {
     "_note": "하우스 함정(명세 8절 초안). 적 편 설치물, 정찰에 보임. dmgMaxHp는 맞은 유닛 최대 체력 비율.",

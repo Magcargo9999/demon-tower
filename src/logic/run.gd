@@ -40,8 +40,6 @@ var ritual_slots := 0
 var boss_wipe := false  # 이번 보스를 전멸 승리로 잡았는가(계승 칸 +1)
 var map_intro := {}  # 새 맵 첫 정비에 띄울 소개 {map, kept, essence, gold}. 비었으면 띄우지 않는다
 var _layout: Array = []  # 이번 층 정비를 시작할 때의 유닛 자리 [c, r] (배치 초기화용)
-var units_shop: Array[Dictionary] = []  # 이번 층 유닛 상점 진열 {type, pip, cost, sold}
-var refreshes := 0  # 이번 층 새로고침 횟수(진열을 다시 뽑는 시드에 쓴다)
 var slots_bought := 0  # 상점에서 산 출전 칸 수
 var essence_bought := 0  # 이번 층 상점에서 산 정수 수
 var last_stats := {}  # 지난 전투의 배치 단서 {heat: {"c,r": 받은 피해}, hot: [c, r], hotTaken, top, topDealt, topKills}
@@ -51,8 +49,9 @@ var gear_bag: Array[String] = []  # 아직 붙이지 않은 ♦ 장비(재료 m1
 var items: Array[String] = []  # 소모품(전투·요트 공유 3칸)
 var armed: Array[String] = []  # 다음 전투에 쓰려고 골라 둔 전투 소모품(items 안의 것)
 var opened: Array[Dictionary] = []  # 막 깐 카드(화면이 보여 주고 비운다)
-var pending_packs: Array[String] = []  # 받았지만 아직 안 깐 무료 팩(시작 팩, 간부 금고 팩)
-var packs_bought := 0  # 이번 층에 산 상점 팩 수
+var pending_packs: Array[String] = []  # 받았지만 아직 안 깐 무료 팩(시작 공통팩 "start", 간부 금고 팩 "vault")
+var packs_bought := 0  # 이번 층에 산 하우스 팩 수
+var last_pack := {}  # 방금 깐 팩 {src, series, cards:[gain_card 결과...]}. 화면이 밀랍 개봉 연출로 보여 준다.
 var pity := 0  # 에픽 없이 깐 팩 수(상점 + 금고)
 var golden_chip := false  # 요트 족보가 나오면 다음 팩 에픽 확정
 var bans: Array[String] = []  # 메인 화면에서 금지한 카드(이번 런 뽑기에서 뺌)
@@ -78,10 +77,8 @@ func _init(run_seed: int, run_setup: Dictionary = {}) -> void:
 	_apply_setup(run_setup)
 	_roll_floor()
 	_roll_shop()
-	# 시작 팩(무료, 그중 하나는 에픽 보장). 첫 정비 화면이 깐다(open_pending).
-	var st: Dictionary = Data.balance()["packs"]["start"]
-	for k in int(st["count"]):
-		pending_packs.append("start_epic" if k < int(st["epic"]) else "start")
+	# 시작 공통팩(무료, 유닛·함정·장비·소모품 5장 한 번에). 첫 정비 화면이 밀랍을 떼고 깐다(open_pending).
+	pending_packs.append("start")
 	_save_layout()
 
 
@@ -210,7 +207,7 @@ func start_battle() -> bool:
 		if u["c"] >= 0:
 			battle_ids.append(allies.size())
 			allies.append({"type": u["type"], "pip": u["pip"], "boost": u["boost"], "pip2": u["pip2"], "boost2": u["boost2"], "pip3": int(u.get("pip3", 0)), "intel": u["intel"], "soul": u["soul"], "x": u["c"] + 0.5, "y": u["r"] + 0.5, "crown": i == crown,
-				"gear": u.get("gear", []), "chips": int(u.get("chips", 0))})
+				"gear": u.get("gear", []), "chips": int(u.get("chips", 0)), "lv": int(u.get("lv", 0))})
 		else:
 			battle_ids.append(-1)
 	battle = Battle.new(_floor_seed(), allies, enemies, installs, int(Data.balance()["perks"]["straight3Len"]) if has_perk("straight3") else 0, floor_no, terrain)
@@ -285,7 +282,7 @@ func tick() -> void:
 	choices.clear()
 	if lives > 0 and win:
 		var roll := Rng.new(Rng.mix(_floor_seed(), 0x91f7))
-		for c: Dictionary in Cards.loot(roll, int(Gear.data()["loot"]["offer"]), perks, bans):
+		for c: Dictionary in Cards.loot(roll, int(Gear.data()["loot"]["offer"]), perks, bans, Cards.series(Cards.series_of_floor(floor_no))):
 			choices.append(c)
 	if lives <= 0:
 		phase = "over"
@@ -520,7 +517,8 @@ func merge(a: int, b: int, keep: int = 0, pick: String = "") -> bool:
 	_refund_gear(roster[a])
 	roster[b] = {"type": p["type"], "pip": p["pip"], "boost": p["boost"], "pip2": p["pip2"], "boost2": p["boost2"], "intel": p["intel"], "soul": p["soul"], "c": ub["c"], "r": ub["r"],
 		"fights": maxi(int(roster[a].get("fights", 0)), int(ub.get("fights", 0))), "kills": int(roster[a].get("kills", 0)) + int(ub.get("kills", 0)),
-		"saw": int(roster[a].get("saw", 0)) + int(ub.get("saw", 0)), "gear": ub.get("gear", []).duplicate()}
+		"saw": int(roster[a].get("saw", 0)) + int(ub.get("saw", 0)), "gear": ub.get("gear", []).duplicate(),
+		"lv": maxi(int(roster[a].get("lv", 0)), int(ub.get("lv", 0)))}
 	roster.remove_at(a)
 	return true
 
@@ -713,29 +711,10 @@ func _roll_shop() -> void:
 	shop.clear()
 	for i in mini(int(d["shopSlots"]), pool.size()):
 		shop.append(pool.pop_at(roll.int_below(pool.size())))
-	refreshes = 0
 	essence_bought = 0
-	_roll_units()
 
 
-# ---------------------------------------------------------------- 유닛 상점과 출전 칸
-
-## 유닛 상점 진열을 뽑는다. 하급 위주, 정해진 맵부터 중급이 가끔 섞인다.
-func _roll_units() -> void:
-	var sh: Dictionary = Data.balance()["shop"]
-	var roll := Rng.new(Rng.mix(_floor_seed(), 0x5a11 + refreshes * 7919))
-	var lesser: Array = Battle.lesser_types()
-	var mid: Array = Battle.types_of_tier(1)
-	units_shop.clear()
-	for i in int(sh["unitSlots"]):
-		var tier := 0
-		if map_no() >= int(sh["midFromMap"]) and roll.next() < float(sh["midChance"]):
-			tier = 1
-		var pool: Array = (mid if tier == 1 else lesser).filter(func(t: String) -> bool: return not bans.has(t))
-		if pool.is_empty():
-			pool = mid if tier == 1 else lesser
-		units_shop.append({"type": pool[roll.int_below(pool.size())], "pip": 1 + roll.int_below(6), "cost": int(sh["unitCost"][tier]), "sold": false})
-
+# ---------------------------------------------------------------- 출전 칸(상점은 없앴다. 기물은 하우스 팩으로만)
 
 func owned_count(type: String) -> int:
 	var n := 0
@@ -743,38 +722,6 @@ func owned_count(type: String) -> int:
 		if u["type"] == type:
 			n += 1
 	return n
-
-
-func can_buy_unit(i: int) -> bool:
-	return phase == "deploy" and i >= 0 and i < units_shop.size() and not units_shop[i]["sold"] and gold >= int(units_shop[i]["cost"]) and _free_bench_slot() >= 0
-
-
-func buy_unit(i: int) -> bool:
-	if not can_buy_unit(i):
-		return false
-	var it := units_shop[i]
-	gold -= int(it["cost"])
-	roster.append(_unit(it["type"], it["pip"], -1, _free_bench_slot()))
-	it["sold"] = true
-	_layout.append([-1, roster[-1]["r"]])
-	return true
-
-
-func refresh_cost() -> int:
-	return int(Data.balance()["shop"]["refresh"])
-
-
-func can_refresh() -> bool:
-	return phase == "deploy" and gold >= refresh_cost()
-
-
-func refresh_units() -> bool:
-	if not can_refresh():
-		return false
-	gold -= refresh_cost()
-	refreshes += 1
-	_roll_units()
-	return true
 
 
 ## 다음 출전 칸 값. 더 살 수 없으면 -1.
@@ -1084,7 +1031,7 @@ func _begin_ritual() -> void:
 	phase = "ritual"
 	# 간부 금고 팩(보스 뒤 무료): 희귀 이상 보장
 	var v: Dictionary = Cards.pk()["vault"]
-	if (v["floors"] as Array).has(floor_no):
+	if (v["floors"] as Array).any(func(f: Variant) -> bool: return int(f) == floor_no):  # JSON 숫자는 실수라 has()로는 못 찾는다
 		for k in int(v["countWipe"]) if boss_wipe else int(v["count"]):
 			pending_packs.append("vault")
 
@@ -1343,22 +1290,31 @@ static func meta_key(k: String) -> String:
 
 # ---------------------------------------------------------------- 카드: 전리품·카드팩
 
-## 카드 하나를 가진다. 둘 곳이 없거나 겹치면 정수로 바뀐다. 돌려주는 값: 실제로 얻은 것 {card..., essence(바뀐 정수)}
+## 카드 하나를 가진다. 둘 곳이 없거나 겹치면 단련(같은 유닛 스탯 근소 상승)이나 정수로 바뀐다.
+## 돌려주는 값: 실제로 얻은 것 {card..., essence(바뀐 정수), temper(단련된 유닛 이름 키, 없으면 "")}
 func gain_card(c: Dictionary) -> Dictionary:
 	var out := c.duplicate()
 	out["essence"] = 0
+	out["temper"] = ""
 	var dup: Array = Cards.pk()["dupEssence"]
 	match str(c["kind"]):
 		"unit":
+			var id := str(c["id"])
 			var slot := _free_bench_slot()
-			if slot < 0:
-				out["essence"] = int(dup[mini(int(c["rarity"]), dup.size() - 1)])
+			var epic := bool(Data.balance()["units"][id].get("epic", false))
+			if (epic and owned_count(id) > 0) or slot < 0:
+				# 중복 카드: 같은 종류 유닛 하나를 단련한다(단련이 가장 낮은 것부터). 단련할 곳이 없으면 정수.
+				if temper(id):
+					out["temper"] = id
+				else:
+					out["essence"] = int(dup[mini(int(c["rarity"]), dup.size() - 1)])
 			else:
-				roster.append(_unit(str(c["id"]), maxi(1, int(c.get("pip", 1))), -1, slot))
+				roster.append(_unit(id, maxi(1, int(c.get("pip", 1))), -1, slot))
 				if _layout.size() == roster.size() - 1:  # 배치 초기화가 새 유닛 때문에 꺼지지 않게
 					_layout.append([roster[-1]["c"], roster[-1]["r"]])
 				if int(c.get("pip", 0)) == 0:
-					roster[-1]["pip"] = int(Data.balance()["units"][c["id"]].get("pip", 1))
+					roster[-1]["pip"] = int(Data.balance()["units"][id].get("pip", 1))
+				roster[-1]["lv"] = meta_temper(id)
 				_layout.append([-1, slot])
 		"install":
 			var cell := _free_install_cell()
@@ -1382,30 +1338,84 @@ func gain_card(c: Dictionary) -> Dictionary:
 	return out
 
 
-## 팩 하나를 깐다. src: start / start_epic / shop / vault. 깐 카드는 opened에 쌓인다(화면이 보여 줌).
-func open_pack(src: String) -> Dictionary:
+## 단련 한도.
+static func temper_max() -> int:
+	return int(Cards.pk()["temper"]["max"])
+
+
+## 단련 한 단계당 체력·공격 배율.
+static func temper_step() -> float:
+	return float(Cards.pk()["temper"]["step"])
+
+
+## 이 종류 유닛 하나를 단련 +1(단련이 가장 낮은 것). 할 곳이 없으면 false.
+func temper(type: String) -> bool:
+	var best := -1
+	for i in roster.size():
+		if roster[i]["type"] == type and int(roster[i].get("lv", 0)) < temper_max():
+			if best < 0 or int(roster[i].get("lv", 0)) < int(roster[best].get("lv", 0)):
+				best = i
+	if best < 0:
+		return false
+	roster[best]["lv"] = int(roster[best].get("lv", 0)) + 1
+	return true
+
+
+## 메인 화면 마도서 사본으로 받은 시작 단련(setup.temper, 런 키 → 단계).
+func meta_temper(type: String) -> int:
+	return mini(temper_max(), int(setup.get("temper", {}).get(type, 0)))
+
+
+## 팩 하나를 깐다. src: start(시작 공통팩) / house(하우스 팩, series = 시리즈 번호) / vault(간부 금고 팩).
+## 카드 여러 장을 한 번에 가진다. 돌려주는 값 = last_pack {src, series, cards}. 깐 카드는 opened에도 쌓인다.
+func open_pack(src: String, series := -1) -> Dictionary:
 	var pd: Dictionary = Cards.pk()
-	var roll := Rng.new(Rng.mix(Rng.mix(seed_value, 0xca7d), floor_no * 1000 + pity * 31 + opened.size() * 7 + packs_bought + (11 if src == "vault" else 0) + (500 if src.begins_with("start") else 0)))
+	if series < 0:
+		series = int(pd["start"]["series"]) if src == "start" else Cards.series_of_floor(floor_no)
+	var ser := Cards.series(series)
+	var roll := Rng.new(Rng.mix(Rng.mix(seed_value, 0xca7d), floor_no * 1000 + pity * 31 + opened.size() * 7 + packs_bought + series * 131 + (11 if src == "vault" else 0) + (500 if src == "start" else 0)))
 	var odds: Array = pd["vault"]["rarity"] if src == "vault" else pd["rarity"]
-	var rarity := Cards._rarity(roll, odds)
-	var counts := src == "shop" or src == "vault"
-	if src == "start_epic" or golden_chip and src == "shop" or counts and pity + 1 >= int(pd["pity"]):
-		rarity = 2
-		if src == "shop" and golden_chip:
-			golden_chip = false
-	var c: Dictionary
-	if floor_no <= 10 and not meta_pins.is_empty() and rarity < 2:  # 고정한 카드는 1~10층 안에 한 번
-		var id: String = meta_pins.pop_front()
-		var k := Cards.kind_of(id)
-		c = Cards.card(k, id, 1, 1 + roll.int_below(6)) if k != "" else Cards.pack_card(roll, rarity, perks, bans)
-	else:
-		c = Cards.pack_card(roll, rarity, perks, bans)
-	if counts:
-		pity = 0 if int(c["rarity"]) >= 2 else pity + 1
-	var got := gain_card(c)
-	got["src"] = src
-	opened.append(got)
-	return got
+	var kinds: Array = []
+	match src:
+		"start":
+			kinds = (pd["start"]["cards"] as Array).duplicate()
+		"vault":
+			for k in int(pd["vault"].get("cards", 1)):
+				kinds.append("")
+		_:
+			for k in int(pd["house"]["cards"]):
+				kinds.append(str(pd["house"]["firstKind"]) if k == 0 else "")
+	var counts := src != "start"
+	var cards: Array = []
+	var got_epic := false
+	for i in kinds.size():
+		var kind: String = kinds[i]
+		var rarity := 0 if src == "start" else Cards._rarity(roll, odds)
+		var last := i == kinds.size() - 1
+		if counts and not got_epic and last and (pity + 1 >= int(pd["pity"]) or golden_chip and src == "house"):
+			rarity = 2  # 천장·황금 칩: 팩 마지막 장을 에픽으로
+			if src == "house" and golden_chip:
+				golden_chip = false
+		var c: Dictionary
+		if floor_no <= 10 and not meta_pins.is_empty() and rarity < 2 and src != "start":  # 고정한 카드는 1~10층 안에 한 번
+			var id: String = meta_pins.pop_front()
+			var k := Cards.kind_of(id)
+			c = Cards.card(k, id, 1, 1 + roll.int_below(6)) if k != "" else Cards.pack_card(roll, rarity, perks, bans, ser, kind)
+		else:
+			c = Cards.pack_card(roll, rarity, perks, bans, ser, kind)
+		if c["id"] == "":
+			continue
+		if int(c["rarity"]) >= 2:
+			got_epic = true
+		if counts:
+			pity = 0 if int(c["rarity"]) >= 2 else pity + 1
+		var got := gain_card(c)
+		got["src"] = src
+		got["series"] = series
+		opened.append(got)
+		cards.append(got)
+	last_pack = {"src": src, "series": series, "cards": cards}
+	return last_pack
 
 
 ## 받아 둔 무료 팩 하나를 깐다(시작 팩·간부 금고 팩). 없으면 빈 사전.
@@ -1423,16 +1433,29 @@ func packs_left() -> int:
 	return maxi(0, int(Cards.pk()["perFloor"]) - packs_bought)
 
 
-func can_buy_pack() -> bool:
-	return phase == "deploy" and packs_left() > 0 and gold >= pack_cost()
+## 정비 하우스 팩 탭 카운터에 놓인 시리즈 번호들(이번 맵 먼저, 그다음 앞 맵들).
+func counter_series() -> Array:
+	var now := Cards.series_of_floor(floor_no)
+	var out: Array = [now]
+	for k in int(Cards.pk()["counterBack"]):
+		if now - 1 - k >= 0:
+			out.append(now - 1 - k)
+	return out
 
 
-func buy_pack() -> Dictionary:
-	if not can_buy_pack():
+func can_buy_pack(series := -1) -> bool:
+	return phase == "deploy" and packs_left() > 0 and gold >= pack_cost() and (series < 0 or counter_series().has(series))
+
+
+## 하우스 팩을 사서 바로 깐다. series를 안 주면 이번 맵 시리즈.
+func buy_pack(series := -1) -> Dictionary:
+	if series < 0:
+		series = Cards.series_of_floor(floor_no)
+	if not can_buy_pack(series):
 		return {}
 	gold -= pack_cost()
 	packs_bought += 1
-	return open_pack("shop")
+	return open_pack("house", series)
 
 
 ## 천장까지 남은 팩 수.
