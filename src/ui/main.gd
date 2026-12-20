@@ -15,6 +15,7 @@ const Art := preload("res://src/ui/art.gd")
 const Dice3D := preload("res://src/ui/dice3d.gd")
 const Ritual := preload("res://src/ui/ritual.gd")
 const PrepTabs := preload("res://src/ui/prep_tabs.gd")
+const UnitView := preload("res://src/ui/unit_view.gd")
 
 const SPEEDS := [1, 2, 4]
 
@@ -232,10 +233,21 @@ var _ytable: Control  # 요트 족보표 화면(굴리기 화면과 따로)
 var btn_table: Button
 var btn_table_back: Button
 var _ynext: Label
+var _pin_label: Label  # 핑 줄 글(찍은 72악마와 재료 상태)
+var _clue: Control  # 결과 창: 다음 배치의 단서(맞은 자리 지도 + 두 줄)
+var _clue_heat := {}
+var _clue_hot := [-1, -1]
+var _clue_text: Label
+var _drag_layer: Control  # 끄는 동안 바닥 표시(사거리·스킬·사거리 안 적)
+var _drag_tip: Label
+var _drop_ghost: Sprite2D  # 끄는 유닛이 놓일 칸에 서는 투명 빨간 실루엣
+var _press_layer: Control  # 누른 자리에서 퍼지는 고리(맨 위)
+var _rings: Array[Dictionary] = []
 
 
 func _ready() -> void:
 	_read_params()
+	get_tree().node_added.connect(_hook_press)  # 모든 버튼에 누름 반응(눌린 모양·고리·소리)
 	_build()
 	_show_title()
 
@@ -336,6 +348,12 @@ func _build() -> void:
 
 	_build_debug()
 
+	_press_layer = Control.new()
+	_press_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_press_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_press_layer.draw.connect(_draw_rings)
+	add_child(_press_layer)
+
 
 func _build_title() -> void:
 	_title = _layer(true)
@@ -404,10 +422,11 @@ func _build_game() -> void:
 	_pin.size = Vector2(240, 34)
 	_pin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_game.add_child(_pin)
-	var pl := _label(_pin, Data.t("pin.none"), T.FONT_BODY, 12, T.BONE_DIM)
-	pl.size = _pin.size
-	pl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	pl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_pin_label = _label(_pin, Data.t("pin.none"), T.FONT_BODY, 12, T.BONE_DIM)
+	_pin_label.size = _pin.size
+	_pin_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_pin_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_pin_label.clip_text = true
 
 	# 킬 점수와 시간(전투 중에만 보인다)
 	_score = Control.new()
@@ -481,6 +500,23 @@ func _build_game() -> void:
 	_ghost.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ghost.visible = false
 	_game.add_child(_ghost)
+	_drag_layer = Control.new()
+	_drag_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_drag_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_drag_layer.draw.connect(_draw_drag)
+	_game.add_child(_drag_layer)
+	_game.move_child(_drag_layer, _ghost.get_index())  # 기물 밑, 전장 위
+	_drop_ghost = Sprite2D.new()
+	_drop_ghost.centered = false
+	_drop_ghost.visible = false
+	var sil := ShaderMaterial.new()
+	sil.shader = Shader.new()
+	sil.shader.code = "shader_type canvas_item;\nuniform vec4 tint : source_color = vec4(1.0, 0.16, 0.12, 0.42);\nvoid fragment() { float a = texture(TEXTURE, UV).a; COLOR = vec4(tint.rgb, tint.a * step(0.35, a)); }"
+	_drop_ghost.material = sil
+	_drag_layer.add_child(_drop_ghost)
+	_drag_tip = _label(_game, "", T.FONT_BODY_BOLD, 13, T.BONE)
+	_drag_tip.add_theme_stylebox_override("normal", T.box(Color(T.INK_2, 0.94), T.GOLD))
+	_drag_tip.visible = false
 	btn_contract = _button(_pop, "small", Vector2(14, 414))
 	btn_contract.custom_minimum_size = Vector2(160, 34)
 	btn_contract.size = Vector2(160, 34)
@@ -577,6 +613,7 @@ func _build_game() -> void:
 	_result_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_result_body = _label(col, "", T.FONT_BODY, 16, T.BONE)
 	_result_body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_build_clue(col)
 	_choice_row = HBoxContainer.new()
 	_choice_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	_choice_row.add_theme_constant_override("separation", 10)
@@ -714,7 +751,7 @@ func _build_pop() -> void:
 	if sel_enemy >= run.enemies.size():
 		sel_enemy = -1
 	var any := sel_inst >= 0 or (selected >= 0 and selected < run.roster.size()) or sel_enemy >= 0
-	_pop.visible = run.phase == "deploy" and any and not _tabs.covering() and not _dragging
+	_pop.visible = run.phase == "deploy" and any and not _tabs.covering()  # 끄는 동안에도 끄는 유닛 카드가 남는다
 	if not _pop.visible:
 		return
 	btn_contract.visible = false
@@ -755,21 +792,30 @@ func _build_pop() -> void:
 	var sub := Data.t("card.enemy", {"role": Data.t("role." + info["role"])}) if enemy else Data.t("pop.unit", {"tier": Data.t("tier.%d" % int(info["tier"])), "role": Data.t("role." + info["role"])})
 	_label(_pop_body, sub, T.FONT_BODY, 12, T.BONE_DIM, Vector2(14, 188))
 	_label(_pop_body, Data.t("detail.statLine", {"hp": roundi(float(info["hp"]) * k), "atk": roundi(float(info["atk"]) * k), "range": "%.1f" % float(info["range"])}), T.FONT_BODY, 12, T.BONE, Vector2(14, 212))
-	_label(_pop_body, Data.t("detail.skill", {"name": Data.t("unit.%s.skill" % type), "cd": info["skill"]["cd"], "mult": info["skill"]["mult"]}), T.FONT_BODY, 12, T.BONE, Vector2(14, 232))
-	_label(_pop_body, _intel_text(int(u["intel"])), T.FONT_BODY_BOLD, 12, T.BLOOD_BRIGHT if enemy else T.GOLD_BRIGHT, Vector2(14, 258))
-	_card_text(Data.t("intel.desc.%d" % Battle.band_of(int(u["intel"]))), T.BONE_DIM, 278, 50)
+	# 고유 스킬 한 줄 + 설명(72악마는 궁극기)
+	var named := bool(info.get("named", false))
+	if named:
+		var ult: Dictionary = Run.demon_def(type)["ult"]
+		_card_text(Data.t("detail.ult", {"name": Data.t("ult.%s.name" % str(ult["kind"]))}) + "\n" + Data.t("ult.%s.desc" % str(ult["kind"])), T.GOLD_BRIGHT, 232, 34)
+	else:
+		_card_text(Data.t("detail.skill", {"name": Data.t("unit.%s.skill" % type), "cd": info["skill"]["cd"], "mult": info["skill"]["mult"]}) + "\n" + Data.t("unit.%s.skillDesc" % type), T.BONE, 232, 34)
+	_label(_pop_body, _intel_text(int(u["intel"])), T.FONT_BODY_BOLD, 12, T.BLOOD_BRIGHT if enemy else T.GOLD_BRIGHT, Vector2(14, 272))
+	_card_text(Data.t("intel.desc.%d" % Battle.band_of(int(u["intel"]))), T.BONE_DIM, 290, 40)
 	if enemy:
 		return
 	if int(u["pip"]) > 0:
 		var pips := _pip_text(u["pip"], u["boost"]) + ": " + Data.t("pip.%d.desc" % int(u["pip"]))
 		if int(u["pip2"]) > 0:
 			pips += "\n" + _pip_text(u["pip2"], u["boost2"]) + ": " + Data.t("pip.%d.desc" % int(u["pip2"]))
-		_card_text(pips, T.GOLD_BRIGHT, 334, 36)
-	var nxt: String = info.get("next", "")
-	var path := Data.t("detail.top")
-	if nxt != "" and Data.balance()["units"].has(nxt):
-		path = Data.t("detail.merge", {"a": Data.t("unit.%s.name" % type), "b": Data.t("unit.%s.name" % nxt), "tier": Data.t("tier.%d" % int(Data.balance()["units"][nxt]["tier"]))})
-	_card_text(path, T.BONE_DIM, 374, 34)
+		if int(u.get("pip3", 0)) > 0:  # 72악마의 셋째 눈(승급 경로 줄 자리를 쓴다)
+			pips += "\n" + _pip_text(u["pip3"], 0) + ": " + Data.t("pip.%d.desc" % int(u["pip3"]))
+		_card_text(pips, T.GOLD_BRIGHT, 334, 74 if named else 36)
+	if not named:
+		var nxt: String = info.get("next", "")
+		var path := Data.t("detail.top")
+		if nxt != "" and Data.balance()["units"].has(nxt):
+			path = Data.t("detail.merge", {"a": Data.t("unit.%s.name" % type), "b": Data.t("unit.%s.name" % nxt), "tier": Data.t("tier.%d" % int(Data.balance()["units"][nxt]["tier"]))})
+		_card_text(path, T.BONE_DIM, 374, 34)
 	if not u["soul"]:
 		btn_contract.text = Data.t("soul.buy", {"n": run.contract_cost(selected)})
 		btn_contract.disabled = not run.can_contract(selected)
@@ -842,6 +888,7 @@ func _build_strip() -> void:
 			var more := _label(cbox, Data.t("deploy.comboOpen") + " ›", T.FONT_BODY, 11, T.BONE_DIM, Vector2(14, 8))
 			more.size = Vector2(348, 14)
 			more.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			_lineage_chips(cbox, Vector2(14, 80))
 		_label(_strip, Data.t("deploy.bench"), T.FONT_BODY_BOLD, 13, T.BONE, Vector2(32, 605))
 		var count := _label(_strip, Data.t("deploy.countHint", {"n": run.deployed_count(), "max": run.deploy_slots()}), T.FONT_BODY, 12, T.BONE_DIM, Vector2(84, 606))
 		count.name = "count"
@@ -1078,6 +1125,7 @@ func _refresh() -> void:
 	btn_reset.disabled = not run.can_reset_layout()
 	_build_pop()
 	_build_tags()
+	_refresh_pin()
 	_ver.visible = not _tabs.covering() and not _pop.visible and run.phase != "ritual"  # 탭 화면·의식 화면·정보 카드 위에 겹치지 않게
 	_arena.sel_inst = sel_inst
 	btn_fight.disabled = run.deployed_count() == 0
@@ -1141,6 +1189,7 @@ func _refresh() -> void:
 			lines.append(Data.t("result.gold", {"gold": run.last_gold}) + " · " + Data.t("result.rolls", {"n": run.yacht_rolls()}))
 			lines.append(Data.t("result.pick" if run.can_take() else "result.benchFull"))
 		_result_body.text = "\n".join(lines)
+		_fill_clue(kind in ["wipe", "win", "lose"])
 		btn_result.text = Data.t("result.toYacht") if kind in ["wipe", "win", "lose"] else Data.t("result.%s.btn" % kind)
 		_build_choices()
 		btn_result.disabled = run.can_take() and _choice < 0
@@ -1677,6 +1726,10 @@ func _drop_drag() -> void:
 	_arena.drag_idx = -1
 	if _ghost != null:
 		_ghost.visible = false
+	if _drag_layer != null:
+		_drag_tip.visible = false
+		_drop_ghost.visible = false
+		_drag_layer.queue_redraw()
 
 
 func _on_arena_input(event: InputEvent) -> void:
@@ -1705,6 +1758,7 @@ func _on_arena_input(event: InputEvent) -> void:
 			_ghost.position = event.position - Vector2(_ghost.size.x * 0.5, _ghost.size.y - 26.0)
 			_ghost.queue_redraw()
 			_arena.queue_redraw()
+			_update_drag_tip(event.position)
 		if changed:
 			_build_strip()
 			_build_pop()
@@ -1736,6 +1790,7 @@ func _on_arena_input(event: InputEvent) -> void:
 				selected = at
 				_pressed = true
 				_sfx.play("click")
+				_press_unit(at)
 			else:
 				selected = -1
 				if t.x >= 0 and run.install_at(t.x, t.y) >= 0:
@@ -1767,13 +1822,19 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		_debug.visible = debug_on and _game.visible
 	elif run != null and run.phase == "deploy" and not _merge.visible:
 		# 정비 탭: 1~6으로 바꾸고 Esc로 배치(전장)로 돌아온다
-		if k >= KEY_1 and k <= KEY_6:
+		if k == KEY_ESCAPE and _tabs.confirm:
+			_tabs.confirm = false  # 교환 확인 창은 Esc로 닫고 계약서 탭에 남는다
+			_refresh()
+		elif k >= KEY_1 and k <= KEY_6:
 			_tabs.open(k - KEY_1)
 		elif k == KEY_ESCAPE:
 			_tabs.open(PrepTabs.DEPLOY)
+		elif k == KEY_R and _tabs.tab == PrepTabs.SHOP and _tabs.covering() and _tabs.btn_refresh != null and not _tabs.btn_refresh.disabled:
+			_tabs.btn_refresh.pressed.emit()  # 상점 새로고침
 
 
 func _process(delta: float) -> void:
+	_tick_rings(delta)
 	if run == null:
 		return
 	if run.phase == "battle" and not paused:
@@ -1794,6 +1855,8 @@ func _process(delta: float) -> void:
 				elif e["type"] == "death":
 					_sfx.play("death")
 					_feed_kill(e)
+				else:
+					_battle_fx(e)
 			if _arena.hitstop > 0.0:  # 큰 타격의 순간 멈춤: 남은 틱은 다음 프레임으로 넘긴다
 				_acc = minf(_acc, tick_len)
 				break
@@ -1807,6 +1870,360 @@ func _process(delta: float) -> void:
 	if debug_on:
 		_debug_state.text = Data.t("debug.state", {"seed": run.seed_value, "floor": run.floor_no, "tick": run.battle.tick if run.battle else 0, "phase": run.phase})
 
+
+# ---------------------------------------------------------------- 누름 반응
+
+## 버튼이 생기면 누름 반응을 단다: 누르는 순간 살짝 눌리고 밝아지며 고리가 퍼지고, 떼면 튕겨 돌아온다.
+## 못 누르는 버튼을 누르면 좌우로 짧게 떨고 낮은 소리.
+func _hook_press(n: Node) -> void:
+	if not (n is BaseButton) or n.has_meta("press_fx"):
+		return
+	var b: BaseButton = n
+	b.set_meta("press_fx", true)
+	b.button_down.connect(_press_down.bind(b))
+	b.button_up.connect(_press_up.bind(b))
+	b.gui_input.connect(_press_denied.bind(b))
+
+
+func _press_down(b: BaseButton) -> void:
+	b.pivot_offset = b.size * 0.5
+	var tw := b.create_tween().set_parallel(true)
+	tw.tween_property(b, "scale", Vector2(0.93, 0.93), 0.06).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(b, "modulate", Color(1.35, 1.25, 1.1), 0.05)
+	_ring(b.get_global_rect().get_center(), T.GOLD_BRIGHT, maxf(b.size.x, b.size.y) * 0.62)
+	_sfx.play("press")
+
+
+func _press_up(b: BaseButton) -> void:
+	var tw := b.create_tween().set_parallel(true)
+	tw.tween_property(b, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(b, "modulate", Color.WHITE, 0.18)
+
+
+func _press_denied(event: InputEvent, b: BaseButton) -> void:
+	if not (b.disabled and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
+		return
+	if b.has_meta("shaking"):
+		return
+	b.set_meta("shaking", true)
+	var x0 := b.position.x
+	var tw := b.create_tween()
+	for dx: float in [-5.0, 5.0, -3.0, 2.0, 0.0]:
+		tw.tween_property(b, "position:x", x0 + dx, 0.035)
+	tw.tween_callback(func() -> void: b.remove_meta("shaking"))
+	_ring(b.get_global_rect().get_center(), T.BLOOD_BRIGHT, maxf(b.size.x, b.size.y) * 0.5)
+	_sfx.play("deny")
+
+
+## 기물(전장·대기석)을 눌렀을 때: 발밑 고리, 전장 유닛은 폴짝.
+func _press_unit(i: int) -> void:
+	_ring(_arena.roster_screen_pos(i), T.GOLD_BRIGHT, 56.0)
+	var u: Dictionary = run.roster[i]
+	var key := "a%d:%s" % [i, u["type"]]
+	if int(u["c"]) >= 0 and _arena._views.has(key):
+		(_arena._views[key] as UnitView).hop()
+
+
+func _ring(at: Vector2, col: Color, reach: float) -> void:
+	_rings.append({"p": at, "t": 0.0, "c": col, "r": clampf(reach, 28.0, 150.0)})
+	if _rings.size() > 12:
+		_rings.remove_at(0)
+
+
+func _tick_rings(delta: float) -> void:
+	if _rings.is_empty():
+		return
+	for g in _rings:
+		g["t"] = float(g["t"]) + delta
+	_rings = _rings.filter(func(g: Dictionary) -> bool: return float(g["t"]) < 0.32)
+	_press_layer.queue_redraw()
+
+
+func _draw_rings() -> void:
+	for g in _rings:
+		var k := float(g["t"]) / 0.32
+		var e := 1.0 - pow(1.0 - k, 3.0)  # 빠르게 퍼졌다가 멎는다
+		var c: Color = g["c"]
+		_press_layer.draw_arc(g["p"], float(g["r"]) * (0.55 + 0.45 * e), 0.0, TAU, 48, Color(c, 0.85 * (1.0 - k)), 3.0 * (1.0 - k) + 1.0, true)
+
+
+# ---------------------------------------------------------------- 72악마 · 핑 · 혈통
+
+## 계약서 탭에서 교환이 끝났을 때: 배치 탭으로 돌아와 새 악마를 고르고, 그 자리에서 금빛이 터진다.
+func on_exchanged(id: String) -> void:
+	_sfx.play("contract")
+	_tabs.confirm = false
+	_tabs.tab = PrepTabs.DEPLOY
+	_tabs.detail = false
+	selected = -1
+	for i in run.roster.size():
+		if run.roster[i]["type"] == id:
+			selected = i
+	_refresh()
+	if selected >= 0:
+		_arena.burst(_arena.roster_screen_pos(selected), Data.t("ex.done", {"name": Data.t("unit.%s.name" % id)}), 54)
+		_arena.shake(0.3)
+
+
+## HUD 핑 줄: 찍은 72악마 수와 첫 번째 악마의 재료 상태.
+func _refresh_pin() -> void:
+	if run.pins.is_empty():
+		_pin_label.text = Data.t("pin.none")
+		_pin_label.add_theme_color_override("font_color", T.BONE_DIM)
+		return
+	var id: String = run.pins[0]
+	var st: Dictionary = run.demon_state(id)
+	_pin_label.text = Data.t("pin.line", {"n": run.pins.size(), "name": Data.t("unit.%s.name" % id), "state": _tabs._demon_status(run, id, st)})
+	_pin_label.add_theme_color_override("font_color", T.GOLD_BRIGHT if st["ready"] else T.BONE)
+
+
+## 편성 칸 아래 혈통 한 줄(혈통 규칙이 켜져 있을 때만). 출전한 계통만 "데빌 2/2"처럼.
+func _lineage_chips(parent: Control, at: Vector2) -> void:
+	if not bool(Data.balance()["lineage"]["enabled"]):
+		return
+	var allies: Array = []
+	for u in run.roster:
+		if int(u["c"]) >= 0:
+			allies.append({"type": u["type"]})
+	var cnt := Battle.lineage_count(allies)
+	_label(parent, Data.t("deploy.lineage"), T.FONT_BODY, 11, T.BONE_DIM, at)
+	var x := at.x + 36.0
+	for line: String in cnt:
+		var n := int(cnt[line]["n"])
+		if n == 0:
+			continue
+		var nxt := 2 if n < 2 else 4
+		var on := int(cnt[line]["level"]) > 0
+		var l := _label(parent, Data.t("lineage.chip", {"line": Data.t("line." + line), "n": n, "next": nxt}), T.FONT_BODY_BOLD, 11, T.INK if on else T.BONE, Vector2(x, at.y - 1))
+		l.add_theme_stylebox_override("normal", T.box(T.GOLD if on else T.INK, T.GOLD if on else T.STONE_2))
+		x += l.get_minimum_size().x + 6.0
+
+
+# ---------------------------------------------------------------- 끌기 바닥 표시
+
+## 끄는 유닛이 지금 칸에 서면: 사거리 칸(옅은 금색), 스킬이 닿는 칸(빗금 붉은 금), 사거리 안 적(붉은 고리).
+func _drag_info() -> Dictionary:
+	if not _dragging or selected < 0 or _arena.hover.x < 0:
+		return {}
+	var type: String = run.roster[selected]["type"]
+	var info: Dictionary = Data.balance()["units"][type]
+	var cell: Vector2i = _arena.hover
+	var tower := false
+	var ii := run.install_at(cell.x, cell.y)
+	if ii >= 0 and run.installs[ii]["type"] == "tower":
+		tower = true
+	var reach := float(info["range"]) + (float(Data.balance()["installs"]["types"]["tower"]["rangeAdd"]) if tower else 0.0)
+	var me := Vector2(cell.x + 0.5, cell.y + 0.5)
+	var b: Dictionary = Data.balance()["battle"]
+	var tiles: Array[Vector2i] = []
+	for c in int(b["fieldW"]):
+		for r in int(b["fieldH"]):
+			if Vector2(c + 0.5, r + 0.5).distance_to(me) <= reach + 0.01 and Vector2i(c, r) != cell:
+				tiles.append(Vector2i(c, r))
+	var foes: Array[int] = []
+	var near := -1
+	var near_d := INF
+	for i in run.enemies.size():
+		var e: Dictionary = run.enemies[i]
+		var d := Vector2(float(e["x"]), float(e["y"])).distance_to(me)
+		if d <= reach + 0.01:
+			foes.append(i)
+		if d < near_d:
+			near_d = d
+			near = i
+	# 스킬 칸: 가장 가까운 적 쪽으로(적이 없으면 앞쪽으로)
+	var sk: Dictionary = info["skill"]
+	var aim := Vector2i(mini(cell.x + maxi(1, roundi(reach)), int(b["fieldW"]) - 1), cell.y)
+	if near >= 0:
+		aim = Vector2i(int(floor(float(run.enemies[near]["x"]))), int(floor(float(run.enemies[near]["y"]))))
+	var skill: Array[Vector2i] = []
+	match str(sk.get("kind", "")):
+		"charge":
+			for k in range(1, int(ceil(float(sk.get("dash", 2.0)))) + 1):
+				skill.append(Vector2i(cell.x + k, cell.y))
+		"spear":
+			var n := int(ceil(float(sk.get("len", 2.0))))
+			for k in n:
+				skill.append(Vector2i(aim.x + k, aim.y))
+		"fire":
+			skill.append(aim)
+			skill.append(Vector2i(aim.x + int(sk.get("behind", 1)), aim.y))
+			if sk.has("zone"):
+				skill.append(Vector2i(aim.x, aim.y + 1))
+				skill.append(Vector2i(aim.x + 1, aim.y + 1))
+			if sk.has("row"):
+				for c in range(cell.x + 1, int(b["fieldW"])):
+					if not skill.has(Vector2i(c, aim.y)):
+						skill.append(Vector2i(c, aim.y))
+	skill = skill.filter(func(v: Vector2i) -> bool: return v.x >= 0 and v.y >= 0 and v.x < int(b["fieldW"]) and v.y < int(b["fieldH"]))
+	return {"tiles": tiles, "skill": skill, "foes": foes, "tower": tower}
+
+
+func _draw_drag() -> void:
+	var d := _drag_info()
+	_place_drop_ghost(not d.is_empty())
+	if d.is_empty():
+		return
+	for v: Vector2i in d["tiles"]:
+		var tp := _tile_poly(v)
+		_drag_layer.draw_colored_polygon(tp, Color(T.GOLD_BRIGHT, 0.24))
+		tp.append(tp[0])
+		_drag_layer.draw_polyline(tp, Color(T.GOLD_BRIGHT, 0.3), 1.0, true)
+	for v: Vector2i in d["skill"]:
+		var poly := _tile_poly(v)
+		_drag_layer.draw_colored_polygon(poly, Color(T.BLOOD_BRIGHT, 0.36))
+		# 빗금
+		for k in 4:
+			var a := poly[0].lerp(poly[1], (k + 0.5) / 4.0)
+			var bb := poly[3].lerp(poly[2], (k + 0.5) / 4.0)
+			_drag_layer.draw_line(a, bb, Color(T.GOLD_BRIGHT, 0.55), 1.5, true)
+		poly.append(poly[0])
+		_drag_layer.draw_polyline(poly, Color(T.GOLD_BRIGHT, 0.7), 1.5, true)
+	for i: int in d["foes"]:
+		var e: Dictionary = run.enemies[i]
+		var p := Arena.to_screen(float(e["x"]), float(e["y"]))
+		_drag_layer.draw_set_transform(p, 0.0, Vector2(1.0, 0.5))
+		_drag_layer.draw_arc(Vector2.ZERO, 34.0, 0.0, TAU, 40, T.BLOOD_BRIGHT, 3.0, true)
+		_drag_layer.draw_set_transform(Vector2.ZERO)
+
+
+## 놓일 칸: 붉은 칸 테두리 + 유닛 모양 그대로의 투명 빨간 실루엣(전장 유닛과 같은 크기·발 위치).
+## 겹치면 승급하는 짝 위로 끌 때는 금빛 반짝임이 대신 알려 주므로 띄우지 않는다.
+func _place_drop_ghost(on: bool) -> void:
+	var cell: Vector2i = _arena.hover
+	var at := run.unit_at(cell.x, cell.y) if on else -1
+	if on and at >= 0 and at != selected and run.can_merge(selected, at):
+		on = false
+	_drop_ghost.visible = on
+	if not on:
+		return
+	var kind: String = run.roster[selected]["type"]
+	var info := Art.info(kind)
+	var poly := _tile_poly(cell)
+	_drag_layer.draw_colored_polygon(poly, Color(T.BLOOD_BRIGHT, 0.3))
+	poly.append(poly[0])
+	_drag_layer.draw_polyline(poly, T.BLOOD_BRIGHT, 2.0, true)
+	if info.is_empty():
+		_drop_ghost.visible = false
+		return
+	var th := float(info["th"])
+	var pad := float(info["pad"])
+	var k := float(info.get("h", 80)) / (th - pad * 2.0)
+	_drop_ghost.texture = Art.unit_tex(kind)
+	_drop_ghost.scale = Vector2(k, k)
+	_drop_ghost.position = Arena.to_screen(cell.x + 0.5, cell.y + 0.5) - Vector2(float(info["footX"]), th - pad) * k
+
+
+func _tile_poly(v: Vector2i) -> PackedVector2Array:
+	return PackedVector2Array([Arena.to_screen(v.x, v.y), Arena.to_screen(v.x + 1, v.y), Arena.to_screen(v.x + 1, v.y + 1), Arena.to_screen(v.x, v.y + 1)])
+
+
+## 커서 옆 한 줄: "사거리 안 적 2 · 망루 위면 +1".
+func _update_drag_tip(at: Vector2) -> void:
+	_drag_layer.queue_redraw()
+	var d := _drag_info()
+	_drag_tip.visible = not d.is_empty()
+	if d.is_empty():
+		return
+	var type: String = run.roster[selected]["type"]
+	var tower_left := false
+	for it in run.installs:
+		if it["type"] == "tower":
+			tower_left = true
+	var txt := Data.t("drag.hint", {"n": (d["foes"] as Array).size()})
+	if tower_left and not d["tower"] and float(Data.balance()["units"][type]["range"]) > 1.5:
+		txt += Data.t("drag.tower")
+	_drag_tip.text = " " + txt + " "
+	_drag_tip.size = _drag_tip.get_minimum_size()
+	_drag_tip.position = at + Vector2(28, 10)
+
+
+# ---------------------------------------------------------------- 결과 창의 단서
+
+func _build_clue(col: VBoxContainer) -> void:
+	_clue = PanelContainer.new()
+	var sb := T.box(T.INK, T.STONE_2)
+	sb.set_content_margin_all(10)
+	_clue.add_theme_stylebox_override("panel", sb)
+	col.add_child(_clue)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	_clue.add_child(row)
+	var grid := Control.new()
+	grid.custom_minimum_size = Vector2(64, 92)
+	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	grid.draw.connect(func() -> void: _draw_heat(grid))
+	row.add_child(grid)
+	var texts := VBoxContainer.new()
+	texts.add_theme_constant_override("separation", 4)
+	row.add_child(texts)
+	_label(texts, Data.t("result.clue"), T.FONT_BODY_BOLD, 12, T.BONE_DIM)
+	_clue_text = _label(texts, "", T.FONT_BODY, 13, T.BONE)
+	_clue_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_clue_text.custom_minimum_size = Vector2(330, 0)
+	_clue.set_meta("grid", grid)
+
+
+## 4×6 작은 지도: 내 진영 칸마다 받은 피해(진할수록 많이), 가장 많이 맞은 칸은 테두리.
+func _draw_heat(grid: Control) -> void:
+	var b: Dictionary = Data.balance()["battle"]
+	var cols := int(b["deployCols"])
+	var rows := int(b["fieldH"])
+	var top := 1
+	for k: String in _clue_heat:
+		top = maxi(top, int(_clue_heat[k]))
+	for c in cols:
+		for r in rows:
+			var rect := Rect2(c * 16.0, r * 15.0, 15.0, 14.0)
+			var v := float(_clue_heat.get("%d,%d" % [c, r], 0)) / float(top)
+			grid.draw_rect(rect, T.STONE_2.lerp(T.BLOOD_BRIGHT, v) if v > 0.0 else Color(T.STONE_2, 0.35))
+			if c == int(_clue_hot[0]) and r == int(_clue_hot[1]):
+				grid.draw_rect(rect.grow(1.0), T.GOLD_BRIGHT, false, 2.0)
+
+
+func _fill_clue(on: bool) -> void:
+	_clue.visible = on and not run.last_stats.is_empty()
+	if not _clue.visible:
+		return
+	var st: Dictionary = run.last_stats
+	_clue_heat = st["heat"]
+	_clue_hot = st["hot"]
+	var lines: PackedStringArray = []
+	var hot: Array = st["hot"]
+	if int(hot[0]) >= 0:
+		var cell := Data.t("result.cell", {"col": Data.t("result.col.%d" % clampi(int(hot[0]), 0, 3)), "n": int(hot[1]) + 1})
+		lines.append(Data.t("result.hot", {"cell": cell, "n": st["hotTaken"]}))
+	if str(st["top"]) != "":
+		lines.append(Data.t("result.top", {"name": Data.t("unit.%s.name" % st["top"]), "n": st["topDealt"], "k": st["topKills"]}))
+	_clue_text.text = "\n".join(lines)
+	(_clue.get_meta("grid") as Control).queue_redraw()
+
+
+# ---------------------------------------------------------------- 전투 이벤트 글
+
+## 기본 타격·처치 말고 새 이벤트(스킬 부가 효과·궁극기)를 글과 소리로. 그림 연출은 전장 쪽이 붙인다.
+func _battle_fx(e: Dictionary) -> void:
+	var bt := run.battle
+	match str(e["type"]):
+		"splash":
+			_arena._text(_arena._unit_screen(bt.units[e["to"]]) - Vector2(0, 54), str(e["dmg"]), T.GOLD, 15)
+		"burn":
+			_arena._text(_arena._unit_screen(bt.units[e["to"]]) - Vector2(0, 46), str(e["dmg"]), Color(1.0, 0.55, 0.2), 12, 0.5)
+		"stun":
+			_arena._text(_arena._unit_screen(bt.units[e["id"]]) - Vector2(0, 92), Data.t("fx.stun"), T.BONE, 15)
+		"revive":
+			_arena._text(_arena._unit_screen(bt.units[e["id"]]) - Vector2(0, 92), Data.t("fx.revive"), T.GOLD_BRIGHT, 18, 1.0)
+			_sfx.play("respawn")
+		"summon":
+			_arena._text(_arena._unit_screen(bt.units[e["id"]]) - Vector2(0, 70), Data.t("fx.summon"), T.BONE_DIM, 13)
+			_sfx.play("summon")
+		"dash":
+			_sfx.play("skill")
+		"ult":
+			var u := bt.units[e["id"]]
+			_arena.burst(_arena._world.get_global_transform() * (_arena._unit_screen(u) - Vector2(0, 60)), Data.t("ult.%s.name" % str(e["kind"])), 40)
+			_arena.shake(0.4)
+			_sfx.play("ult")
 
 # ---------------------------------------------------------------- 검증용 창구
 

@@ -7,6 +7,7 @@ extends Control
 const T := preload("res://src/ui/tokens.gd")
 const Data := preload("res://src/data.gd")
 const Battle := preload("res://src/logic/battle.gd")
+const Run := preload("res://src/logic/run.gd")
 
 var host: Control  # main.gd
 var btn_finish: Button  # ② 퍽 단계의 주 버튼
@@ -185,13 +186,15 @@ func _build_owned(run) -> void:
 		if k == "u":
 			host._roster_card(cell, Rect2(0, 0, 148, 70), run.roster[i], false)
 			gain = Data.t("ritual.gainEssence", {"n": run.leftover_essence(run.roster[i]["type"])})
+			if Run.is_named(run.roster[i]["type"]):
+				gain = Data.t("ritual.ascend")  # 72악마는 계승하지 않고 성좌로 오른다
 		else:
 			_inst_card(cell, Rect2(0, 0, 148, 70), run.installs[i]["type"])
 			gain = Data.t("ritual.gainGold", {"n": run.install_refund(i)})
 		host._label(cell, Data.t("ritual.inSlot") if inslot else gain, T.FONT_BODY_BOLD, 11, T.GOLD_BRIGHT if inslot else T.BONE, Vector2(4, 72))
 		cell.modulate.a = 0.4 if inslot else 1.0
 		var b := _hit(box.position + at, Vector2(148, 70))
-		b.disabled = not inslot and run.keep.size() >= run.ritual_slots
+		b.disabled = not inslot and (run.keep.size() >= run.ritual_slots or (k == "u" and Run.is_named(run.roster[i]["type"])))
 		b.pressed.connect(func() -> void:
 			if host.run.toggle_keep(k, i):
 				host._sfx.play("click")

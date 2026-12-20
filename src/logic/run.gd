@@ -42,6 +42,7 @@ var refreshes := 0  # 이번 층 새로고침 횟수(진열을 다시 뽑는 시
 var slots_bought := 0  # 상점에서 산 출전 칸 수
 var last_stats := {}  # 지난 전투의 배치 단서 {heat: {"c,r": 받은 피해}, hot: [c, r], hotTaken, top, topDealt, topKills}
 var last_demon := ""  # 마지막으로 부른 72악마(화면 연출용)
+var pins: Array[String] = []  # 핑 찍은 72악마(최대 3, HUD 핑 줄에 뜬다)
 
 
 func _init(run_seed: int) -> void:
@@ -163,6 +164,12 @@ func tick() -> void:
 		last_gold = base  # 판정패의 수입 절반 감액은 뺐다(2026-12-20)
 		lives -= 1
 	_collect_stats()
+	# 유닛 이력(교환 확인 창의 "아까운 제물"): 출전한 판 수와 킬
+	for i in roster.size():
+		var bid := battle_ids[i]
+		if bid >= 0:
+			roster[i]["fights"] = int(roster[i].get("fights", 0)) + 1
+			roster[i]["kills"] = int(roster[i].get("kills", 0)) + battle.units[bid].kills
 	# 쓰러진 결사 유닛은 런에서 사라진다.
 	last_lost.clear()
 	for i in range(roster.size() - 1, -1, -1):
@@ -287,7 +294,8 @@ func merge(a: int, b: int, keep: int = 0) -> bool:
 	if p["pip"] == 0:
 		return false
 	var ub := roster[b]
-	roster[b] = {"type": p["type"], "pip": p["pip"], "boost": p["boost"], "pip2": p["pip2"], "boost2": p["boost2"], "intel": p["intel"], "soul": p["soul"], "c": ub["c"], "r": ub["r"]}
+	roster[b] = {"type": p["type"], "pip": p["pip"], "boost": p["boost"], "pip2": p["pip2"], "boost2": p["boost2"], "intel": p["intel"], "soul": p["soul"], "c": ub["c"], "r": ub["r"],
+		"fights": maxi(int(roster[a].get("fights", 0)), int(ub.get("fights", 0))), "kills": int(roster[a].get("kills", 0)) + int(ub.get("kills", 0))}
 	roster.remove_at(a)
 	return true
 
@@ -584,6 +592,38 @@ func exchange(id: String) -> bool:
 	return true
 
 
+## 교환하면 출전 편성이 어떻게 바뀌나(계약서 탭의 "부르면 깨지는 것").
+## {combo: [전, 후], lineage: {line: [전 단계, 후 단계, 전 수, 후 수]}}
+func exchange_preview(id: String) -> Dictionary:
+	var st := demon_state(id)
+	var before: Array = []
+	var after: Array = []
+	var gone := {}
+	for m: Dictionary in st["mats"]:
+		if int(m["idx"]) >= 0:
+			gone[int(m["idx"])] = true
+	for i in roster.size():
+		if roster[i]["c"] >= 0:
+			before.append(roster[i])
+			if not gone.has(i):
+				after.append(roster[i])
+	var first := int(st["mats"][0]["idx"])
+	if first >= 0 and roster[first]["c"] >= 0:
+		after.append({"type": id, "pip": roster[first]["pip"]})
+	var pb: Array = []
+	var pa: Array = []
+	for u: Dictionary in before:
+		pb.append(u["pip"])
+	for u: Dictionary in after:
+		pa.append(u["pip"])
+	var lb := Battle.lineage_count(before)
+	var la := Battle.lineage_count(after)
+	var lin := {}
+	for line: String in lb:
+		lin[line] = [lb[line]["level"], la[line]["level"], lb[line]["n"], la[line]["n"]]
+	return {"combo": [Pips.combo(pb), Pips.combo(pa)], "lineage": lin}
+
+
 ## 지금 부를 수 있는 72악마 수(계약서 탭의 빨간 숫자).
 func demons_ready() -> int:
 	var n := 0
@@ -591,6 +631,16 @@ func demons_ready() -> int:
 		if demon_state(id)["ready"]:
 			n += 1
 	return n
+
+
+func toggle_pin(id: String) -> bool:
+	if pins.has(id):
+		pins.erase(id)
+		return true
+	if pins.size() >= 3 or not Data.balance()["demons"]["types"].has(id):
+		return false
+	pins.append(id)
+	return true
 
 
 static func is_named(type: String) -> bool:
@@ -816,7 +866,7 @@ func can_save() -> bool:
 
 
 func to_save() -> Dictionary:
-	return {"v": 1, "seed": seed_value, "floor": floor_no, "gold": gold, "lives": lives, "essence": essence, "slots": slots_bought,
+	return {"v": 1, "seed": seed_value, "floor": floor_no, "gold": gold, "lives": lives, "essence": essence, "slots": slots_bought, "pins": pins.duplicate(),
 		"roster": roster.duplicate(true), "installs": installs.duplicate(true), "perks": perks.duplicate(), "intro": map_intro.duplicate(true)}
 
 
@@ -828,6 +878,8 @@ static func from_save(d: Dictionary) -> RefCounted:
 	run.lives = int(d["lives"])
 	run.essence = int(d["essence"])
 	run.slots_bought = int(d.get("slots", 0))
+	for id: String in d.get("pins", []):
+		run.pins.append(id)
 	run.roster.clear()
 	for u: Dictionary in d["roster"]:
 		var x := {}

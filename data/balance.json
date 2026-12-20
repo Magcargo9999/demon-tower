@@ -500,7 +500,10 @@
     "highFocusReach": 3.0,
     "retreatHp": 0.3,
     "highDiveReach": 0.5,
-    "enemyIntelSpread": 1
+    "enemyIntelSpread": 1,
+    "kiteDist": 1.4,
+    "rangedKeep": 0.7,
+    "repositionSpeed": 0.55
   },
   "contract": {
     "_note": "결사와 혼 계약(설계 '영구 사망·설치물·맵 계승', 2026-12-20 확정). 계약금은 등급별 하급·중급·상급, 한 번 맺으면 영구.",

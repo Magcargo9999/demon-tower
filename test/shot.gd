@@ -4,6 +4,7 @@ extends SceneTree
 ## 기준: 스크립트 오류 0개, 글자 넘침 0개, 버튼이 실제로 눌림. 스크린샷은 test/shots/에 남는다.
 
 const Arena := preload("res://src/ui/arena.gd")
+const Run := preload("res://src/logic/run.gd")
 
 var _main: Control
 var _tag := "shot"
@@ -153,10 +154,41 @@ func _play() -> void:
 
 	_expect(not _main.btn_reset.disabled, "유닛을 옮겼는데 배치 초기화가 꺼져 있음")
 	# 설치물: 상점에서 하나 사서(자동으로 놓이고 골라진 상태) 다른 칸으로 옮긴다.
-	_main.run.gold += 10  # 검증용
+	_main.run.gold += 16  # 검증용(설치물 + 유닛 한 장)
 	_main._refresh()
 	await _click_button(_main._tabs.btn_tabs[2])
 	await _shot("2h-상점")
+	# 유닛 상점: 한 장 사면 대기석으로, 카드는 "팔림"
+	var bench0: int = _main.run.roster.size()
+	await _click_button(_main._tabs.btn_units[0])
+	_expect(_main.run.roster.size() == bench0 + 1, "상점 유닛을 사도 대기석에 안 들어옴")
+	await _shot("2h1-상점-산뒤")
+	# 72악마 교환: 부에르 재료 둘(본나이트·아크데빌)과 정수를 넣고 계약서 탭에서 부른다
+	for t: String in ["boneknight", "archdevil"]:
+		var fs: int = _main.run._free_bench_slot()
+		if fs >= 0:
+			_main.run.roster.append(_main.run._unit(t, 3, -1, fs))
+	_main.run.essence += 4
+	_main._refresh()
+	await _click_button(_main._tabs.btn_tabs[3])
+	await _click_button(_main._tabs.btn_demons[0])
+	_expect(_main._tabs.sel_demon == "buer" and _main._tabs.btn_exchange != null and not _main._tabs.btn_exchange.disabled, "재료와 정수가 있는데 부에르 교환 버튼이 꺼져 있음")
+	await _shot("2i-계약서-부에르")
+	if _main._tabs.btn_exchange != null and not _main._tabs.btn_exchange.disabled:
+		await _click_button(_main._tabs.btn_exchange)
+		_expect(_main._tabs.confirm, "교환 버튼을 눌러도 확인 창이 안 뜸")
+		await _shot("2j-교환-확인")
+		await _click_button(_main._tabs.btn_ex_ok)
+		await _frames(12)
+		var got := false
+		for u: Dictionary in _main.run.roster:
+			got = got or u["type"] == "buer"
+		_expect(got and not _main._tabs.covering(), "교환 뒤 부에르가 없거나 배치 탭으로 안 돌아옴")
+		await _shot("2k-교환-뒤")
+		await _click_button(_main.btn_detail)
+		await _shot("2k1-부에르-상세")
+		await _click_button(_main._tabs.btn_back)
+	await _click_button(_main._tabs.btn_tabs[2])
 	await _click_button(_main._tabs.btn_buys[0])
 	_expect(_main.run.installs.size() == 1 and _main.sel_inst == 0, "설치물을 사도 놓이지 않음")
 	await _click_button(_main._tabs.btn_tabs[0])
@@ -306,6 +338,12 @@ func _ritual() -> void:
 func _merge() -> void:
 	var run = _main.run
 	var slot: int = run._free_bench_slot()
+	if slot < 0:  # 상점·교환 검사로 대기석이 찼으면 하나 비운다(검증용)
+		var last: int = run.unit_at(-1, Run.bench_slots() - 1)
+		if last >= 0:
+			run.roster.remove_at(last)
+			run._save_layout()
+		slot = run._free_bench_slot()
 	_expect(slot >= 0, "승급 검사용 대기석 빈칸이 없음")
 	if slot < 0:
 		return
@@ -343,7 +381,7 @@ func _drag_peek(from: Vector2, to: Vector2) -> void:
 	press.global_position = fp
 	root.push_input(press)
 	await _frames(2)
-	var mid := from.lerp(to, 0.6)
+	var mid := to  # 전장 칸 위에서 멈춰 바닥 표시(사거리·스킬)까지 본다
 	for k in 6:
 		var m := InputEventMouseMotion.new()
 		var p := root.get_final_transform() * from.lerp(mid, (k + 1) / 6.0)
@@ -353,6 +391,8 @@ func _drag_peek(from: Vector2, to: Vector2) -> void:
 		root.push_input(m)
 		await _frames(2)
 	_expect(_main._ghost.visible and _main._dragging, "대기석 기물을 끌어도 기물이 따라오지 않음")
+	_expect(_main._drag_tip.visible, "끄는 동안 사거리 한 줄이 안 뜸")
+	_expect(_main._drop_ghost.visible, "끄는 동안 놓일 칸에 빨간 실루엣이 안 뜸")
 	await _shot("2b1-대기석-끌기")
 	var tp := root.get_final_transform() * to
 	var m2 := InputEventMouseMotion.new()

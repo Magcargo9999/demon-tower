@@ -393,6 +393,35 @@ func _hold_back(u: Unit) -> bool:
 	return false
 
 
+## 원거리·중거리는 쏘는 사이사이 자리를 고친다(롤체처럼 가만히 서 있지 않게).
+## 바짝 붙은 적이 있으면 뒤로 빠지고, 아니면 사거리의 일정 비율까지 다가가며 노리는 적과 줄을 맞춘다.
+func _reposition(u: Unit, t: Unit, dist: float, reach: float, move: float, dt: float) -> void:
+	var ai: Dictionary = Data.balance()["ai"]
+	var threat := _nearest_enemy(u)
+	var sx := 0.0
+	var sy := 0.0
+	if threat != null and _dist(u, threat) < float(ai["kiteDist"]):
+		var d := maxf(0.01, _dist(u, threat))
+		sx = (u.x - threat.x) / d
+		sy = (u.y - threat.y) / d
+	elif dist > reach * float(ai["rangedKeep"]) + 0.2:
+		sx = (t.x - u.x) / dist
+		sy = (t.y - u.y) / dist
+	elif absf(t.y - u.y) > 0.8:
+		sy = signf(t.y - u.y) * 0.6
+	else:
+		return
+	var step_len := move * float(ai["repositionSpeed"]) * dt
+	var nx := u.x + sx * step_len
+	var ny := u.y + sy * step_len
+	if Vector2(nx - t.x, ny - t.y).length() > reach:  # 물러나도 노리는 적은 사거리 안에 둔다
+		return
+	u.x = nx
+	u.y = ny
+	_clamp_to_field(u)
+	_traps(u)
+
+
 func _clamp_to_field(u: Unit) -> void:
 	var b: Dictionary = Data.balance()["battle"]
 	u.x = minf(float(b["fieldW"]) - 0.2, maxf(0.2, u.x))
@@ -794,6 +823,8 @@ func step() -> void:
 					break
 				var variance := 1.0 + rng.in_range(-variance_max, variance_max)
 				_deal(u, t, u.atk * variance, false)
+		elif u.rooted <= 0.0 and str(Data.balance()["units"][u.type]["role"]) != "melee":
+			_reposition(u, t, dist, reach, move, dt)
 
 	# 겹친 유닛을 서로 밀어낸다.
 	var live: Array[Unit] = []
