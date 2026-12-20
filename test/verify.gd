@@ -48,6 +48,7 @@ func _initialize() -> void:
 	_check("역할군별 움직임: 배후 잡기·길목 막기·힐러 곁·스킬 원딜 자리 지키기", _check_role_move)
 	_check("10층 보스 벨보이장: 벨 기절·손님·마감 벨·보스 판정", _check_bellboy)
 	_check("시너지: 혈통 7·역할군 10, 같은 유닛 한 번, 왕관·도발·회복·은신·방어/저항", _check_synergy)
+	_check("72악마 엔진·변이·에픽·♦ 장비", _check_engines_gear)
 
 	var rep := {}
 	_check("봇 %d판: 막힘과 오류 없음" % runs, func() -> String:
@@ -683,6 +684,59 @@ func _check_role_move() -> String:
 	b5.units[1].spawn_safe = 0.5
 	_expect(b5._deal(b5.units[0], b5.units[1], 50.0, false) == 0, "부활 직후 보호 중인데 피해를 받음")
 	return ""
+
+
+func _check_engines_gear() -> String:
+	var Battle := preload("res://src/logic/battle.gd")
+	var Gear := preload("res://src/logic/gear.gd")
+	var Pips := preload("res://src/logic/pips.gd")
+	var tr := int(Data.balance()["battle"]["tickRate"])
+	var caps: Dictionary = Data.balance()["engineCaps"]
+	# 서열 배율: 왕 체력이 총재의 2배를 넘지 않는다(성능 차이 크지 않게)
+	var units: Dictionary = Data.balance()["units"]
+	_expect(float(units["paimon"]["hp"]) < float(units["buer"]["hp"]) * 2.0, "왕과 총재 능력치 차이가 너무 큼")
+	# 장비: 재료 둘 → 완성, 3칸, 눈 맞춤 1.5배, 계승 때 재료로 풀림
+	_expect(Gear.attach(["m1"], "m3") == ["c13"], "재료 둘이 완성 장비가 되지 않음")
+	_expect(Gear.attach(["c11", "c22", "c33"], "c44").is_empty(), "장비 칸 3을 넘어 붙음")
+	_expect(is_equal_approx(float(Gear.stats(["m6"], 6)["atk"]), 0.15 * float(Gear.data()["eyeMatch"])), "눈 맞춤 배율이 안 들어감")
+	_expect(Gear.unpack(["c25", "m4"]) == ["m2", "m5", "m4"], "완성 장비가 재료로 풀리지 않음")
+	_expect((Gear.data()["items"] as Dictionary).size() == 21 and (Gear.data()["materials"] as Dictionary).size() == 6, "재료 6·완성 21이 아님")
+	# 와일드 눈: 뼈 딜러가 페어를 트리플로
+	_expect(Pips.combo([3, 3, -1])["kind"] == "triple", "와일드 눈이 족보에서 아무 눈으로 치지 않음")
+	var bd := Battle.new(1, [_u("epic_dealer", 1.5, 1.5, 7, 0), _u("goblin", 1.5, 2.5, 3, 4), _u("goblin", 1.5, 3.5, 3, 4)], [_u("goblin", 10.5, 2.5, 2)])
+	_expect(bd.combo["kind"] == "triple", "뼈 딜러가 편성 족보에 와일드로 들지 않음: " + str(bd.combo))
+	# 파이몬 무한 시전: 버퍼 버프를 받을 때마다 쿨이 줄고, 최소 cdMin
+	var bp := Battle.new(2, [_u("paimon", 2.5, 2.5, 8), _u("piper", 1.5, 1.5, 5), _u("drummer", 1.5, 3.5, 5), _u("bandmaster", 0.5, 2.5, 5)], [_u("furgiant", 10.5, 2.5, 2)])
+	var base := bp.units[0].skill_base
+	var engine_n := 0
+	for i in tr * 12:
+		bp.step()
+		for e in bp.events:
+			if e["type"] == "engine" and int(e["id"]) == 0:
+				engine_n = maxi(engine_n, int(e["n"]))
+	_expect(engine_n >= 2, "파이몬 무한 시전 중첩이 쌓이지 않음(%d)" % engine_n)
+	_expect(bp.units[0].skill_cd >= float(caps["cdMin"]) - 0.001 and bp.units[0].skill_cd >= base * (1.0 - float(caps["cdrMax"])) - 0.001, "쿨 바닥을 넘어 줄어듦")
+	# 엘리고스: 같은 줄 아군이 시작에 함께 돌격
+	var be := Battle.new(3, [_u("eligos", 1.5, 2.5, 8), _u("goblin", 0.5, 2.5, 3), _u("goblin", 0.5, 4.5, 3)], [_u("goblin", 10.5, 2.5, 2)])
+	_expect(be.units[1].x > 1.5 and be.units[2].x < 1.0, "엘리고스 돌격이 같은 줄 아군에게만 걸리지 않음")
+	# 장비가 능력치에 들어간다: 선봉 투구 체력, 파멸 칼날 공격
+	var g0 := _u("goblin", 1.5, 2.5, 3, 1)
+	var g1 := _u("goblin", 1.5, 2.5, 3, 1)
+	g1["gear"] = ["m1", "m6"]
+	var b0 := Battle.new(4, [g0], [_u("goblin", 10.5, 2.5, 2)])
+	var b1 := Battle.new(4, [g1], [_u("goblin", 10.5, 2.5, 2)])
+	_expect(b1.units[0].max_hp > b0.units[0].max_hp and b1.units[0].atk > b0.units[0].atk, "장비가 능력치에 안 들어감")
+	# 무덤 해골: 뼈 잡몹을 부른다, 룰렛 마녀: 룰렛 이벤트
+	var bg := Battle.new(5, [_u("skeleton_grave", 2.5, 2.5, 6), _u("epic_roulette", 1.5, 1.5, 7)], [_u("hobgoblin", 6.5, 2.5, 2), _u("hobgoblin", 6.5, 3.5, 2)])
+	var seen := {}
+	for i in tr * 15:
+		bg.step()
+		for e in bg.events:
+			seen[e["type"]] = true
+		if bg.result != "":
+			break
+	_expect(seen.has("summon") and seen.has("roulette"), "무덤 해골 소환·룰렛 마녀 룰렛이 안 나옴: %s" % str(seen.keys()))
+	return "엔진 중첩 최대 %d, 쿨 %.1f→%.1f초" % [engine_n, base, bp.units[0].skill_cd]
 
 
 func _check_synergy() -> String:
