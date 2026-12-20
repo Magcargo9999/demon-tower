@@ -93,9 +93,18 @@ class Unit:
 	var crowned := false  # 왕관(버퍼 3 몰아주기 대상)
 	var dodge_t := 0.0  # 예고 타일을 비켜 가는 남은 초
 	var dodge_to := Vector2.ZERO
+	var tgt_id := -1  # 지금 노리는 적(암살자가 맞으면 다른 뒷줄로 옮길 때 쓴다)
+	var avoid_id := -1  # 암살자: 잠깐 피할 적
+	var hop_t := 0.0  # 암살자: avoid_id를 피하는 남은 초
+	var hop_cd := 0.0  # 암살자: 다시 옮기기까지 남은 초
+	var spawn_safe := 0.0  # 부활 직후 보호 남은 초(진영 끝에서 바로 맞지 않게)
 
 	func has_role(r: String) -> bool:
 		return roles.has(r)
+
+	## 움직임을 정하는 역할군(72악마는 첫 번째 역할).
+	func prole() -> String:
+		return str(roles[0]) if not roles.is_empty() else ""
 
 	## 스킬 충전 비율(0~1). 화면의 스킬 막대에 쓴다.
 	func skill_ratio() -> float:
@@ -509,6 +518,10 @@ func _dist(a: Unit, b: Unit) -> float:
 func _pick_target(u: Unit) -> Unit:
 	if u.taunt_t > 0.0 and u.taunt_by >= 0 and units[u.taunt_by].alive:  # 도발당하면 그 유닛만
 		return units[u.taunt_by]
+	if _follows_role(u):
+		var rt := _role_target(u)
+		if rt != null:
+			return rt
 	var near := _nearest_enemy(u)
 	if near == null or u.band == 0:
 		return near
@@ -728,7 +741,7 @@ func _reposition(u: Unit, t: Unit, dist: float, reach: float, move: float, dt: f
 		var d := maxf(0.01, _dist(u, threat))
 		sx = (u.x - threat.x) / d
 		sy = (u.y - threat.y) / d
-	elif dist > reach * float(ai["rangedKeep"]) + 0.2:
+	elif dist > reach * (float(ai["roleMove"]["markKeep"]) if u.prole() == "marksman" and _follows_role(u) else float(ai["rangedKeep"])) + 0.2:
 		sx = (t.x - u.x) / dist
 		sy = (t.y - u.y) / dist
 	elif absf(t.y - u.y) > 0.8:
@@ -742,6 +755,213 @@ func _reposition(u: Unit, t: Unit, dist: float, reach: float, move: float, dt: f
 		return
 	u.x = nx
 	u.y = ny
+	_clamp_to_field(u)
+	_traps(u)
+
+
+# ---------------------------------------------------------------- 역할군별 움직임
+# 설계 문서 4Fin7qrgzGAr6f51pCwTqg "원딜 둘로 나누기와 역할군별 움직임"(2026-12-20 사용자 지시).
+# 암살자 배후 잡기, 평타 원딜 사거리 끝 카이팅, 스킬 원딜 자리 지키며 몰린 곳 노리기, 탱커 길목 막기,
+# 힐러 체력 낮은 아군 곁, 버퍼 아군 많은 곳·왕관 따라가기, 통제 들어갔다 돌아오기, 공병 설치물 옆, 소환사 소환물 뒤.
+# 본능형은 절반만(일정 시간마다 번갈아) 따르고, 전술·책략형은 그대로 따른다(책략형은 예고 칸도 피한다).
+
+const NO_GOAL := Vector2(-999.0, -999.0)
+const CARRIES := ["marksman", "mage", "healer", "buffer", "summoner", "engineer"]
+
+
+func _follows_role(u: Unit) -> bool:
+	if u.roles.is_empty() or u.minion or u.boss > 0 or u.structure:
+		return false
+	if u.band > 0:
+		return true
+	var period := int(float(Data.balance()["ai"]["roleMove"]["instinctPeriodSec"]) * float(Data.balance()["battle"]["tickRate"]))
+	return (tick / maxi(1, period) + u.id) % 2 == 0
+
+
+## 이 팀의 뒤쪽(자기 진영) 방향(x축 부호).
+static func back_dir(team: int) -> float:
+	return -1.0 if team == 0 else 1.0
+
+
+## src가 t의 등 뒤에 있나(t의 진영 쪽).
+func _behind(src: Unit, t: Unit) -> bool:
+	return (src.x - t.x) * back_dir(t.team) > 0.2
+
+
+func _role_target(u: Unit) -> Unit:
+	match u.prole():
+		"assassin":
+			return _assassin_target(u)
+		"mage":
+			return _cluster_target(u)
+		"control":
+			return _cluster_target(u) if u.skill_t <= 0.0 else null
+		"tank":
+			var carry := _carry_of(u)
+			if carry != null:
+				var threat := _nearest_enemy(carry)
+				if threat != null and _dist(threat, carry) <= float(Data.balance()["ai"]["roleMove"]["tankWatch"]):
+					return threat
+	return null
+
+
+## 암살자가 노릴 적: 적 뒷줄일수록, 원딜·힐러·버퍼일수록 먼저. 방금 맞았으면 노리던 적은 잠깐 피한다.
+func _assassin_target(u: Unit) -> Unit:
+	var best: Unit = null
+	var alt: Unit = null  # 피할 적을 뺀 가장 좋은 적
+	var best_key := -INF
+	var alt_key := -INF
+	for e in units:
+		if not e.alive or e.team == u.team or e.stealth > 0.0 or e.structure:
+			continue
+		var key := e.x * back_dir(e.team) + (3.0 if CARRIES.has(e.prole()) else 0.0) - _dist(u, e) * 0.15
+		if key > best_key:
+			best_key = key
+			best = e
+		if e.id != u.avoid_id and key > alt_key:
+			alt_key = key
+			alt = e
+	# 맞았으면 다른 뒷줄 적으로 옮긴다. 남은 게 앞줄뿐이면 노리던 적을 그대로.
+	if u.hop_t > 0.0 and best != null and best.id == u.avoid_id and alt != null and CARRIES.has(alt.prole()):
+		return alt
+	return best
+
+
+## 적이 가장 많이 몰린 쪽(사거리 조금 밖까지).
+func _cluster_target(u: Unit) -> Unit:
+	var rm: Dictionary = Data.balance()["ai"]["roleMove"]
+	var reach := _range(u) + float(rm["clusterReach"])
+	var best: Unit = null
+	var best_n := -1
+	var best_d := INF
+	for e in units:
+		if not e.alive or e.team == u.team or e.stealth > 0.0 or _dist(u, e) > reach:
+			continue
+		var n := 0
+		for o in units:
+			if o.alive and o.team == e.team and _dist(o, e) <= float(rm["clusterRadius"]):
+				n += 1
+		var d := _dist(u, e)
+		if n > best_n or (n == best_n and d < best_d):
+			best_n = n
+			best_d = d
+			best = e
+	return best
+
+
+## 탱커가 지킬 아군: 우리 뒷줄의 딜러·지원(가장 뒤에 선 쪽).
+func _carry_of(u: Unit) -> Unit:
+	var best: Unit = null
+	var best_key := -INF
+	for a in units:
+		if not a.alive or a.team != u.team or a == u or a.minion or a.structure or not CARRIES.has(a.prole()):
+			continue
+		var key := a.x * back_dir(a.team)
+		if key > best_key:
+			best_key = key
+			best = a
+	return best
+
+
+## 역할군이 서고 싶은 자리. 없으면 NO_GOAL(평소처럼 다가가거나 쏘는 사이 자리 고치기).
+## 지금 자리를 돌려주면 그 자리를 지킨다.
+func _role_goal(u: Unit, t: Unit, dist: float, reach: float) -> Vector2:
+	var rm: Dictionary = Data.balance()["ai"]["roleMove"]
+	var back := back_dir(u.team)
+	var here := Vector2(u.x, u.y)
+	match u.prole():
+		"assassin":
+			var bd := back_dir(t.team)
+			var behind := float(rm["behindDist"])
+			if (u.x - t.x) * bd >= behind * 0.5:
+				return Vector2(t.x + bd * behind, t.y)
+			var side := signf(u.y - t.y)
+			if side == 0.0:
+				side = 1.0 if u.id % 2 == 0 else -1.0
+			return Vector2(t.x + bd * behind, clampf(t.y + side * float(rm["flankY"]), 0.3, float(Data.balance()["battle"]["fieldH"]) - 0.3))
+		"mage":
+			return here if dist <= reach else NO_GOAL
+		"tank":
+			var carry := _carry_of(u)
+			if carry == null:
+				return NO_GOAL
+			var threat := _nearest_enemy(carry)
+			if threat == null or _dist(threat, carry) > float(rm["tankWatch"]):
+				return NO_GOAL
+			var v := Vector2(threat.x - carry.x, threat.y - carry.y)
+			return Vector2(carry.x, carry.y) + v.normalized() * minf(float(rm["tankGuard"]), v.length() * 0.6)
+		"healer":
+			var low: Unit = null
+			for a in units:
+				if a.alive and a.team == u.team and a != u and not a.structure and not a.minion and (low == null or float(a.hp) / float(a.max_hp) < float(low.hp) / float(low.max_hp)):
+					low = a
+			if low == null:
+				return NO_GOAL
+			if _dist(u, low) <= float(rm["healerNear"]):
+				return here if dist <= reach else NO_GOAL
+			return Vector2(low.x + back * 0.8, low.y)
+		"buffer":
+			var anchor := Vector2.ZERO
+			if crown_id >= 0 and units[crown_id].alive and units[crown_id].team == u.team and units[crown_id] != u:
+				anchor = Vector2(units[crown_id].x, units[crown_id].y)
+			else:
+				var n := 0
+				for a in units:
+					if a.alive and a.team == u.team and a != u and not a.structure and not a.minion:
+						anchor += Vector2(a.x, a.y)
+						n += 1
+				if n == 0:
+					return NO_GOAL
+				anchor /= float(n)
+			var g := anchor + Vector2(back * float(rm["bufferBack"]), 0.0)
+			return here if here.distance_to(g) <= 0.6 else g
+		"control":
+			if u.skill_t <= u.skill_cd * 0.5:  # 스킬이 반 넘게 차면 다시 들어간다
+				return NO_GOAL
+			var front := -INF
+			for a in units:
+				if a.alive and a.team == u.team and a != u and not a.minion and not a.structure:
+					front = maxf(front, a.x * -back)
+			if front == -INF:
+				return NO_GOAL
+			var gx := front * -back + back * float(rm["controlBack"])
+			return Vector2(gx, u.y) if (u.x - gx) * back < 0.0 else NO_GOAL
+		"engineer":
+			if u.team != 0 or installs.is_empty():
+				return NO_GOAL
+			var best := NO_GOAL
+			var best_d := INF
+			for i in installs:
+				var p := Vector2(float(i["c"]) + 0.5 + back * float(rm["engineerNear"]), float(i["r"]) + 0.5)
+				if p.distance_to(Vector2(t.x, t.y)) <= reach + 0.3 and p.distance_to(here) < best_d:
+					best_d = p.distance_to(here)
+					best = p
+			if best == NO_GOAL:
+				return NO_GOAL
+			return here if here.distance_to(best) <= 0.3 else best
+		"summoner":
+			var m := Vector2.ZERO
+			var n := 0
+			for a in units:
+				if a.alive and a.minion and a.team == u.team:
+					m += Vector2(a.x, a.y)
+					n += 1
+			if n == 0:
+				return NO_GOAL
+			var g := m / float(n) + Vector2(back * float(rm["summonerBack"]), 0.0)
+			if g.distance_to(Vector2(t.x, t.y)) > reach:
+				return NO_GOAL
+			return here if here.distance_to(g) <= 0.4 else g
+	return NO_GOAL
+
+
+func _move_to(u: Unit, goal: Vector2, move: float, dt: float) -> void:
+	var d := goal - Vector2(u.x, u.y)
+	if d.length() < 0.1:
+		return
+	var go := minf(d.length(), move * dt)
+	u.x += d.x / d.length() * go
+	u.y += d.y / d.length() * go
 	_clamp_to_field(u)
 	_traps(u)
 
@@ -828,11 +1048,18 @@ func _death_blast(t: Unit) -> void:
 ## 피해를 준다. 방어(물리)·저항(마법), 받는 쪽 눈 1(선봉)·방패·시너지를 반영하고, 준 피해·받은 피해를 센다.
 ## kind: hit(평타·스킬 주 대상), splash(곁가지), burn(화상, 마법)
 func _deal(src: Unit, t: Unit, raw: float, skill: bool, kind: String = "hit") -> int:
-	if not t.alive:
+	if not t.alive or t.spawn_safe > 0.0:
 		return 0
 	var b: Dictionary = Data.balance()["battle"]
 	var lg: Dictionary = Data.balance()["lineage"]
 	var taken := 1.0
+	var rm: Dictionary = Data.balance()["ai"]["roleMove"]
+	if kind != "burn" and src.prole() == "assassin" and _behind(src, t):  # 암살자: 뒤에서 치면 더 아프다
+		taken += float(rm["backstab"])
+	if kind != "burn" and t.prole() == "assassin" and t.hop_cd <= 0.0 and t.tgt_id >= 0:  # 맞으면 다른 뒷줄 적 뒤로
+		t.avoid_id = t.tgt_id
+		t.hop_t = float(rm["hopSec"])
+		t.hop_cd = float(rm["hopCd"])
 	if t.fx.has(1) and tick <= int(Data.balance()["pips"]["1"]["sec"]) * int(b["tickRate"]):
 		taken -= _pip(t, 1, "dmgTakenCut")
 	if t.shield > 0.0:
@@ -848,8 +1075,6 @@ func _deal(src: Unit, t: Unit, raw: float, skill: bool, kind: String = "hit") ->
 	var armor := t.resv if magic else t.defv
 	if magic and t.res_down > 0.0:
 		armor *= 1.0 - _role("mage", 4, "resDown", 0.3)
-	if not magic and _has(src, "marksman", 2):
-		armor *= 1.0 - _role("marksman", 2, "pen", 0.0)
 	var k := float(lg.get("armorK", 100))
 	var dmg := maxi(1, roundi(raw * maxf(0.1, taken) * k / (k + maxf(0.0, armor))))
 	if t.barrier > 0.0:  # 보호막이 먼저 받는다
@@ -1269,6 +1494,8 @@ func step() -> void:
 			u.hold = 0.0
 			u.x = respawn_x(u.team)
 			u.y = u.home_y
+			u.spawn_safe = float(Data.balance()["battle"]["respawnSafeSec"])
+			u.stealth = maxf(u.stealth, u.spawn_safe)
 			events.append({"type": "respawn", "id": u.id})
 
 	# 화염 장판: 안에 선 적에게 화상을 건다.
@@ -1313,6 +1540,12 @@ func step() -> void:
 			u.guard_t -= dt
 		if u.stealth > 0.0:
 			u.stealth -= dt
+		if u.hop_t > 0.0:
+			u.hop_t -= dt
+		if u.hop_cd > 0.0:
+			u.hop_cd -= dt
+		if u.spawn_safe > 0.0:
+			u.spawn_safe -= dt
 		if u.res_down > 0.0:
 			u.res_down -= dt
 		if not u.buffs.is_empty():
@@ -1354,11 +1587,13 @@ func step() -> void:
 		var t := _pick_target(u)
 		if t == null:
 			continue
+		u.tgt_id = t.id
 		var dx := t.x - u.x
 		var dy := t.y - u.y
 		var dist := sqrt(dx * dx + dy * dy)
 		var reach := _range(u)
 		var move := u.move * (u.slow_mul if u.slow > 0.0 else 1.0)
+		var goal := _role_goal(u, t, dist, reach) if _follows_role(u) else NO_GOAL
 		if u.team == 0 and float(tick) / float(b["tickRate"]) < _lin("piper", 4, "rushSec", 0.0):  # 백파이프 4: 시작 돌격
 			move *= 1.0 + _lin("piper", 4, "rush", 0.0)
 		# 돌진 스킬은 사거리 밖에서도 돌진 거리 안이면 바로 쓴다.
@@ -1367,6 +1602,9 @@ func step() -> void:
 			u.cd = u.atk_cd * cd_scale
 			continue
 		if dist > reach and u.rooted > 0.0:
+			continue
+		if dist > reach and goal != NO_GOAL:
+			_move_to(u, goal, move, dt)
 			continue
 		if dist > reach:
 			if _hold_back(u):
@@ -1385,6 +1623,8 @@ func step() -> void:
 			_traps(u)
 		elif u.cd <= 0.0:
 			var speed := 1.0 + (u.haste_add if u.haste > 0.0 else 0.0) + _buff_sum(u, "haste")
+			if _has(u, "marksman", 2):
+				speed += _role("marksman", 2, "haste", 0.0)
 			if _has(u, "marksman", 4) and _near_install(u, _role("marksman", 4, "nearInstall", 2.0)):
 				speed += _role("marksman", 4, "haste", 0.0)
 			var tri: Dictionary = Data.balance()["pips"]["3"]
@@ -1402,6 +1642,8 @@ func step() -> void:
 					break
 				var variance := 1.0 + rng.in_range(-variance_max, variance_max)
 				_deal(u, t, u.atk * _power(u) * variance, false)
+		elif u.rooted <= 0.0 and goal != NO_GOAL:
+			_move_to(u, goal, move, dt)
 		elif u.rooted <= 0.0 and str(Data.balance()["units"][u.type]["role"]) != "melee":
 			_reposition(u, t, dist, reach, move, dt)
 

@@ -69,6 +69,11 @@ var btn_ex_ok: Button
 var btn_ex_cancel: Button
 var sel_demon := ""  # 계약서 탭에서 고른 72악마
 var confirm := false  # 교환 확인 창이 떠 있는가
+var melt := false  # 녹이기 확인 창이 떠 있는가(유닛 상세 위)
+var btn_melt: Button  # 유닛 상세의 녹이기
+var btn_melt_ok: Button
+var btn_melt_cancel: Button
+var btn_essence: Button  # 상점 정수 사기
 var page: Control
 var _bar: Control
 var _body: Control
@@ -116,6 +121,7 @@ func open(i: int) -> void:
 		host._sfx.play("click")
 	tab = i
 	detail = false
+	melt = false
 	host._refresh()
 
 
@@ -156,12 +162,20 @@ func refresh() -> void:
 	btn_pin = null
 	btn_ex_ok = null
 	btn_ex_cancel = null
+	btn_melt = null
+	btn_melt_ok = null
+	btn_melt_cancel = null
+	btn_essence = null
 	if tab != CONTRACT:
 		confirm = false
 	if not page.visible:
 		return
+	if not detail or host.selected < 0 or host.sel_inst >= 0 or not run.can_melt(host.selected):
+		melt = false
 	if detail:
 		_build_detail(run)
+		if melt:
+			_build_melt(run, host.selected)
 		return
 	match tab:
 		SCOUT:
@@ -388,6 +402,7 @@ func _build_slot_row(run) -> void:
 	var row := _panel(_body, Rect2(32, 298, 1216, 100), T.STONE_2)
 	host._label(row, Data.t("shop.rowSlots"), T.FONT_TITLE, 18, T.BONE, Vector2(18, 12))
 	host._label(row, Data.t("shop.rowSlotsSub", {"n": run.deploy_slots()}), T.FONT_BODY, 12, T.BONE_DIM, Vector2(18, 44))
+	_essence_card(run, row)
 	var cost: int = run.slot_cost()
 	if cost < 0:
 		host._label(row, Data.t("shop.slotMax"), T.FONT_BODY, 13, T.BONE_DIM, Vector2(200, 40))
@@ -410,6 +425,24 @@ func _build_slot_row(run) -> void:
 		later.append(Data.t("shop.slotLaterItem", {"n": int(Data.balance()["run"]["deploySlots"]) + k + 1, "g": int(costs[k])}))
 	if not later.is_empty():
 		host._label(row, Data.t("shop.slotLater", {"list": " · ".join(later)}), T.FONT_BODY, 12, T.BONE_DIM, Vector2(552, 40))
+
+
+## 출전 칸 줄 오른쪽의 공물 정수(층마다 한도).
+func _essence_card(run, row: Panel) -> void:
+	var ok: bool = run.can_buy_essence()
+	var left: int = run.essence_left()
+	var card := _panel(row, Rect2(870, 10, 330, 80), T.GOLD if ok else T.STONE_2)
+	host._label(card, Data.t("shop.essTitle"), T.FONT_TITLE, 16, T.GOLD_BRIGHT if ok else T.BONE, Vector2(12, 10))
+	host._label(card, Data.t("shop.price", {"n": run.essence_cost()}), T.FONT_BODY_BOLD, 13, T.BONE if ok or left == 0 else T.BLOOD_BRIGHT, Vector2(240, 13))
+	var desc := Data.t("shop.essDesc", {"n": left}) if left > 0 else Data.t("shop.essOut", {"n": int(Data.balance()["shop"]["essencePerFloor"])})
+	host._label(card, desc, T.FONT_BODY, 12, T.BONE_DIM, Vector2(12, 44))
+	card.modulate.a = 1.0 if ok else 0.6
+	btn_essence = _hit(row, card.position, card.size)
+	btn_essence.disabled = not ok
+	btn_essence.pressed.connect(func() -> void:
+		if host.run.buy_essence():
+			host._sfx.play("coin")
+		host._refresh())
 
 
 func _build_inst_row(run) -> void:
@@ -715,6 +748,82 @@ func _build_confirm(run, id: String) -> void:
 		host._refresh())
 
 
+## 녹이면 받는 것 한 줄("정수 +1" / "금화 +1").
+static func melt_gain(type: String) -> String:
+	var v := Run.melt_value(type)
+	if int(v["essence"]) > 0:
+		return Data.t("melt.gainEss", {"n": v["essence"]})
+	return Data.t("melt.gainGold", {"n": v["gold"]})
+
+
+## 녹이기 확인: 교환 확인과 같은 틀. 잃는 것(그림·낙인 눈·혼 계약·전적)을 먼저, 얻는 것을 오른쪽에.
+func _build_melt(run, idx: int) -> void:
+	var u: Dictionary = run.roster[idx]
+	var type: String = u["type"]
+	var tier := mini(2, int(Data.balance()["units"][type]["tier"]))
+	var dim := ColorRect.new()
+	dim.color = Color(T.INK, 0.86)
+	dim.size = Vector2(1280, 596)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	_body.add_child(dim)
+	var p := _panel(_body, Rect2(290, 40, 700, 500), T.BLOOD)
+	p.add_theme_stylebox_override("panel", T.box(T.INK_2, T.BLOOD, 2))
+	var t: Label = host._label(p, Data.t("melt.title", {"name": Data.t("unit.%s.name" % type)}), T.FONT_TITLE, 26, T.BONE, Vector2(0, 16))
+	t.size = Vector2(700, 34)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var sl: Label = _wrap(host._label(p, Data.t("melt.sub"), T.FONT_BODY, 13, T.BONE_DIM, Vector2(40, 56)), 620, 36)
+	sl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	host._label(p, Data.t("ex.lose"), T.FONT_BODY_BOLD, 14, T.BLOOD_BRIGHT, Vector2(40, 104))
+	var c := _panel(p, Rect2(40, 130, 300, 236), T.BLOOD)
+	var pic := Pic.new()
+	pic.kind = type
+	pic.dim = true
+	pic.position = Vector2(10, 10)
+	pic.size = Vector2(280, 104)
+	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.add_child(pic)
+	for pts in [[Vector2(80, 20), Vector2(220, 104)], [Vector2(220, 20), Vector2(80, 104)]]:
+		var x := Line2D.new()
+		x.points = PackedVector2Array(pts)
+		x.width = 5
+		x.default_color = T.BLOOD_BRIGHT
+		c.add_child(x)
+	host._label(c, Data.t("unit.%s.name" % type) + " · " + Data.t("tier.%d" % tier), T.FONT_TITLE, 17, T.BONE, Vector2(12, 122))
+	var pips: PackedStringArray = [str(u["pip"]) + ("+%d" % int(u["boost"]) if int(u.get("boost", 0)) > 0 else "")]
+	if int(u.get("pip2", 0)) > 0:
+		pips.append(str(u["pip2"]) + ("+%d" % int(u["boost2"]) if int(u.get("boost2", 0)) > 0 else ""))
+	host._label(c, Data.t("melt.pips", {"list": " · ".join(pips)}), T.FONT_BODY_BOLD, 13, T.BLOOD_BRIGHT, Vector2(12, 150))
+	var soul_t := Data.t("ex.pact") if not u["soul"] else Data.t("ex.soul", {"n": int(Data.balance()["contract"]["cost"][tier])})
+	host._label(c, soul_t, T.FONT_BODY_BOLD, 13, T.BLOOD_BRIGHT if u["soul"] else T.BONE_DIM, Vector2(12, 174))
+	host._label(c, Data.t("ex.history", {"f": int(u.get("fights", 0)), "k": int(u.get("kills", 0))}), T.FONT_BODY, 12, T.BONE_DIM, Vector2(12, 198))
+	var arrow: Label = host._label(p, "→", T.FONT_TITLE, 40, T.GOLD_BRIGHT, Vector2(352, 216))
+	arrow.size = Vector2(50, 50)
+	host._label(p, Data.t("ex.gain"), T.FONT_BODY_BOLD, 14, T.GOLD_BRIGHT, Vector2(412, 104))
+	var g := _panel(p, Rect2(412, 130, 248, 236), T.GOLD_BRIGHT)
+	g.add_theme_stylebox_override("panel", T.box(T.INK_2, T.GOLD_BRIGHT, 3))
+	var gl: Label = host._label(g, melt_gain(type), T.FONT_TITLE, 30, T.GOLD_BRIGHT, Vector2(0, 50))
+	gl.size = Vector2(248, 44)
+	gl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var gn: Label = _wrap(host._label(g, Data.t("melt.gainNote"), T.FONT_BODY, 12, T.BONE_DIM, Vector2(16, 130)), 216, 60)
+	gn.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	btn_melt_cancel = host._button(p, "small", Vector2(40, 404))
+	btn_melt_cancel.custom_minimum_size = Vector2(200, 60)
+	btn_melt_cancel.size = Vector2(200, 60)
+	btn_melt_cancel.focus_mode = Control.FOCUS_NONE
+	btn_melt_cancel.text = Data.t("ex.cancel")
+	btn_melt_cancel.pressed.connect(func() -> void:
+		melt = false
+		host._refresh())
+	btn_melt_ok = host._button(p, "primary", Vector2(412, 392))
+	btn_melt_ok.custom_minimum_size = Vector2(248, 80)
+	btn_melt_ok.size = Vector2(248, 80)
+	btn_melt_ok.focus_mode = Control.FOCUS_NONE
+	btn_melt_ok.text = Data.t("melt.ok")
+	btn_melt_ok.pressed.connect(func() -> void:
+		melt = false
+		host.on_melted(idx))
+
+
 # ---------------------------------------------------------------- 계약서 · 성좌(자리만)
 
 func _build_soon(title: String, body: String) -> void:
@@ -909,8 +1018,8 @@ func _build_detail(run) -> void:
 	if not u["soul"]:
 		_wrap(host._label(_body, Data.t("detail.soulNote"), T.FONT_BODY, 12, T.BONE_DIM, Vector2(848, 474)), 400, 18)
 		btn_pact = host._button(_body, "primary", Vector2(848, 500))
-		btn_pact.custom_minimum_size = Vector2(400, 72)
-		btn_pact.size = Vector2(400, 72)
+		btn_pact.custom_minimum_size = Vector2(264, 72)
+		btn_pact.size = Vector2(264, 72)
 		btn_pact.text = Data.t("soul.buy", {"n": run.contract_cost(host.selected)})
 		btn_pact.disabled = not run.can_contract(host.selected)
 		btn_pact.pressed.connect(func() -> void:
@@ -918,7 +1027,20 @@ func _build_detail(run) -> void:
 				host._sfx.play("contract")
 			host._refresh())
 	else:
-		_wrap(host._label(_body, Data.t("pop.kept"), T.FONT_BODY_BOLD, 13, T.GOLD_BRIGHT, Vector2(848, 500)), 400, 40)
+		_wrap(host._label(_body, Data.t("pop.kept"), T.FONT_BODY_BOLD, 13, T.GOLD_BRIGHT, Vector2(848, 500)), 264, 40)
+	# 보조 버튼: 녹이기(72악마는 없음). 확인 창에서 잃는 것을 먼저 보여 준다.
+	if not Run.is_named(type):
+		btn_melt = host._button(_body, "small", Vector2(1124, 500))
+		btn_melt.custom_minimum_size = Vector2(124, 72)
+		btn_melt.size = Vector2(124, 72)
+		btn_melt.focus_mode = Control.FOCUS_NONE
+		btn_melt.text = Data.t("melt.btnDetail", {"gain": melt_gain(type)}).replace(" · ", "\n")
+		btn_melt.disabled = not run.can_melt(host.selected)
+		btn_melt.tooltip_text = Data.t("melt.last") if run.roster.size() <= 1 else ""
+		btn_melt.pressed.connect(func() -> void:
+			melt = true
+			host._sfx.play("click")
+			host._refresh())
 
 
 ## 유닛 상세의 고유 스킬 단계: 하급 → 중급 → 상급(지금 단계는 금테). 72악마는 궁극기 한 칸.

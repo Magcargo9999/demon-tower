@@ -15,7 +15,7 @@ static func play_run(run_seed: int) -> Dictionary:
 	var tick_cap := (maxi(int(b["timeLimitSec"]), int(Data.balance()["bosses"]["timeSec"])) + int(b["overtimeSec"])) * int(b["tickRate"]) + 5
 	var rng := Rng.new(Rng.mix(run_seed, 0xb07))
 	var run := Run.new(run_seed)
-	var out := {"seed": run_seed, "battles": [], "problems": [], "refreshes": 0, "bought": 0, "slots": 0, "demons": 0, "ults": 0}
+	var out := {"seed": run_seed, "battles": [], "problems": [], "refreshes": 0, "bought": 0, "slots": 0, "demons": 0, "ults": 0, "essenceBought": 0, "melts": 0}
 
 	while run.phase == "deploy":
 		# 유닛 상점: 가끔 새로고침, 살 수 있으면 사고, 출전 칸도 가끔 산다.
@@ -30,6 +30,28 @@ static func play_run(run_seed: int) -> Dictionary:
 				out["bought"] += 1
 		if rng.int_below(4) == 0 and run.buy_slot():
 			out["slots"] += 1
+		# 정수: 가끔 사고(층당 한도), 대기석 유닛을 가끔 녹인다.
+		while rng.int_below(3) == 0 and run.can_buy_essence() and run.gold >= run.essence_cost() + 6:
+			var g0 := run.gold
+			var e0 := run.essence
+			if not run.buy_essence() or run.gold != g0 - run.essence_cost() or run.essence != e0 + 1:
+				out["problems"].append("%d층: 정수 구매 값이 맞지 않음" % run.floor_no)
+			out["essenceBought"] += 1
+		if run.essence_left() < 0:
+			out["problems"].append("%d층: 정수를 층당 한도보다 많이 삼" % run.floor_no)
+		for i in range(run.roster.size() - 1, -1, -1):
+			# 대기석이 꽉 찼을 때 하급만 가끔 녹인다(봇이 전력을 함부로 버리지 않게)
+			if int(run.roster[i]["c"]) < 0 and run._free_bench_slot() < 0 and int(Data.balance()["units"][run.roster[i]["type"]]["tier"]) == 0 and rng.int_below(2) == 0 and run.can_melt(i):
+				var v := Run.melt_value(run.roster[i]["type"])
+				var g0 := run.gold
+				var e0 := run.essence
+				var n0 := run.roster.size()
+				if not run.melt(i) or run.roster.size() != n0 - 1 or run.gold != g0 + int(v["gold"]) or run.essence != e0 + int(v["essence"]):
+					out["problems"].append("%d층: 녹이기 값이 맞지 않음" % run.floor_no)
+				out["melts"] += 1
+		for i in run.roster.size():
+			if Run.is_named(run.roster[i]["type"]) and run.can_melt(i):
+				out["problems"].append("%d층: 72악마를 녹일 수 있음" % run.floor_no)
 		_exchange(run, out)
 		for i in run.roster.size():
 			if rng.int_below(5) == 0:
@@ -179,10 +201,10 @@ static func _exchange(run: Run, out: Dictionary) -> void:
 
 static func simulate(runs: int, first_seed: int = 1) -> Dictionary:
 	var tick_rate := float(Data.balance()["battle"]["tickRate"])
-	var rep := {"runs": runs, "problems": [], "battles": 0, "timeouts": 0, "clears": 0, "reached": {}, "lengths": [], "refreshes": 0, "bought": 0, "slots": 0, "demons": 0, "ults": 0, "bossFights": 0, "bossWins": 0, "bossKills": 0, "bossCut": 0.0}
+	var rep := {"runs": runs, "problems": [], "battles": 0, "timeouts": 0, "clears": 0, "reached": {}, "lengths": [], "refreshes": 0, "bought": 0, "slots": 0, "demons": 0, "ults": 0, "essenceBought": 0, "melts": 0, "bossFights": 0, "bossWins": 0, "bossKills": 0, "bossCut": 0.0}
 	for i in runs:
 		var r := play_run(first_seed + i)
-		for k: String in ["refreshes", "bought", "slots", "demons", "ults"]:
+		for k: String in ["refreshes", "bought", "slots", "demons", "ults", "essenceBought", "melts"]:
 			rep[k] += int(r[k])
 		for p: String in r["problems"]:
 			rep["problems"].append({"seed": r["seed"], "what": p})

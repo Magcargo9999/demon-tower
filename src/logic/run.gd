@@ -40,6 +40,7 @@ var _layout: Array = []  # 이번 층 정비를 시작할 때의 유닛 자리 [
 var units_shop: Array[Dictionary] = []  # 이번 층 유닛 상점 진열 {type, pip, cost, sold}
 var refreshes := 0  # 이번 층 새로고침 횟수(진열을 다시 뽑는 시드에 쓴다)
 var slots_bought := 0  # 상점에서 산 출전 칸 수
+var essence_bought := 0  # 이번 층 상점에서 산 정수 수
 var last_stats := {}  # 지난 전투의 배치 단서 {heat: {"c,r": 받은 피해}, hot: [c, r], hotTaken, top, topDealt, topKills}
 var last_demon := ""  # 마지막으로 부른 72악마(화면 연출용)
 var pins: Array[String] = []  # 핑 찍은 72악마(최대 3, HUD 핑 줄에 뜬다)
@@ -500,6 +501,7 @@ func _roll_shop() -> void:
 	for i in mini(int(d["shopSlots"]), pool.size()):
 		shop.append(pool.pop_at(roll.int_below(pool.size())))
 	refreshes = 0
+	essence_bought = 0
 	_roll_units()
 
 
@@ -578,6 +580,55 @@ func buy_slot() -> bool:
 		return false
 	gold -= slot_cost()
 	slots_bought += 1
+	return true
+
+
+## 상점 정수 한 개 값과 이번 층에 더 살 수 있는 수.
+func essence_cost() -> int:
+	return int(Data.balance()["shop"]["essenceCost"])
+
+
+func essence_left() -> int:
+	return maxi(0, int(Data.balance()["shop"]["essencePerFloor"]) - essence_bought)
+
+
+func can_buy_essence() -> bool:
+	return phase == "deploy" and essence_left() > 0 and gold >= essence_cost()
+
+
+func buy_essence() -> bool:
+	if not can_buy_essence():
+		return false
+	gold -= essence_cost()
+	essence_bought += 1
+	essence += 1
+	return true
+
+
+# ---------------------------------------------------------------- 유닛 녹이기
+
+## 녹이면 받는 것 {essence, gold}. 값은 계승 환산과 같다(하급 금화 1, 중급 정수 1, 상급 정수 2).
+static func melt_value(type: String) -> Dictionary:
+	var sh: Dictionary = Data.balance()["shop"]
+	var t := mini(2, int(Data.balance()["units"][type]["tier"]))
+	var es: Array = sh["meltEssence"]
+	var e := int(es[mini(t, es.size() - 1)])
+	return {"essence": e, "gold": int(sh["meltGoldLow"]) if t == 0 else 0}
+
+
+## 정비 중 언제든. 72악마는 녹일 수 없고, 마지막 한 마리도 녹일 수 없다.
+func can_melt(idx: int) -> bool:
+	return phase == "deploy" and idx >= 0 and idx < roster.size() and not is_named(roster[idx]["type"]) and roster.size() > 1
+
+
+func melt(idx: int) -> bool:
+	if not can_melt(idx):
+		return false
+	var v := melt_value(roster[idx]["type"])
+	essence += int(v["essence"])
+	gold += int(v["gold"])
+	roster.remove_at(idx)
+	_save_layout()
 	return true
 
 
