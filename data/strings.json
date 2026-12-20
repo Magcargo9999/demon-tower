@@ -329,7 +329,6 @@
   "book.pipsNote": "유닛마다 눈 하나(상급은 둘). 같은 눈끼리 승급하면 강화됩니다.",
   "book.pipHave": "내 유닛 {n}마리",
   "detail.back": "← 배치로",
-  "detail.line": "{tier} · {role} · {line} 계통",
   "detail.stats": "수치와 지능",
   "detail.statLine": "체력 {hp} · 공격 {atk} · 사거리 {range}",
   "detail.skill": "스킬 \"{name}\" · 쿨 {cd}초 · 피해 ×{mult}",

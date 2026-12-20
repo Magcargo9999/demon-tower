@@ -839,11 +839,11 @@ func _build_detail(run) -> void:
 	if not u["soul"]:
 		host._chip(_body, Data.t("soul.pact"), Vector2(408 + name_l.get_minimum_size().x, 68), T.BLOOD, T.BONE)
 	var line: String = info.get("line", type)
-	host._label(_body, Data.t("detail.line", {"tier": Data.t("tier.%d" % int(info["tier"])), "role": Data.t("role." + info["role"]), "line": Data.t("line." + line) if Data.balance()["lineage"]["lines"].has(line) else Data.t("unit.%s.name" % line)}) + " · " + host._syn_tags(type), T.FONT_BODY, 14, T.BONE_DIM, Vector2(400, 100))
+	host._label(_body, Data.t("tier.%d" % int(info["tier"])) + " · " + Data.t("role." + info["role"]) + " · " + host._syn_tags(type), T.FONT_BODY, 14, T.BONE_DIM, Vector2(400, 100))
 	# 수치와 지능
 	var st := _panel(_body, Rect2(400, 132, 420, 196), T.STONE_2)
 	host._label(st, Data.t("detail.stats"), T.FONT_TITLE, 16, T.BONE, Vector2(14, 12))
-	host._label(st, Data.t("detail.statLine", {"hp": roundi(float(info["hp"])), "atk": roundi(float(info["atk"])), "range": "%.1f" % float(info["range"])}) + " · " + Data.t("syn.armor", {"d": info.get("def", 0), "r": info.get("res", 0)}), T.FONT_BODY, 13, T.BONE, Vector2(14, 42))
+	host._label(st, Data.t("detail.statLine", {"hp": roundi(float(info["hp"])), "atk": roundi(float(info["atk"])), "range": "%.1f" % float(info["range"])}) + " · " + Data.t("syn.armor", {"d": roundi(float(info.get("def", 0))), "r": roundi(float(info.get("res", 0)))}), T.FONT_BODY, 13, T.BONE, Vector2(14, 42))
 	host._label(st, host._intel_text(int(u["intel"])), T.FONT_BODY_BOLD, 13, T.GOLD_BRIGHT, Vector2(14, 72))
 	_wrap(host._label(st, Data.t("intel.desc.%d" % Battle.band_of(int(u["intel"]))), T.FONT_BODY, 12, T.BONE_DIM, Vector2(14, 96)), 392, 36)
 	if bool(Data.balance()["lineage"]["enabled"]):  # 이 유닛의 혈통·역할군 시너지: 지금 수와 다음(또는 지금) 단계 효과
