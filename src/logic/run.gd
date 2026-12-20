@@ -126,10 +126,12 @@ func start_battle() -> bool:
 		return false
 	var allies: Array[Dictionary] = []
 	battle_ids.clear()
-	for u in roster:
+	var crown := crown_index()
+	for i in roster.size():
+		var u := roster[i]
 		if u["c"] >= 0:
 			battle_ids.append(allies.size())
-			allies.append({"type": u["type"], "pip": u["pip"], "boost": u["boost"], "pip2": u["pip2"], "boost2": u["boost2"], "pip3": int(u.get("pip3", 0)), "intel": u["intel"], "soul": u["soul"], "x": u["c"] + 0.5, "y": u["r"] + 0.5})
+			allies.append({"type": u["type"], "pip": u["pip"], "boost": u["boost"], "pip2": u["pip2"], "boost2": u["boost2"], "pip3": int(u.get("pip3", 0)), "intel": u["intel"], "soul": u["soul"], "x": u["c"] + 0.5, "y": u["r"] + 0.5, "crown": i == crown})
 		else:
 			battle_ids.append(-1)
 	battle = Battle.new(_floor_seed(), allies, enemies, installs, int(Data.balance()["perks"]["straight3Len"]) if has_perk("straight3") else 0)
@@ -228,6 +230,54 @@ func _collect_stats() -> void:
 			top_kills = u.kills
 			top = u.type
 	last_stats = {"heat": heat, "hot": hot, "hotTaken": hot_taken, "top": top, "topDealt": top_dealt, "topKills": top_kills}
+
+
+## 출전한 유닛 종류 목록(시너지 계산용). extra를 주면 그 유닛을 더한 것처럼.
+func deployed_allies(extra: String = "", without: int = -1) -> Array:
+	var out: Array = []
+	for i in roster.size():
+		if int(roster[i]["c"]) >= 0 and i != without:
+			out.append({"type": roster[i]["type"]})
+	if extra != "":
+		out.append({"type": extra})
+	return out
+
+
+## 버퍼 3(몰아주기)이 켜졌나.
+func crown_active() -> bool:
+	return int(Battle.synergy_count(deployed_allies()).get("buffer", {}).get("level", 0)) >= 3
+
+
+## 왕관 쓴 출전 유닛 번호(정하지 않았으면 버퍼가 아닌 아군 중 공격이 가장 센 아군, 가정). 몰아주기가 꺼져 있으면 -1.
+func crown_index() -> int:
+	if not bool(Data.balance()["lineage"]["enabled"]) or not crown_active():
+		return -1
+	var best := -1
+	var best_atk := -1.0
+	for i in roster.size():
+		var u := roster[i]
+		if int(u["c"]) < 0:
+			continue
+		if bool(u.get("crown", false)):
+			return i
+		var d: Dictionary = Data.balance()["units"][u["type"]]
+		var atk := float(d["atk"]) * (1.0 if u["soul"] else 1.0 + float(Data.balance()["contract"]["pactAtk"]))
+		if (d.get("roles", []) as Array).has("buffer"):  # 버퍼끼리 몰아주면 헛되니 버퍼 아닌 아군 먼저
+			atk -= 10000.0
+		if atk > best_atk:
+			best_atk = atk
+			best = i
+	return best
+
+
+## 왕관을 다른 출전 유닛에게 옮긴다(배치 단계에서만).
+func set_crown(idx: int) -> bool:
+	if phase != "deploy" or idx < 0 or idx >= roster.size() or int(roster[idx]["c"]) < 0 or not crown_active():
+		return false
+	for u in roster:
+		u.erase("crown")
+	roster[idx]["crown"] = true
+	return true
 
 
 ## 지금 출전한 유닛들의 편성 족보.

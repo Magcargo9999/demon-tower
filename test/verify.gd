@@ -46,6 +46,7 @@ func _initialize() -> void:
 	_check("고유 스킬: 돌진·관통·화상·뼈 잡몹, 72악마 궁극기", _check_skills)
 	_check("유닛 상점·출전 칸·72악마 교환", _check_shop_demons)
 	_check("10층 보스 벨보이장: 벨 기절·손님·마감 벨·보스 판정", _check_bellboy)
+	_check("시너지: 혈통 7·역할군 10, 같은 유닛 한 번, 왕관·도발·회복·은신·방어/저항", _check_synergy)
 
 	var rep := {}
 	_check("봇 %d판: 막힘과 오류 없음" % runs, func() -> String:
@@ -161,6 +162,12 @@ func _check_strings() -> String:
 		used["line." + line] = true
 		for n in ["2", "4"]:
 			used["lin.%s.%s" % [line, n]] = true
+	for r: String in Data.balance()["lineage"]["roles"]:
+		used["cls." + r] = true
+		for n: String in Data.balance()["lineage"]["roles"][r]:
+			used["rl.%s.%s" % [r, n]] = true
+	for k: String in ["dmg.phys", "dmg.magic", "syn.axis.line", "syn.axis.role"]:
+		used[k] = true
 	for n in 4:
 		used["result.col.%d" % n] = true
 	for w: String in ["bench", "field"]:
@@ -627,6 +634,67 @@ func _check_skills() -> String:
 	var lc := Battle.lineage_count([{"type": "goblin"}, {"type": "hobgoblin"}, {"type": "skeleton"}, {"type": "malphas"}])
 	_expect(int(lc["goblin"]["n"]) == 3 and int(lc["goblin"]["level"]) == 2 and int(lc["skeleton"]["level"]) == 0, "혈통 수 세기가 틀림")
 	return "스킬 효과 %s" % ", ".join(seen.keys())
+
+
+func _check_synergy() -> String:
+	var Battle := preload("res://src/logic/battle.gd")
+	var lg: Dictionary = Data.balance()["lineage"]
+	_expect((lg["lines"] as Dictionary).size() == 7 and (lg["roles"] as Dictionary).size() == 10, "혈통 7·역할군 10이 아님")
+	for k: String in lg["roles"]:
+		_expect(Battle.synergy_steps(k) == ([2, 3] if k == "buffer" else [2, 4]), "역할군 단계가 2·4(버퍼 2·3)가 아님: " + k)
+	# 모든 비잡몹 유닛은 혈통 하나와 역할군 1~2개
+	for t: String in Data.balance()["units"]:
+		var d: Dictionary = Data.balance()["units"][t]
+		if d.get("minion", false) or d.get("boss", false):
+			continue
+		_expect((lg["lines"] as Dictionary).has(str(d.get("line", ""))), "혈통 없음: " + t)
+		var rs: Array = d.get("roles", [])
+		_expect(rs.size() == (2 if d.get("named", false) else 1), "역할군 수가 맞지 않음: " + t)
+	# 같은 유닛 두 마리는 하나로 센다
+	var c := Battle.synergy_count([{"type": "goblin"}, {"type": "goblin"}, {"type": "hobgoblin"}])
+	_expect(int(c["goblin"]["n"]) == 2 and int(c["goblin"]["level"]) == 2, "같은 유닛을 두 번 셈")
+	# 버퍼 3 → 왕관: 행진곡이 왕관 쓴 아군 한 명에게만, +60%
+	var tr := int(Data.balance()["battle"]["tickRate"])
+	var allies := [_u("piper", 1.5, 1.5, 5), _u("drummer", 1.5, 2.5, 5), _u("bandmaster", 1.5, 3.5, 5), _u("hobgoblin", 2.5, 2.5, 3), _u("goblin", 2.5, 4.5, 3)]
+	allies[3]["crown"] = true
+	var bt := Battle.new(5, allies, [_u("furling", 10.5, 2.5, 2)])
+	_expect(bt.crown_id == 3 and bt.units[3].crowned, "왕관이 정한 아군에게 없음")
+	var buffs := {}
+	for i in tr * 6:
+		bt.step()
+		for e in bt.events:
+			if e["type"] == "buff":
+				for j: int in e["to"]:
+					buffs[j] = true
+	_expect(buffs.size() == 1 and buffs.has(3), "몰아주기 중 왕관 아닌 아군이 버프를 받음: %s" % str(buffs.keys()))
+	# 도발: 털뭉치 곁의 적은 털뭉치를 노린다
+	var b2 := Battle.new(6, [_u("furling", 3.5, 2.5, 2), _u("devil", 0.5, 2.5, 6)], [_u("goblin", 5.0, 2.5, 2)])
+	var taunted := false
+	for i in tr * 8:
+		b2.step()
+		for e in b2.events:
+			if e["type"] == "taunt" and int(e["n"]) > 0:
+				taunted = true
+	_expect(taunted, "털뭉치가 도발하지 않음")
+	# 불씨 나눔: 다친 아군을 고친다
+	var b3 := Battle.new(7, [_u("emberlamb", 1.5, 2.5, 4), _u("ogre", 2.5, 2.5, 4)], [_u("goblin", 10.5, 2.5, 2)])
+	b3.units[1].hp = b3.units[1].max_hp / 2
+	var healed := false
+	for i in tr * 6:
+		b3.step()
+		for e in b3.events:
+			if e["type"] == "heal" and (e["to"] as Array).has(1):
+				healed = true
+	_expect(healed, "불씨 양이 다친 아군을 고치지 않음")
+	# 암살자 2: 박쥐 둘이 숨은 채 적 뒷줄로
+	var b4 := Battle.new(8, [_u("batimp", 1.5, 1.5, 5), _u("vampbat", 1.5, 3.5, 5)], [_u("goblin", 9.0, 2.5, 2), _u("devil", 11.0, 2.5, 6)])
+	_expect(b4.units[0].stealth > 0.0 and b4.units[0].x > 8.0, "암살자 2가 숨어서 뒷줄로 가지 않음")
+	# 방어: 같은 공격도 방어 높은 대상이 덜 아프다
+	var b5 := Battle.new(9, [_u("goblin", 1.5, 2.5, 2)], [_u("ogre", 9.5, 1.5, 2), _u("skeleton", 9.5, 3.5, 2)])
+	var hard := b5._deal(b5.units[0], b5.units[1], 100.0, false)
+	var soft := b5._deal(b5.units[0], b5.units[2], 100.0, false)
+	_expect(hard < soft, "방어가 피해를 줄이지 않음 (%d vs %d)" % [hard, soft])
+	return "시너지 %d개, 몰아주기 대상 %s" % [c.size(), str(buffs.keys())]
 
 
 func _check_bellboy() -> String:

@@ -244,6 +244,12 @@ var _warns: Array[Dictionary] = []  # 보스 기믹 예고 칸(붉게 칠해지�
 var _drop_ghost: Sprite2D  # 끄는 유닛이 놓일 칸에 서는 투명 빨간 실루엣
 var _press_layer: Control  # 누른 자리에서 퍼지는 고리(맨 위)
 var _rings: Array[Dictionary] = []
+var _syn: Control  # 배치 탭 왼쪽 시너지 목록(혈통·역할군 한 목록, 켜진 것이 위로)
+var _syn_hover := ""  # 커서를 올린(또는 누른) 시너지. 정보 카드 자리에 상세가 뜬다
+var _syn_pin := ""
+var _syn_all := false  # 꺼진 것까지 펼쳤나
+var _syn_order: Array = []  # 끄는 동안 줄 순서를 그대로 두려고 기억한다
+var _crown_drag := false  # 왕관을 끄는 중
 
 
 func _ready() -> void:
@@ -477,6 +483,11 @@ func _build_game() -> void:
 	_tags = Control.new()
 	_tags.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_game.add_child(_tags)
+	_syn = Control.new()
+	_syn.position = Vector2(20, 126)
+	_syn.size = Vector2(216, 466)
+	_syn.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_game.add_child(_syn)
 	# 아래 줄 가운데: 편성 족보 한 줄. 누르면 족보 탭이 열린다
 	btn_combo = Button.new()
 	btn_combo.flat = true
@@ -752,6 +763,12 @@ func _build_pop() -> void:
 	if sel_enemy >= run.enemies.size():
 		sel_enemy = -1
 	var any := sel_inst >= 0 or (selected >= 0 and selected < run.roster.size()) or sel_enemy >= 0
+	if _syn_hover != "" and not _dragging and run.phase == "deploy" and not _tabs.covering():
+		_pop.visible = true
+		btn_contract.visible = false
+		btn_detail.visible = false
+		_syn_detail(_syn_hover)
+		return
 	_pop.visible = run.phase == "deploy" and any and not _tabs.covering()  # 끄는 동안에도 끄는 유닛 카드가 남는다
 	if not _pop.visible:
 		return
@@ -791,8 +808,8 @@ func _build_pop() -> void:
 	if not enemy and not u["soul"]:
 		_chip(_pop_body, Data.t("soul.pact"), Vector2(22 + nl.get_minimum_size().x, 164), T.BLOOD, T.BONE)
 	var sub := Data.t("card.enemy", {"role": Data.t("role." + info["role"])}) if enemy else Data.t("pop.unit", {"tier": Data.t("tier.%d" % int(info["tier"])), "role": Data.t("role." + info["role"])})
-	_label(_pop_body, sub, T.FONT_BODY, 12, T.BONE_DIM, Vector2(14, 188))
-	_label(_pop_body, Data.t("detail.statLine", {"hp": roundi(float(info["hp"]) * k), "atk": roundi(float(info["atk"]) * k), "range": "%.1f" % float(info["range"])}), T.FONT_BODY, 12, T.BONE, Vector2(14, 212))
+	_label(_pop_body, sub + " · " + _syn_tags(type), T.FONT_BODY, 12, T.BONE_DIM, Vector2(14, 188))
+	_label(_pop_body, Data.t("detail.statLine", {"hp": roundi(float(info["hp"]) * k), "atk": roundi(float(info["atk"]) * k), "range": "%.1f" % float(info["range"])}) + " · " + Data.t("syn.armor", {"d": roundi(float(info.get("def", 0)) * k), "r": roundi(float(info.get("res", 0)) * k)}), T.FONT_BODY, 12, T.BONE, Vector2(14, 212))
 	# 고유 스킬 한 줄 + 설명(72악마는 궁극기)
 	var named := bool(info.get("named", false))
 	if named:
@@ -889,7 +906,6 @@ func _build_strip() -> void:
 			var more := _label(cbox, Data.t("deploy.comboOpen") + " ›", T.FONT_BODY, 11, T.BONE_DIM, Vector2(14, 8))
 			more.size = Vector2(348, 14)
 			more.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-			_lineage_chips(cbox, Vector2(14, 80))
 		_label(_strip, Data.t("deploy.bench"), T.FONT_BODY_BOLD, 13, T.BONE, Vector2(32, 605))
 		var count := _label(_strip, Data.t("deploy.countHint", {"n": run.deployed_count(), "max": run.deploy_slots()}), T.FONT_BODY, 12, T.BONE_DIM, Vector2(84, 606))
 		count.name = "count"
@@ -1124,9 +1140,12 @@ func _refresh() -> void:
 	for c: Control in [btn_fight, btn_reset, btn_combo]:
 		c.visible = field_on
 	btn_reset.disabled = not run.can_reset_layout()
+	_build_syn()
 	_build_pop()
 	_build_tags()
 	_refresh_pin()
+	if _drag_layer != null:
+		_drag_layer.queue_redraw()
 	_ver.visible = not _tabs.covering() and not _pop.visible and run.phase != "ritual"  # 탭 화면·의식 화면·정보 카드 위에 겹치지 않게
 	_arena.sel_inst = sel_inst
 	btn_fight.disabled = run.deployed_count() == 0
@@ -1742,6 +1761,8 @@ func _on_arena_input(event: InputEvent) -> void:
 		run.map_intro = {}  # 새 맵 소개 띠는 아무 곳이나 누르면 접힌다
 		_refresh()
 		return
+	if _crown_input(event):
+		return
 	if event is InputEventMouseMotion:
 		var t := _target_at(event.position)
 		var hover_cell := t if t.x >= 0 else Vector2i(-1, -1)
@@ -1764,6 +1785,8 @@ func _on_arena_input(event: InputEvent) -> void:
 			_update_drag_tip(event.position)
 		if changed:
 			_build_strip()
+			if _dragging:
+				_build_syn()
 			_build_pop()
 			_arena.queue_redraw()
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
@@ -1814,6 +1837,36 @@ func _on_arena_input(event: InputEvent) -> void:
 				selected = -1
 			_drop_drag()
 		_refresh()
+
+
+## 왕관 끌기(버퍼 3): 왕관을 눌러 다른 출전 아군 위에 놓으면 옮겨진다. 처리했으면 true.
+func _crown_input(event: InputEvent) -> bool:
+	var ci := run.crown_index()
+	if ci < 0 or _tabs.covering():
+		_crown_drag = false
+		return false
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed and not _crown_drag and event.position.distance_to(_crown_pos(ci)) <= 20.0:
+			_crown_drag = true
+			_ring(event.position, T.GOLD_BRIGHT, 30.0)
+			_sfx.play("press")
+			_drag_layer.queue_redraw()
+			return true
+		if not event.pressed and _crown_drag:
+			_crown_drag = false
+			var t := _target_at(event.position)
+			var at := run.unit_at(t.x, t.y) if t.x >= 0 else -1
+			if at >= 0 and at != ci and run.set_crown(at):
+				_sfx.play("contract")
+				_arena._text(_crown_pos(at), Data.t("syn.crownMoved"), T.GOLD_BRIGHT, 16, 0.9, true)
+			_refresh()
+			return true
+	if event is InputEventMouseMotion and _crown_drag:
+		var t := _target_at(event.position)
+		_arena.hover = t if t.x >= 0 else Vector2i(-1, -1)
+		_drag_layer.queue_redraw()
+		return true
+	return false
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -1986,26 +2039,268 @@ func _refresh_pin() -> void:
 	_pin_label.add_theme_color_override("font_color", T.GOLD_BRIGHT if st["ready"] else T.BONE)
 
 
-## 편성 칸 아래 혈통 한 줄(혈통 규칙이 켜져 있을 때만). 출전한 계통만 "데빌 2/2"처럼.
-func _lineage_chips(parent: Control, at: Vector2) -> void:
-	if not bool(Data.balance()["lineage"]["enabled"]):
+# ---------------------------------------------------------------- 시너지 목록(와이어프레임 v0.7)
+
+## 유닛의 혈통·역할군·피해 종류 한 줄("고블린 · 통제 · 물리").
+func _syn_tags(type: String) -> String:
+	var d: Dictionary = Data.balance()["units"][type]
+	var parts: PackedStringArray = []
+	if Data.balance()["lineage"]["lines"].has(str(d.get("line", ""))):
+		parts.append(Data.t("line." + str(d["line"])))
+	for r: String in d.get("roles", []):
+		parts.append(Data.t("cls." + r))
+	parts.append(Data.t("dmg." + str(d.get("dmg", "phys"))))
+	return " · ".join(parts)
+
+
+static func syn_name(key: String) -> String:
+	return Data.t("line." + key) if Data.balance()["lineage"]["lines"].has(key) else Data.t("cls." + key)
+
+
+static func syn_effect(key: String, level: int) -> String:
+	return Data.t(("lin.%s.%d" if Data.balance()["lineage"]["lines"].has(key) else "rl.%s.%d") % [key, level])
+
+
+## 줄 순서: 켜진 것(높은 단계) → 많이 모은 것 → 혈통 먼저.
+static func syn_sorted(cnt: Dictionary) -> Array:
+	var keys: Array = cnt.keys()
+	keys.sort_custom(func(a: String, b: String) -> bool:
+		var la := int(cnt[a]["level"])
+		var lb := int(cnt[b]["level"])
+		if la != lb:
+			return la > lb
+		if int(cnt[a]["n"]) != int(cnt[b]["n"]):
+			return int(cnt[a]["n"]) > int(cnt[b]["n"])
+		return cnt[a]["axis"] == "line" and cnt[b]["axis"] != "line")
+	return keys
+
+
+## 끄는 동안 시너지가 어떻게 바뀌나: 대기석에서 전장으로(놓을 칸의 아군과 자리 바꿈), 전장에서 대기석으로.
+func _syn_after() -> Dictionary:
+	if not _dragging or selected < 0 or selected >= run.roster.size():
+		return {}
+	var on_field := int(run.roster[selected]["c"]) >= 0
+	if not on_field and _arena.hover.x >= 0:
+		var at := run.unit_at(_arena.hover.x, _arena.hover.y)
+		if at >= 0 and run.can_merge(selected, at):
+			return {}
+		if at < 0 and run.deployed_count() >= run.deploy_slots():
+			return {}
+		return Battle.synergy_count(run.deployed_allies(run.roster[selected]["type"], at))
+	if on_field and _hover_bench >= 0:
+		return Battle.synergy_count(run.deployed_allies("", selected))
+	return {}
+
+
+func _build_syn() -> void:
+	_clear(_syn)
+	_syn.visible = run != null and run.phase == "deploy" and not _tabs.covering() and bool(Data.balance()["lineage"]["enabled"])
+	if not _syn.visible:
+		_syn_hover = ""
 		return
-	var allies: Array = []
-	for u in run.roster:
-		if int(u["c"]) >= 0:
-			allies.append({"type": u["type"]})
-	var cnt := Battle.lineage_count(allies)
-	_label(parent, Data.t("deploy.lineage"), T.FONT_BODY, 11, T.BONE_DIM, at)
-	var x := at.x + 36.0
-	for line: String in cnt:
-		var n := int(cnt[line]["n"])
-		if n == 0:
+	var now := Battle.synergy_count(run.deployed_allies())
+	var after := _syn_after()
+	if not _dragging or _syn_order.is_empty():
+		_syn_order = syn_sorted(now)
+	_label(_syn, Data.t("syn.title"), T.FONT_TITLE, 16, T.BONE, Vector2(0, 0))
+	_label(_syn, Data.t("syn.axes"), T.FONT_BODY, 11, T.BONE_DIM, Vector2(54, 5))
+	var y := 28.0
+	var off := 0
+	for key: String in _syn_order:
+		var n := int(now[key]["n"])
+		var na := int(after[key]["n"]) if not after.is_empty() else n
+		if n == 0 and na == 0:
+			off += 1
+			if not _syn_all:
+				continue
+		var h := 50.0 if int(now[key]["level"]) > 0 else 32.0
+		if y + h > _syn.size.y - 26.0:
+			off += 1
 			continue
-		var nxt := 2 if n < 2 else 4
-		var on := int(cnt[line]["level"]) > 0
-		var l := _label(parent, Data.t("lineage.chip", {"line": Data.t("line." + line), "n": n, "next": nxt}), T.FONT_BODY_BOLD, 11, T.INK if on else T.BONE, Vector2(x, at.y - 1))
-		l.add_theme_stylebox_override("normal", T.box(T.GOLD if on else T.INK, T.GOLD if on else T.STONE_2))
-		x += l.get_minimum_size().x + 6.0
+		_syn_row(key, now[key], after.get(key, {}), y, h)
+		y += h + 6.0
+	if off > 0 or _syn_all:
+		var more := Button.new()
+		more.text = Data.t("syn.fold") if _syn_all else Data.t("syn.off", {"n": off})
+		more.flat = true
+		more.focus_mode = Control.FOCUS_NONE
+		more.position = Vector2(0, y + 2.0)
+		more.size = Vector2(212, 22)
+		more.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		more.add_theme_font_override("font", T.FONT_BODY)
+		more.add_theme_font_size_override("font_size", 11)
+		more.add_theme_color_override("font_color", T.BONE_DIM)
+		more.pressed.connect(func() -> void:
+			_syn_all = not _syn_all
+			_build_syn())
+		_syn.add_child(more)
+
+
+## 목록 한 줄. 켜진 것은 진한 칸에 금색 육각형과 효과 한 줄, 1마리뿐인 것은 이름과 "1 / 2"만.
+func _syn_row(key: String, c: Dictionary, a: Dictionary, y: float, h: float) -> void:
+	var on := int(c["level"]) > 0
+	var lit := _syn_hover == key or (not a.is_empty() and int(a["level"]) > int(c["level"]))
+	var row := Button.new()
+	row.focus_mode = Control.FOCUS_NONE
+	row.position = Vector2(0, y)
+	row.size = Vector2(212, h)
+	row.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var sb := T.box(Color(T.INK_2, 0.96) if on else Color(T.INK, 0.72), T.GOLD_BRIGHT if lit else (T.GOLD if on else T.STONE_2), 2 if lit else 1)
+	for st: String in ["normal", "hover", "pressed", "focus", "disabled"]:
+		row.add_theme_stylebox_override(st, sb)
+	row.mouse_entered.connect(func() -> void:
+		if _syn_hover != key:
+			_syn_hover = key
+			_build_pop()
+			_drag_layer.queue_redraw())
+	row.mouse_exited.connect(func() -> void:
+		if _syn_hover == key and _syn_pin != key:
+			_syn_hover = ""
+			_build_pop()
+			_drag_layer.queue_redraw())
+	row.pressed.connect(func() -> void:
+		_syn_pin = "" if _syn_pin == key else key
+		_syn_hover = _syn_pin
+		_build_syn()
+		_build_pop()
+		_drag_layer.queue_redraw())
+	_syn.add_child(row)
+	var n := int(c["n"])
+	var hexc := Control.new()
+	hexc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hexc.position = Vector2(8, h * 0.5 - 14.0)
+	hexc.size = Vector2(26, 28)
+	hexc.draw.connect(func() -> void:
+		var pts := PackedVector2Array()
+		for k in 6:
+			var ang := PI / 6.0 + k * PI / 3.0
+			pts.append(Vector2(13, 14) + Vector2(cos(ang), sin(ang)) * 13.0)
+		hexc.draw_colored_polygon(pts, T.GOLD if on else T.STONE_2)
+		hexc.draw_string(T.FONT_BODY_BOLD, Vector2(0, 19), str(n), HORIZONTAL_ALIGNMENT_CENTER, 26, 13, T.INK if on else T.BONE))
+	row.add_child(hexc)
+	var nm := _label(row, syn_name(key), T.FONT_BODY_BOLD, 13, T.BONE if on else T.BONE_DIM, Vector2(42, 5 if on else 7))
+	_label(row, Data.t("syn.axis." + str(c["axis"])), T.FONT_BODY, 10, T.BONE_DIM, Vector2(46 + nm.get_minimum_size().x, 8 if on else 10))
+	var steps: Array = c["steps"]
+	var right := ""
+	if on:
+		right = Data.t("syn.max") if int(c["next"]) == 0 else Data.t("syn.next", {"n": c["next"]})
+		if key == "buffer" and int(c["level"]) >= 3:
+			right = Data.t("syn.crownOn")
+	else:
+		right = "%d / %d" % [n, int(steps[0])]
+	var rl := _label(row, right, T.FONT_BODY, 11, T.GOLD_BRIGHT if on else T.BONE_DIM, Vector2(120, 7 if on else 9))
+	rl.size = Vector2(84, 14)
+	rl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	if not a.is_empty() and int(a["n"]) != n:
+		var up := int(a["n"]) > n
+		var txt := Data.t("syn.plus" if up else "syn.minus", {"n": a["n"]})
+		if int(a["level"]) > int(c["level"]):
+			txt += " " + Data.t("syn.lights")
+		elif int(a["level"]) < int(c["level"]):
+			txt += " " + Data.t("syn.dims")
+		var pl := _label(row, txt, T.FONT_BODY_BOLD, 11, T.INK if up else T.BONE, Vector2(42, 27 if on else 7))
+		pl.add_theme_stylebox_override("normal", T.box(T.GOLD_BRIGHT if up else T.BLOOD, T.GOLD_BRIGHT if up else T.BLOOD))
+		if not on:
+			pl.position = Vector2(212 - pl.get_minimum_size().x - 6, 6)
+			rl.visible = false
+	elif on:
+		var ef := _label(row, syn_effect(key, int(c["level"])), T.FONT_BODY, 11, T.BONE_DIM, Vector2(42, 27))
+		ef.clip_text = true
+		ef.size = Vector2(164, 16)
+		if key == "buffer" and int(c["level"]) >= 3 and run.crown_index() >= 0:
+			ef.text = Data.t("syn.crownWho", {"name": Data.t("unit.%s.name" % run.roster[run.crown_index()]["type"])})
+
+
+## 정보 카드 자리에 시너지 상세: 단계별 효과와 이 시너지에 드는 유닛(출전 중·대기석·없음).
+func _syn_detail(key: String) -> void:
+	var c: Dictionary = Battle.synergy_count(run.deployed_allies())[key]
+	_label(_pop_body, syn_name(key), T.FONT_TITLE, 22, T.BONE, Vector2(14, 12))
+	_label(_pop_body, Data.t("syn.axis." + str(c["axis"])) + " · " + Data.t("syn.count", {"n": c["n"]}), T.FONT_BODY, 12, T.BONE_DIM, Vector2(14, 44))
+	var y := 72.0
+	for st: int in c["steps"]:
+		var lit := int(c["level"]) >= st
+		var box := Panel.new()
+		box.add_theme_stylebox_override("panel", T.box(T.INK if lit else Color(T.INK_2, 0.5), T.GOLD if lit else T.STONE_2))
+		box.position = Vector2(12, y)
+		box.size = Vector2(264, 58)
+		box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_pop_body.add_child(box)
+		var head := str(st) + ("  ♛ " + Data.t("syn.crownName") if key == "buffer" and st == 3 else "")
+		_label(box, head, T.FONT_BODY_BOLD, 13, T.GOLD_BRIGHT if lit else T.BONE_DIM, Vector2(8, 4))
+		var ef := _label(box, syn_effect(key, st), T.FONT_BODY, 11, T.BONE if lit else T.BONE_DIM, Vector2(8, 22))
+		ef.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		ef.custom_minimum_size = Vector2(248, 0)
+		ef.size = Vector2(248, 32)
+		y += 64.0
+	_label(_pop_body, Data.t("syn.units"), T.FONT_BODY_BOLD, 12, T.BONE, Vector2(14, y + 4))
+	var out_l: PackedStringArray = []
+	var bench_l: PackedStringArray = []
+	var none_l: PackedStringArray = []
+	for type: String in Data.balance()["units"]:
+		var d: Dictionary = Data.balance()["units"][type]
+		if d.get("minion", false) or d.get("boss", false):
+			continue
+		if str(d.get("line", "")) != key and not (d.get("roles", []) as Array).has(key):
+			continue
+		var name := Data.t("unit.%s.name" % type)
+		var where := 0
+		for u in run.roster:
+			if u["type"] == type:
+				where = maxi(where, 2 if int(u["c"]) >= 0 else 1)
+		if where == 2:
+			out_l.append(name)
+		elif where == 1:
+			bench_l.append(name)
+		else:
+			none_l.append(name + "(" + Data.t("tier.%d" % int(d["tier"])) + ")")
+	var txt := Data.t("syn.out", {"list": ", ".join(out_l) if not out_l.is_empty() else "—"}) + "\n" + Data.t("syn.bench", {"list": ", ".join(bench_l) if not bench_l.is_empty() else "—"}) + "\n" + Data.t("syn.none", {"list": ", ".join(none_l) if not none_l.is_empty() else "—"})
+	_card_text(txt, T.BONE, y + 26, 120)
+	_card_text(Data.t("syn.note"), T.BONE_DIM, 412, 34)
+
+
+## 시너지 줄에 커서를 올리면 그 시너지에 드는 아군 발밑에 금색 고리. 버퍼 3이면 왕관 쓴 아군 머리 위에 왕관.
+func _draw_syn_marks() -> void:
+	if run == null or run.phase != "deploy" or _tabs.covering():
+		return
+	if _syn_hover != "":
+		for u in run.roster:
+			if int(u["c"]) < 0:
+				continue
+			var d: Dictionary = Data.balance()["units"][u["type"]]
+			if str(d.get("line", "")) != _syn_hover and not (d.get("roles", []) as Array).has(_syn_hover):
+				continue
+			var p := Arena.to_screen(float(u["c"]) + 0.5, float(u["r"]) + 0.5)
+			_drag_layer.draw_set_transform(p, 0.0, Vector2(1.0, 0.45))
+			_drag_layer.draw_arc(Vector2.ZERO, 30.0, 0.0, TAU, 40, T.GOLD_BRIGHT, 3.5, true)
+			_drag_layer.draw_set_transform(Vector2.ZERO)
+	var ci := run.crown_index()
+	if ci < 0:
+		return
+	var head := _crown_pos(ci)
+	if _crown_drag:
+		head = get_viewport().get_mouse_position()
+		if _arena.hover.x >= 0:
+			var at := run.unit_at(_arena.hover.x, _arena.hover.y)
+			if at >= 0:
+				var p2 := Arena.to_screen(_arena.hover.x + 0.5, _arena.hover.y + 0.5)
+				_drag_layer.draw_set_transform(p2, 0.0, Vector2(1.0, 0.45))
+				_drag_layer.draw_arc(Vector2.ZERO, 30.0, 0.0, TAU, 40, T.GOLD_BRIGHT, 3.5, true)
+				_drag_layer.draw_set_transform(Vector2.ZERO)
+	else:  # 버퍼에서 왕관까지 금색 점선
+		for u in run.roster:
+			if int(u["c"]) >= 0 and (Data.balance()["units"][u["type"]].get("roles", []) as Array).has("buffer") and u != run.roster[ci]:
+				var from := Arena.to_screen(float(u["c"]) + 0.5, float(u["r"]) + 0.5) - Vector2(0, 40)
+				_drag_layer.draw_dashed_line(from, head + Vector2(0, 10), Color(T.GOLD_BRIGHT, 0.7), 2.0, 7.0, true)
+	var pts := PackedVector2Array([head + Vector2(-14, 10), head + Vector2(-12, -8), head + Vector2(-6, 0), head + Vector2(0, -12), head + Vector2(6, 0), head + Vector2(12, -8), head + Vector2(14, 10)])
+	_drag_layer.draw_colored_polygon(pts, T.GOLD_BRIGHT)
+	pts.append(pts[0])
+	_drag_layer.draw_polyline(pts, T.INK, 2.0, true)
+
+
+## 왕관 자리(왕관 쓴 유닛 머리 위).
+func _crown_pos(idx: int) -> Vector2:
+	var u: Dictionary = run.roster[idx]
+	return Arena.to_screen(float(u["c"]) + 0.5, float(u["r"]) + 0.5) - Vector2(0, float(Art.info(u["type"]).get("h", 80)) + 18.0)
 
 
 # ---------------------------------------------------------------- 끌기 바닥 표시
@@ -2070,6 +2365,7 @@ func _drag_info() -> Dictionary:
 
 func _draw_drag() -> void:
 	_draw_warns()
+	_draw_syn_marks()
 	var d := _drag_info()
 	_place_drop_ghost(not d.is_empty())
 	if d.is_empty():
@@ -2266,6 +2562,27 @@ func _battle_fx(e: Dictionary) -> void:
 			_arena._text(Arena.PIVOT - Vector2(0, 80), Data.t("fx.close"), T.BLOOD_BRIGHT, 34, 1.4, true)
 			_arena.shake(0.6)
 			_sfx.play("lose")
+		"heal":
+			for i: int in e["to"]:
+				_arena._text(_arena._unit_screen(bt.units[i]) - Vector2(0, 70), Data.t("fx.heal"), Color(0.55, 1.0, 0.55), 13, 0.7)
+			_sfx.play("respawn")
+		"buff":
+			var bu2 := bt.units[e["id"]]
+			_arena._text(_arena._unit_screen(bu2) - Vector2(0, 92), Data.t("fx.crown" if e.get("crown", false) else "fx.buff"), T.GOLD_BRIGHT, 14, 0.8)
+			for i: int in e["to"]:
+				if i != e["id"]:
+					_arena._text(_arena._unit_screen(bt.units[i]) - Vector2(0, 70), "▲", T.GOLD_BRIGHT, 14, 0.6)
+			_sfx.play("skill")
+		"taunt":
+			_arena._text(_arena._unit_screen(bt.units[e["id"]]) - Vector2(0, 92), Data.t("fx.taunt"), T.BLOOD_BRIGHT, 16, 0.9, true)
+			_sfx.play("hold")
+		"root":
+			_arena._text(_arena._unit_screen(bt.units[e["id"]]) - Vector2(0, 80), Data.t("fx.root"), T.BONE, 13)
+		"blast":
+			_arena._text(_arena._unit_screen(bt.units[e["id"]]) - Vector2(0, 60), Data.t("fx.blast"), Color(1.0, 0.55, 0.2), 18, 0.9, true)
+			_arena.shake(0.2)
+		"dodge":
+			_arena._text(_arena._unit_screen(bt.units[e["id"]]) - Vector2(0, 92), Data.t("fx.dodge"), T.BONE_DIM, 12, 0.6)
 		"ult":
 			var u := bt.units[e["id"]]
 			_arena.burst(_arena._world.get_global_transform() * (_arena._unit_screen(u) - Vector2(0, 60)), Data.t("ult.%s.name" % str(e["kind"])), 40)

@@ -21,6 +21,11 @@
     "enemyEveryFloors": 3,
     "enemyStartScale": 0.7,
     "enemyScalePerFloor": 0.08,
+    "earlyHp": [
+      1.3,
+      1.15,
+      1.0
+    ],
     "startUnits": [
       "goblin",
       "devil",
@@ -71,7 +76,13 @@
       "tier": 0,
       "line": "goblin",
       "next": "hobgoblin",
-      "int": 2
+      "int": 2,
+      "roles": [
+        "control"
+      ],
+      "dmg": "phys",
+      "def": 6,
+      "res": 4
     },
     "skeleton": {
       "role": "mid",
@@ -90,7 +101,13 @@
       "tier": 0,
       "line": "skeleton",
       "next": "boneknight",
-      "int": 4
+      "int": 4,
+      "roles": [
+        "marksman"
+      ],
+      "dmg": "phys",
+      "def": 3,
+      "res": 5
     },
     "devil": {
       "role": "ranged",
@@ -110,7 +127,13 @@
       "tier": 0,
       "line": "devil",
       "next": "archdevil",
-      "int": 6
+      "int": 6,
+      "roles": [
+        "engineer"
+      ],
+      "dmg": "magic",
+      "def": 3,
+      "res": 8
     },
     "hobgoblin": {
       "role": "melee",
@@ -130,7 +153,13 @@
       "tier": 1,
       "line": "goblin",
       "next": "ogre",
-      "int": 3
+      "int": 3,
+      "roles": [
+        "bruiser"
+      ],
+      "dmg": "phys",
+      "def": 10,
+      "res": 6
     },
     "boneknight": {
       "role": "mid",
@@ -151,7 +180,13 @@
       "tier": 1,
       "line": "skeleton",
       "next": "deathknight",
-      "int": 5
+      "int": 5,
+      "roles": [
+        "tank"
+      ],
+      "dmg": "phys",
+      "def": 16,
+      "res": 6
     },
     "archdevil": {
       "role": "ranged",
@@ -174,7 +209,13 @@
       "tier": 1,
       "line": "devil",
       "next": "balrog",
-      "int": 7
+      "int": 7,
+      "roles": [
+        "mage"
+      ],
+      "dmg": "magic",
+      "def": 5,
+      "res": 12
     },
     "ogre": {
       "role": "melee",
@@ -195,7 +236,13 @@
       },
       "tier": 2,
       "line": "goblin",
-      "int": 4
+      "int": 4,
+      "roles": [
+        "tank"
+      ],
+      "dmg": "phys",
+      "def": 18,
+      "res": 8
     },
     "deathknight": {
       "role": "mid",
@@ -217,7 +264,13 @@
       },
       "tier": 2,
       "line": "skeleton",
-      "int": 6
+      "int": 6,
+      "roles": [
+        "summoner"
+      ],
+      "dmg": "phys",
+      "def": 12,
+      "res": 10
     },
     "balrog": {
       "role": "ranged",
@@ -237,7 +290,360 @@
       },
       "tier": 2,
       "line": "devil",
-      "int": 8
+      "int": 8,
+      "roles": [
+        "mage"
+      ],
+      "dmg": "magic",
+      "def": 8,
+      "res": 16
+    },
+    "batimp": {
+      "role": "melee",
+      "hp": 170,
+      "atk": 15,
+      "range": 1.0,
+      "atkCd": 0.6,
+      "move": 3.0,
+      "skill": {
+        "cd": 5.0,
+        "mult": 2.0,
+        "kind": "leap",
+        "reach": 4.0
+      },
+      "tier": 0,
+      "line": "bat",
+      "next": "vampbat",
+      "int": 5,
+      "steal": 0.15,
+      "art": "bat",
+      "body": "small",
+      "roles": [
+        "assassin"
+      ],
+      "dmg": "phys",
+      "def": 3,
+      "res": 4
+    },
+    "vampbat": {
+      "role": "melee",
+      "hp": 315,
+      "atk": 27,
+      "range": 1.0,
+      "atkCd": 0.6,
+      "move": 3.0,
+      "skill": {
+        "cd": 5.0,
+        "mult": 2.2,
+        "kind": "leap",
+        "reach": 4.5
+      },
+      "tier": 1,
+      "line": "bat",
+      "next": "batlord",
+      "int": 6,
+      "steal": 0.2,
+      "art": "bat",
+      "body": "normal",
+      "roles": [
+        "assassin"
+      ],
+      "dmg": "phys",
+      "def": 5,
+      "res": 6
+    },
+    "batlord": {
+      "role": "ranged",
+      "hp": 520,
+      "atk": 44,
+      "range": 3.8,
+      "atkCd": 0.8,
+      "move": 2.2,
+      "skill": {
+        "cd": 5.0,
+        "mult": 2.2,
+        "kind": "spear",
+        "pierce": 3,
+        "len": 2.5
+      },
+      "tier": 2,
+      "line": "bat",
+      "int": 7,
+      "steal": 0.2,
+      "art": "bat",
+      "body": "brute",
+      "roles": [
+        "marksman"
+      ],
+      "dmg": "phys",
+      "def": 8,
+      "res": 8
+    },
+    "emberlamb": {
+      "role": "mid",
+      "hp": 220,
+      "atk": 9,
+      "range": 2.2,
+      "atkCd": 1.0,
+      "move": 2.0,
+      "skill": {
+        "cd": 5.0,
+        "mult": 3.0,
+        "kind": "mend",
+        "radius": 2.0,
+        "selfBurn": 0.1
+      },
+      "tier": 0,
+      "line": "sheep",
+      "next": "flameram",
+      "int": 4,
+      "art": "ember_lamb",
+      "body": "small",
+      "roles": [
+        "healer"
+      ],
+      "dmg": "magic",
+      "def": 4,
+      "res": 8,
+      "blast": {
+        "r": 1.0,
+        "mult": 1.5
+      }
+    },
+    "flameram": {
+      "role": "mid",
+      "hp": 400,
+      "atk": 16,
+      "range": 2.2,
+      "atkCd": 1.0,
+      "move": 2.0,
+      "skill": {
+        "cd": 5.0,
+        "mult": 3.0,
+        "kind": "mend",
+        "radius": 2.5,
+        "selfBurn": 0.1
+      },
+      "tier": 1,
+      "line": "sheep",
+      "next": "hellsheep",
+      "int": 5,
+      "art": "ember_lamb",
+      "body": "normal",
+      "roles": [
+        "healer"
+      ],
+      "dmg": "magic",
+      "def": 6,
+      "res": 12,
+      "blast": {
+        "r": 1.0,
+        "mult": 1.5
+      }
+    },
+    "hellsheep": {
+      "role": "ranged",
+      "hp": 620,
+      "atk": 42,
+      "range": 4.0,
+      "atkCd": 1.0,
+      "move": 1.9,
+      "skill": {
+        "cd": 6.0,
+        "mult": 2.0,
+        "kind": "fire",
+        "behind": 1.0,
+        "burnSec": 3.0,
+        "burnDps": 0.35,
+        "zone": 1.0,
+        "zoneSec": 3.0,
+        "zoneDps": 0.5
+      },
+      "tier": 2,
+      "line": "sheep",
+      "int": 6,
+      "art": "ember_lamb",
+      "body": "brute",
+      "roles": [
+        "mage"
+      ],
+      "dmg": "magic",
+      "def": 8,
+      "res": 16,
+      "blast": {
+        "r": 1.0,
+        "mult": 1.5
+      }
+    },
+    "piper": {
+      "role": "mid",
+      "hp": 190,
+      "atk": 10,
+      "range": 3.0,
+      "atkCd": 1.0,
+      "move": 2.0,
+      "skill": {
+        "cd": 6.0,
+        "mult": 1.0,
+        "kind": "buff",
+        "radius": 2.5,
+        "sec": 4.0,
+        "haste": 0.25,
+        "power": 0.0
+      },
+      "tier": 0,
+      "line": "piper",
+      "next": "drummer",
+      "int": 5,
+      "art": "bagpiper",
+      "body": "small",
+      "roles": [
+        "buffer"
+      ],
+      "dmg": "magic",
+      "def": 3,
+      "res": 8
+    },
+    "drummer": {
+      "role": "mid",
+      "hp": 350,
+      "atk": 18,
+      "range": 3.0,
+      "atkCd": 1.0,
+      "move": 2.0,
+      "skill": {
+        "cd": 6.0,
+        "mult": 1.0,
+        "kind": "buff",
+        "radius": 3.0,
+        "sec": 4.0,
+        "haste": 0.0,
+        "power": 0.2
+      },
+      "tier": 1,
+      "line": "piper",
+      "next": "bandmaster",
+      "int": 6,
+      "art": "bagpiper",
+      "body": "normal",
+      "roles": [
+        "buffer"
+      ],
+      "dmg": "magic",
+      "def": 5,
+      "res": 12
+    },
+    "bandmaster": {
+      "role": "mid",
+      "hp": 560,
+      "atk": 30,
+      "range": 3.2,
+      "atkCd": 1.0,
+      "move": 2.0,
+      "skill": {
+        "cd": 7.0,
+        "mult": 1.0,
+        "kind": "buff",
+        "radius": 99.0,
+        "sec": 5.0,
+        "haste": 0.15,
+        "power": 0.15
+      },
+      "tier": 2,
+      "line": "piper",
+      "int": 7,
+      "art": "bagpiper",
+      "body": "brute",
+      "roles": [
+        "buffer"
+      ],
+      "dmg": "magic",
+      "def": 6,
+      "res": 14
+    },
+    "furling": {
+      "role": "melee",
+      "hp": 330,
+      "atk": 10,
+      "range": 1.0,
+      "atkCd": 0.9,
+      "move": 2.0,
+      "skill": {
+        "cd": 6.0,
+        "mult": 1.0,
+        "kind": "taunt",
+        "radius": 2.0,
+        "sec": 2.0,
+        "cut": 0.3
+      },
+      "tier": 0,
+      "line": "fur",
+      "next": "bigfur",
+      "int": 2,
+      "art": "furball",
+      "body": "small",
+      "roles": [
+        "tank"
+      ],
+      "dmg": "phys",
+      "def": 12,
+      "res": 8
+    },
+    "bigfur": {
+      "role": "melee",
+      "hp": 600,
+      "atk": 18,
+      "range": 1.0,
+      "atkCd": 0.9,
+      "move": 2.0,
+      "skill": {
+        "cd": 6.0,
+        "mult": 1.2,
+        "kind": "tangle",
+        "radius": 1.5,
+        "root": 1.5
+      },
+      "tier": 1,
+      "line": "fur",
+      "next": "furgiant",
+      "int": 3,
+      "art": "furball",
+      "body": "brute",
+      "roles": [
+        "control"
+      ],
+      "dmg": "phys",
+      "def": 16,
+      "res": 10
+    },
+    "furgiant": {
+      "role": "melee",
+      "hp": 1050,
+      "atk": 38,
+      "range": 1.0,
+      "atkCd": 0.8,
+      "move": 2.4,
+      "skill": {
+        "cd": 4.5,
+        "mult": 2.2,
+        "kind": "charge",
+        "dash": 3.0,
+        "stun": 0.5,
+        "knock": 1.0,
+        "quake": 1.2,
+        "quakeMult": 0.8
+      },
+      "tier": 2,
+      "line": "fur",
+      "int": 4,
+      "art": "furball",
+      "body": "giant",
+      "roles": [
+        "bruiser"
+      ],
+      "dmg": "phys",
+      "def": 16,
+      "res": 10
     },
     "bone": {
       "role": "melee",
@@ -254,7 +660,11 @@
       "line": "skeleton",
       "int": 1,
       "art": "skeleton",
-      "minion": true
+      "minion": true,
+      "roles": [],
+      "dmg": "phys",
+      "def": 0,
+      "res": 0
     },
     "buer": {
       "role": "mid",
@@ -276,7 +686,14 @@
       "line": "skeleton",
       "int": 7,
       "art": "deathknight",
-      "named": true
+      "named": true,
+      "roles": [
+        "healer",
+        "marksman"
+      ],
+      "dmg": "phys",
+      "def": 10,
+      "res": 12
     },
     "malphas": {
       "role": "melee",
@@ -297,7 +714,14 @@
       "line": "goblin",
       "int": 6,
       "art": "ogre",
-      "named": true
+      "named": true,
+      "roles": [
+        "tank",
+        "control"
+      ],
+      "dmg": "phys",
+      "def": 22,
+      "res": 12
     },
     "amon": {
       "role": "ranged",
@@ -321,7 +745,14 @@
       "line": "devil",
       "int": 8,
       "art": "balrog",
-      "named": true
+      "named": true,
+      "roles": [
+        "mage",
+        "engineer"
+      ],
+      "dmg": "magic",
+      "def": 10,
+      "res": 20
     },
     "eligos": {
       "role": "melee",
@@ -344,7 +775,14 @@
       "line": "skeleton",
       "int": 8,
       "art": "deathknight",
-      "named": true
+      "named": true,
+      "roles": [
+        "tank",
+        "bruiser"
+      ],
+      "dmg": "phys",
+      "def": 24,
+      "res": 14
     },
     "barbatos": {
       "role": "ranged",
@@ -366,7 +804,14 @@
       "line": "goblin",
       "int": 9,
       "art": "balrog",
-      "named": true
+      "named": true,
+      "roles": [
+        "marksman",
+        "summoner"
+      ],
+      "dmg": "phys",
+      "def": 10,
+      "res": 10
     },
     "paimon": {
       "role": "mid",
@@ -388,12 +833,19 @@
       "line": "skeleton",
       "int": 10,
       "art": "balrog",
-      "named": true
+      "named": true,
+      "roles": [
+        "buffer",
+        "control"
+      ],
+      "dmg": "magic",
+      "def": 16,
+      "res": 24
     },
     "bellboy": {
       "role": "melee",
-      "hp": 1600,
-      "atk": 30,
+      "hp": 5200,
+      "atk": 40,
       "range": 1.2,
       "atkCd": 0.9,
       "move": 1.6,
@@ -404,7 +856,11 @@
       "tier": 2,
       "boss": true,
       "art": "ogre",
-      "int": 5
+      "int": 5,
+      "roles": [],
+      "dmg": "phys",
+      "def": 20,
+      "res": 20
     },
     "bell": {
       "role": "melee",
@@ -421,7 +877,11 @@
       "minion": true,
       "structure": true,
       "art": "furball",
-      "int": 1
+      "int": 1,
+      "roles": [],
+      "dmg": "phys",
+      "def": 0,
+      "res": 0
     },
     "guest": {
       "role": "melee",
@@ -437,7 +897,11 @@
       "tier": 0,
       "minion": true,
       "art": "skeleton",
-      "int": 1
+      "int": 1,
+      "roles": [],
+      "dmg": "phys",
+      "def": 2,
+      "res": 2
     }
   },
   "pips": {
@@ -535,7 +999,7 @@
   },
   "_source": "경제 값은 /mnt/project-files/balance/balance.json v0.14에서 tools/sync_balance.py로 옮김",
   "ai": {
-    "_note": "지능별 AI(설계 문서 '지능별 AI가 60초 규칙에서 하는 일'). 지능 1~3 본능형, 4~7 전술형, 8~10 책략형. 수치는 초기값.",
+    "_note": "지능별 AI(설계 문서 '지능별 AI가 60초 규칙에서 하는 일'). 지능 1~3 본능형, 4~7 전술형, 8~10 책략형. 수치는 초기값. dodgeByBand: 보스 예고 칸 비켜 가기 확률(본능·전술·책략, 위임 결정 1=무시·2=50%·3=항상).",
     "bandTop": [
       3,
       7
@@ -552,7 +1016,12 @@
     "enemyIntelSpread": 1,
     "kiteDist": 1.4,
     "rangedKeep": 0.7,
-    "repositionSpeed": 0.55
+    "repositionSpeed": 0.55,
+    "dodgeByBand": [
+      0.0,
+      0.5,
+      1.0
+    ]
   },
   "contract": {
     "_note": "결사와 혼 계약(설계 '영구 사망·설치물·맵 계승', 2026-12-20 확정). 계약금은 등급별 하급·중급·상급, 한 번 맺으면 영구.",
@@ -798,8 +1267,8 @@
     "deployMax": 8
   },
   "lineage": {
-    "_note": "혈통 시너지(설계 문서 P0-3). 사용자 결정 대기라 꺼 둠. enabled를 true로 바꾸면 켜진다.",
-    "enabled": false,
+    "_note": "시너지 두 축(사용자 결정 2026-12-20): 혈통 7 + 롤체식 역할군 10. 같은 유닛은 한 번만 센다(와이어프레임 v0.7 가정, 위임 승인). 2·4마리, 버퍼만 2·3(몰아주기). 수치는 설계 문서 4Fin7qrgzGAr6f51pCwTqg 초안.",
+    "enabled": true,
     "lines": {
       "goblin": {
         "2": {
@@ -824,8 +1293,130 @@
         "4": {
           "spread": 1.2
         }
+      },
+      "bat": {
+        "2": {
+          "stealMult": 1.5
+        },
+        "4": {
+          "stealMult": 2.0
+        }
+      },
+      "sheep": {
+        "2": {
+          "blastAdd": 1.0
+        },
+        "4": {
+          "blastBurn": 3.0
+        }
+      },
+      "piper": {
+        "2": {
+          "stack": 1
+        },
+        "4": {
+          "rushSec": 3.0,
+          "rush": 0.5
+        }
+      },
+      "fur": {
+        "2": {
+          "reflect": 0.1
+        },
+        "4": {
+          "between": 0.2
+        }
       }
-    }
+    },
+    "roles": {
+      "tank": {
+        "2": {
+          "hp": 0.2
+        },
+        "4": {
+          "slow": 0.3,
+          "slowSec": 2.0
+        }
+      },
+      "bruiser": {
+        "2": {
+          "steal": 0.15,
+          "below": 0.5
+        },
+        "4": {
+          "buffMult": 1.5
+        }
+      },
+      "assassin": {
+        "2": {
+          "stealth": 2.0
+        },
+        "4": {
+          "killStealth": 1.5
+        }
+      },
+      "marksman": {
+        "2": {
+          "pen": 0.2
+        },
+        "4": {
+          "nearInstall": 2.0,
+          "haste": 0.3
+        }
+      },
+      "mage": {
+        "2": {
+          "skillDmg": 0.2
+        },
+        "4": {
+          "resDown": 0.3,
+          "sec": 3.0
+        }
+      },
+      "healer": {
+        "2": {
+          "heal": 0.3
+        },
+        "4": {
+          "overShield": 0.3
+        }
+      },
+      "buffer": {
+        "2": {
+          "sec": 2.0
+        },
+        "3": {
+          "crown": 0.6
+        }
+      },
+      "control": {
+        "2": {
+          "ccMult": 1.5
+        },
+        "4": {
+          "dmgTaken": 0.25
+        }
+      },
+      "engineer": {
+        "2": {
+          "zoneMult": 1.5
+        },
+        "4": {
+          "zoneKeep": 1
+        }
+      },
+      "summoner": {
+        "2": {
+          "extra": 1,
+          "hp": 0.3
+        },
+        "4": {
+          "blast": 1.0
+        }
+      }
+    },
+    "armorK": 100,
+    "tauntCut": 0.3
   },
   "bosses": {
     "_note": "10층 보스 규칙(적 설계 문서, 사용자 선택). 1 = 벨보이장(벨 기절 + 손님 입장 + 마감 벨). 수치는 초안. 보스는 부활하지 않고, 쓰러뜨리면 전멸승, 시간이 끝나면 보스 체력을 judgeCut 이상 깎았을 때 판정승(가정).",
@@ -864,8 +1455,8 @@
       "warnSec": 1.5,
       "stunSec": 1.0,
       "guestType": "guest",
-      "guestsPerBell": 2,
-      "guestMax": 8,
+      "guestsPerBell": 3,
+      "guestMax": 10,
       "closeAfterSec": 20.0,
       "closeWarnSec": 2.0
     }

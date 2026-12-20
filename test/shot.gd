@@ -152,6 +152,7 @@ func _play() -> void:
 	await _click(_main.cell_center(1, 3))
 	s = _main.state()
 	_expect(s["roster"][1] == Vector2i(1, 3), "대기석에서 전장으로 올라가지 않음: %s" % s["roster"][1])
+	await _synergy_shots()
 
 	_expect(not _main.btn_reset.disabled, "유닛을 옮겼는데 배치 초기화가 꺼져 있음")
 	# 설치물: 상점에서 하나 사서(자동으로 놓이고 골라진 상태) 다른 칸으로 옮긴다.
@@ -375,7 +376,7 @@ func _merge() -> void:
 
 
 ## 대기석 기물을 반쯤 끌어 둔 채 기물이 손을 따라오는지 보고, 놓는다.
-func _drag_peek(from: Vector2, to: Vector2) -> void:
+func _drag_peek(from: Vector2, to: Vector2, label: String = "2b1-대기석-끌기") -> void:
 	var fp := root.get_final_transform() * from
 	var press := InputEventMouseButton.new()
 	press.button_index = MOUSE_BUTTON_LEFT
@@ -396,7 +397,7 @@ func _drag_peek(from: Vector2, to: Vector2) -> void:
 	_expect(_main._ghost.visible and _main._dragging, "대기석 기물을 끌어도 기물이 따라오지 않음")
 	_expect(_main._drag_tip.visible, "끄는 동안 사거리 한 줄이 안 뜸")
 	_expect(_main._drop_ghost.visible, "끄는 동안 놓일 칸에 빨간 실루엣이 안 뜸")
-	await _shot("2b1-대기석-끌기")
+	await _shot(label)
 	var tp := root.get_final_transform() * to
 	var m2 := InputEventMouseMotion.new()
 	m2.position = tp
@@ -421,3 +422,66 @@ func _finish(last_floor: int) -> void:
 	else:
 		print("[%s] 문제 %d건\n%s" % [_tag, _problems.size(), "\n".join(_problems)])
 	quit(0 if _problems.is_empty() else 1)
+
+
+## 시너지 목록(와이어프레임 v0.7): 목록 · 상세 · 끌 때 +1 · 버퍼 3 왕관 · 왕관 옮기기. 검증용 편성을 잠깐 꾸몄다가 되돌린다.
+func _synergy_shots() -> void:
+	var run = _main.run
+	var saved: Array = run.roster.duplicate(true)
+	var sb: int = run.slots_bought
+	run.roster.clear()
+	for it: Array in [["goblin", 3, 0], ["hobgoblin", 2, 3], ["boneknight", 3, 4], ["furling", 3, 2], ["piper", 0, 2], ["drummer", 1, 4], ["bandmaster", -1, 0]]:
+		run.roster.append(run._unit(it[0], 3, it[1], it[2]))
+	run.slots_bought = 4
+	_main.selected = -1
+	_main._refresh()
+	await _frames(3)
+	_expect(_main._syn.visible and _main._syn.get_child_count() > 4, "배치 탭 왼쪽에 시너지 목록이 안 뜸")
+	await _shot("2s-시너지-목록")
+	_main._syn_hover = "buffer"
+	_main._build_pop()
+	_main._drag_layer.queue_redraw()
+	await _frames(3)
+	_expect(_main._pop.visible, "시너지 줄을 올려도 상세가 안 뜸")
+	await _shot("2s1-시너지-상세")
+	_main._syn_hover = ""
+	_main._refresh()
+	await _drag_peek(_main.bench_center(0), _main.cell_center(0, 0), "2s2-끌기-더하기1")
+	await _frames(3)
+	_expect(run.crown_active() and run.crown_index() >= 0, "버퍼 3인데 왕관이 없음")
+	_main._refresh()
+	await _frames(3)
+	await _shot("2s3-왕관")
+	_expect(run.crown_index() == 1, "왕관이 버퍼 아닌 가장 센 아군(홉고블린)에게 가지 않음 (%d)" % run.crown_index())
+	# 왕관을 끌어 본나이트(3,4)에게
+	var cp: Vector2 = root.get_final_transform() * _main._crown_pos(run.crown_index())
+	var tp: Vector2 = root.get_final_transform() * _main.cell_center(3, 4)
+	var pr := InputEventMouseButton.new()
+	pr.button_index = MOUSE_BUTTON_LEFT
+	pr.pressed = true
+	pr.position = cp
+	pr.global_position = cp
+	root.push_input(pr)
+	await _frames(2)
+	for k in 5:
+		var mm := InputEventMouseMotion.new()
+		mm.position = cp.lerp(tp, (k + 1) / 5.0)
+		mm.global_position = mm.position
+		mm.button_mask = MOUSE_BUTTON_MASK_LEFT
+		root.push_input(mm)
+		await _frames(2)
+	var rl := InputEventMouseButton.new()
+	rl.button_index = MOUSE_BUTTON_LEFT
+	rl.pressed = false
+	rl.position = tp
+	rl.global_position = tp
+	root.push_input(rl)
+	await _frames(3)
+	_expect(run.crown_index() == 2, "왕관을 끌어 옮기지 못함 (%d)" % run.crown_index())
+	await _shot("2s4-왕관-옮김")
+	run.roster.clear()
+	for u: Dictionary in saved:
+		run.roster.append(u)
+	run.slots_bought = sb
+	_main._refresh()
+	await _frames(2)

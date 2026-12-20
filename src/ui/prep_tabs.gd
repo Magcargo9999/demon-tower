@@ -221,6 +221,12 @@ func _build_scout(run) -> void:
 	for e: Dictionary in run.enemies:
 		bands[Battle.band_of(int(e["intel"]))] += 1
 	host._label(_body, Data.t("scout.enemies", {"n": run.enemies.size(), "bands": Data.t("info.bands", {"a": bands[0], "b": bands[1], "c": bands[2]})}), T.FONT_BODY_BOLD, 14, T.BONE, Vector2(32, 52))
+	var dm := [0, 0]
+	for u: Dictionary in run.roster:
+		if int(u["c"]) >= 0:
+			dm[1 if str(Data.balance()["units"][u["type"]].get("dmg", "phys")) == "magic" else 0] += 1
+	var mine_dmg: Label = host._label(_body, Data.t("scout.myDmg", {"p": dm[0], "m": dm[1]}), T.FONT_BODY, 13, T.GOLD_BRIGHT, Vector2(500, 52))
+	mine_dmg.size = Vector2(440, 18)
 	var shown: int = mini(run.enemies.size(), 6)
 	for i in shown:
 		var e: Dictionary = run.enemies[i]
@@ -235,8 +241,15 @@ func _build_scout(run) -> void:
 		card.add_child(pic)
 		var info: Dictionary = Data.balance()["units"][type]
 		host._label(card, Data.t("unit.%s.name" % type), T.FONT_TITLE, 18, T.BONE, Vector2(136, 14))
-		host._label(card, Data.t("role." + info["role"]), T.FONT_BODY, 13, T.BONE_DIM, Vector2(136, 44))
-		host._label(card, host._intel_text(int(e["intel"])), T.FONT_BODY_BOLD, 14, T.BLOOD_BRIGHT, Vector2(136, 70))
+		host._label(card, Data.t("role." + info["role"]) + " · " + Data.t("dmg." + str(info.get("dmg", "phys"))), T.FONT_BODY, 13, T.BONE_DIM, Vector2(136, 40))
+		var k := float(e.get("scale", 1.0))
+		var dv := roundi(float(info.get("def", 0)) * k)
+		var rv := roundi(float(info.get("res", 0)) * k)
+		host._label(card, Data.t("syn.armor", {"d": dv, "r": rv}), T.FONT_BODY, 12, T.BONE, Vector2(136, 62))
+		var tip := Data.t("scout.tipMagic") if dv >= rv + 6 else (Data.t("scout.tipPhys") if rv >= dv + 6 else "")
+		if tip != "":
+			host._label(card, tip, T.FONT_BODY_BOLD, 12, T.GOLD_BRIGHT, Vector2(136, 80))
+		host._label(card, host._intel_text(int(e["intel"])), T.FONT_BODY_BOLD, 14, T.BLOOD_BRIGHT, Vector2(136, 104))
 		var d: Label = host._label(card, Data.t("intel.desc.%d" % Battle.band_of(int(e["intel"]))), T.FONT_BODY, 12, T.BONE_DIM, Vector2(14, 144))
 		_wrap(d, 272, 70)
 	if run.enemies.size() > shown:
@@ -300,7 +313,7 @@ func _build_unit_row(run) -> void:
 	for u: Dictionary in run.roster:
 		if u["c"] >= 0:
 			deployed.append(u)
-	var lc := Battle.lineage_count(deployed)
+	var lc := Battle.synergy_count(run.deployed_allies())
 	for i in run.units_shop.size():
 		var it: Dictionary = run.units_shop[i]
 		var rect := Rect2(18 + i * 204, 52, 196, 218)
@@ -336,18 +349,29 @@ func _build_unit_row(run) -> void:
 		var price: Label = host._label(card, Data.t("shop.price", {"n": it["cost"]}), T.FONT_BODY_BOLD, 13, T.GOLD_BRIGHT if run.gold >= int(it["cost"]) else T.BLOOD_BRIGHT, Vector2(96, 116))
 		price.size = Vector2(90, 18)
 		price.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		host._label(card, Data.t("pop.unit", {"tier": Data.t("tier.%d" % int(info["tier"])), "role": Data.t("role." + info["role"])}) + " · " + Data.t("unit.%s.skill" % type), T.FONT_BODY, 11, T.BONE_DIM, Vector2(10, 138))
+		host._label(card, Data.t("tier.%d" % int(info["tier"])) + " · " + host._syn_tags(type), T.FONT_BODY, 11, T.BONE_DIM, Vector2(10, 138))
 		var own_text := Data.t("shop.first")
 		if own > 0:
 			var nxt: String = info.get("next", "")
 			own_text = Data.t("shop.own", {"n": own, "next": Data.t("unit.%s.name" % nxt)}) if nxt != "" else Data.t("shop.ownTop", {"n": own})
 		_wrap(host._label(card, own_text, T.FONT_BODY_BOLD, 11, T.GOLD_BRIGHT if own > 0 else T.BONE_DIM, Vector2(10, 158)), 176, 30)
 		var low := Data.t("unit.%s.skillDesc" % type)
-		if lin_on:
-			var line: String = info.get("line", "")
-			var n: int = int(lc.get(line, {"n": 0})["n"])
-			low = Data.t("shop.lineage", {"line": Data.t("line." + line), "a": n, "b": n + 1})
-		_wrap(host._label(card, low, T.FONT_BODY, 11, T.BONE_DIM, Vector2(10, 178)), 176, 32)
+		var lights := false
+		if lin_on:  # 출전시키면 시너지가 어떻게 바뀌나(켜지는 것만 금색)
+			var la := Battle.synergy_count(run.deployed_allies(type))
+			var parts: PackedStringArray = []
+			for k: String in la:
+				var a: int = int(lc[k]["n"])
+				var bb: int = int(la[k]["n"])
+				if bb == a and a == 0:
+					continue
+				if str(info.get("line", "")) != k and not (info.get("roles", []) as Array).has(k):
+					continue
+				var on := int(la[k]["level"]) > int(lc[k]["level"])
+				lights = lights or on
+				parts.append(Data.t("shop.synPart", {"name": host.syn_name(k), "a": a, "b": bb}) + (" " + Data.t("syn.lights") if on else ""))
+			low = Data.t("shop.synergy", {"list": " · ".join(parts)})
+		_wrap(host._label(card, low, T.FONT_BODY_BOLD if lights else T.FONT_BODY, 11, T.GOLD_BRIGHT if lights else T.BONE_DIM, Vector2(10, 178)), 176, 32)
 		card.modulate.a = 1.0 if ok else 0.55
 		var b := _hit(row, rect.position, rect.size)
 		b.disabled = not ok
@@ -815,13 +839,27 @@ func _build_detail(run) -> void:
 	if not u["soul"]:
 		host._chip(_body, Data.t("soul.pact"), Vector2(408 + name_l.get_minimum_size().x, 68), T.BLOOD, T.BONE)
 	var line: String = info.get("line", type)
-	host._label(_body, Data.t("detail.line", {"tier": Data.t("tier.%d" % int(info["tier"])), "role": Data.t("role." + info["role"]), "line": Data.t("unit.%s.name" % line)}), T.FONT_BODY, 14, T.BONE_DIM, Vector2(400, 100))
+	host._label(_body, Data.t("detail.line", {"tier": Data.t("tier.%d" % int(info["tier"])), "role": Data.t("role." + info["role"]), "line": Data.t("line." + line) if Data.balance()["lineage"]["lines"].has(line) else Data.t("unit.%s.name" % line)}) + " · " + host._syn_tags(type), T.FONT_BODY, 14, T.BONE_DIM, Vector2(400, 100))
 	# 수치와 지능
 	var st := _panel(_body, Rect2(400, 132, 420, 196), T.STONE_2)
 	host._label(st, Data.t("detail.stats"), T.FONT_TITLE, 16, T.BONE, Vector2(14, 12))
-	host._label(st, Data.t("detail.statLine", {"hp": roundi(float(info["hp"])), "atk": roundi(float(info["atk"])), "range": "%.1f" % float(info["range"])}), T.FONT_BODY, 13, T.BONE, Vector2(14, 42))
+	host._label(st, Data.t("detail.statLine", {"hp": roundi(float(info["hp"])), "atk": roundi(float(info["atk"])), "range": "%.1f" % float(info["range"])}) + " · " + Data.t("syn.armor", {"d": info.get("def", 0), "r": info.get("res", 0)}), T.FONT_BODY, 13, T.BONE, Vector2(14, 42))
 	host._label(st, host._intel_text(int(u["intel"])), T.FONT_BODY_BOLD, 13, T.GOLD_BRIGHT, Vector2(14, 72))
-	_wrap(host._label(st, Data.t("intel.desc.%d" % Battle.band_of(int(u["intel"]))), T.FONT_BODY, 12, T.BONE_DIM, Vector2(14, 96)), 392, 60)
+	_wrap(host._label(st, Data.t("intel.desc.%d" % Battle.band_of(int(u["intel"]))), T.FONT_BODY, 12, T.BONE_DIM, Vector2(14, 96)), 392, 36)
+	if bool(Data.balance()["lineage"]["enabled"]):  # 이 유닛의 혈통·역할군 시너지: 지금 수와 다음(또는 지금) 단계 효과
+		var sc := Battle.synergy_count(run.deployed_allies())
+		var keys: Array = [line]
+		keys.append_array(info.get("roles", []))
+		var sy := 136.0
+		for k: String in keys:
+			if not sc.has(k):
+				continue
+			var lv := int(sc[k]["level"])
+			var show := lv if lv > 0 else int(sc[k]["next"])
+			var sl: Label = host._label(st, Data.t("detail.syn", {"name": host.syn_name(k), "n": sc[k]["n"], "lv": show, "eff": host.syn_effect(k, show)}), T.FONT_BODY_BOLD if lv > 0 else T.FONT_BODY, 11, T.GOLD_BRIGHT if lv > 0 else T.BONE_DIM, Vector2(14, sy))
+			sl.size = Vector2(392, 16)
+			sl.clip_text = true
+			sy += 18.0
 	# 주사위 눈
 	var pp := _panel(_body, Rect2(832, 132, 416, 196), T.STONE_2)
 	host._label(pp, Data.t("detail.pips"), T.FONT_TITLE, 16, T.BONE, Vector2(14, 12))
@@ -867,14 +905,6 @@ func _build_detail(run) -> void:
 		chip.pressed.connect(func() -> void:
 			sel_demon = id
 			open(CONTRACT))
-	if bool(Data.balance()["lineage"]["enabled"]) and Data.balance()["lineage"]["lines"].has(line):
-		var allies: Array = []
-		for r: Dictionary in run.roster:
-			if int(r["c"]) >= 0:
-				allies.append({"type": r["type"]})
-		var n := int(Battle.lineage_count(allies)[line]["n"])
-		var ll := Data.t("detail.lineage", {"line": Data.t("line." + line)}) + " · " + Data.t("detail.lineageNow", {"n": n}) + " · " + Data.t("detail.lineage2", {"d": Data.t("lin.%s.2" % line)}) + " · " + Data.t("detail.lineage4", {"d": Data.t("lin.%s.4" % line)})
-		_wrap(host._label(pa, ll, T.FONT_BODY, 11, T.BONE_DIM, Vector2(14, 88)), 408, 26)
 	# 주 버튼: 결사일 때만 혼 계약
 	if not u["soul"]:
 		_wrap(host._label(_body, Data.t("detail.soulNote"), T.FONT_BODY, 12, T.BONE_DIM, Vector2(848, 474)), 400, 18)
