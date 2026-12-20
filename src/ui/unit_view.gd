@@ -49,6 +49,9 @@ var _glow := 0.0         # 스킬 시전 때 테두리 빛
 var _alpha := 1.0
 
 
+var is_static := false  # 설치물·하우스 함정(숨쉬기·돌아서기·걷기 없음)
+
+
 func setup(unit_kind: String, unit_team: int) -> void:
 	kind = unit_kind
 	team = unit_team
@@ -56,6 +59,9 @@ func setup(unit_kind: String, unit_team: int) -> void:
 	height = float(info.get("h", 80))
 	_art_face = -1.0 if info.get("face", "right") == "left" else 1.0
 	facing = -1.0 if team == 1 else 1.0
+	is_static = bool(info.get("static", false))
+	if is_static:
+		facing = 1.0
 	_phase = fmod(float(hash(get_instance_id())) * 0.001, TAU)
 	_blink_t = 1.0 + fmod(_phase * 3.7, 3.5)
 	var poly := team == 1   # 적은 폴리곤 덩어리(사용자 지시 2026-12-20)
@@ -89,6 +95,9 @@ func setup(unit_kind: String, unit_team: int) -> void:
 	mat.set_shader_parameter("sharpen", float(info.get("sharpen", Art.SHARPEN)))
 	mat.set_shader_parameter("texel_k", 1.0 / maxf(_scale, 0.05))
 	mat.set_shader_parameter("breath_speed", 1.6 + 60.0 / height)
+	if is_static:
+		mat.set_shader_parameter("breath_amp", 0.0)
+		mat.set_shader_parameter("sharpen", 0.0)
 	var pa: Array[Vector4] = []
 	var pb: Array[Vector4] = []
 	for p: Dictionary in info.get("pins", []):
@@ -128,6 +137,8 @@ func top() -> float:
 
 
 func face(dir: float) -> void:
+	if is_static:  # 설치물·하우스 함정 그림은 돌아서지 않는다(쿼터뷰 그림이 뒤집히면 안 됨)
+		return
 	if absf(dir) > 0.01:
 		facing = signf(dir)
 

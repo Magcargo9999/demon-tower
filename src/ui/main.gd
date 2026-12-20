@@ -16,6 +16,8 @@ const Dice3D := preload("res://src/ui/dice3d.gd")
 const Ritual := preload("res://src/ui/ritual.gd")
 const PrepTabs := preload("res://src/ui/prep_tabs.gd")
 const UnitView := preload("res://src/ui/unit_view.gd")
+const Inventory := preload("res://src/ui/inventory.gd")
+const CardDraw := preload("res://src/ui/card_draw.gd")
 
 const SPEEDS := [1, 2, 4]
 
@@ -252,6 +254,7 @@ var _syn_pin := ""
 var _syn_all := false  # 꺼진 것까지 펼쳤나
 var _syn_order: Array = []  # 끄는 동안 줄 순서를 그대로 두려고 기억한다
 var _crown_drag := false  # 왕관을 끄는 중
+var _inv: Inventory  # 장비 가방·소모품 줄, 팩 까기 창, 카드 그림
 
 
 func _ready() -> void:
@@ -601,6 +604,9 @@ func _build_game() -> void:
 	_tabs = PrepTabs.new()  # 탭 화면은 전장·아래 줄을 덮고, 요트·의식·승급·결과 창 밑에 깔린다
 	_game.add_child(_tabs)
 	_tabs.setup(self)
+	_inv = Inventory.new()
+	_game.add_child(_inv)
+	_inv.setup(self)
 
 	_ritual = Ritual.new()
 	_ritual.host = self
@@ -652,8 +658,8 @@ func _build_game() -> void:
 		if run.phase in ["won", "lost"]:
 			_got_unit = ""
 			if _choice >= 0 and run.can_take():
-				_got_unit = Data.t("yacht.gotUnit", {"name": Data.t("unit.%s.name" % run.choices[_choice]["type"]), "pip": run.choices[_choice]["pip"]})
-			run.pick_reward(_choice)
+				_got_unit = Data.t("yacht.gotCard", {"name": CardDraw.card_name(run.choices[_choice])})
+				run.pick_reward(_choice)
 			_choice = -1
 			run.to_yacht()
 			_refresh()
@@ -1154,6 +1160,7 @@ func _refresh() -> void:
 	if selected >= run.roster.size():
 		selected = -1
 	_tabs.refresh()
+	_inv.refresh()
 	var field_on := deploy and not _tabs.covering()  # 배치 탭(전장)이 보이는가
 	for c: Control in [btn_fight, btn_reset, btn_combo]:
 		c.visible = field_on
@@ -1236,7 +1243,8 @@ func _refresh() -> void:
 			if run.is_boss_floor() and kind != "clear":
 				lines.append(Data.t("result.boss" if run.last_boss > 0 else "result.bossLost", {"g": run.last_boss, "e": int(r["bossEssence"]), "n": int(Data.balance()["ritual"]["slotsWipe" if run.boss_wipe else "slots"])}))
 			lines.append(Data.t("result.gold", {"gold": run.last_gold}) + " · " + Data.t("result.rolls", {"n": run.yacht_rolls()}))
-			lines.append(Data.t("result.pick" if run.can_take() else "result.benchFull"))
+			if run.can_take():
+				lines.append(Data.t("result.pickLoot"))
 		_result_body.text = "\n".join(lines)
 		_fill_clue(kind in ["wipe", "win", "lose"])
 		btn_result.text = Data.t("result.toYacht") if kind in ["wipe", "win", "lose"] else Data.t("result.%s.btn" % kind)
@@ -1295,7 +1303,7 @@ func _update_battle_hud() -> void:
 		(s["card"] as Control).modulate.a = 1.0 if u.alive else 0.55
 
 
-## 결과 창의 3택 1. 하나를 눌러 고른 뒤 아래 버튼으로 확정한다.
+## 결과 창의 전리품(이겼을 때만 카드 3장 중 1). 하나를 눌러 고른 뒤 아래 버튼으로 확정한다. 안 고르면 넘기기(골드).
 func _build_choices() -> void:
 	_clear(_choice_row)
 	btn_choices.clear()
@@ -1303,33 +1311,34 @@ func _build_choices() -> void:
 		_choice = -1
 		return
 	for i in run.choices.size():
-		var type: String = run.choices[i]["type"]
-		var b := _button(_choice_row, "small")
-		b.custom_minimum_size = Vector2(136, 142)
-		for st: String in ["normal", "hover", "pressed", "disabled", "focus"]:
-			var sb := b.get_theme_stylebox(st).duplicate() as StyleBox
-			sb.content_margin_top = 92.0
-			b.add_theme_stylebox_override(st, sb)
-		var pt := Portrait.new()
-		pt.kind = type
-		pt.pip = int(run.choices[i]["pip"])
-		pt.position = Vector2(24, 8)
-		pt.size = Vector2(88, 84)
-		pt.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		b.add_child(pt)
-		b.text = Data.t("result.choice", {"name": Data.t("unit.%s.name" % type), "pip": "%d %s" % [run.choices[i]["pip"], Data.t("pip.%d" % run.choices[i]["pip"])], "role": Data.t("role." + Data.balance()["units"][type]["role"])})
-		if i == _choice:
-			for st: String in ["normal", "hover", "pressed"]:
-				var on := T.box(Color(T.GOLD, 0.9), T.GOLD_BRIGHT, 2)
-				on.content_margin_top = 92.0
-				b.add_theme_stylebox_override(st, on)
-			for fc: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
-				b.add_theme_color_override(fc, T.INK)
+		var c: Dictionary = run.choices[i]
+		var b := Button.new()
+		b.flat = true
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(150, 206)
+		b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		_choice_row.add_child(b)
+		var face := Inventory.CardFace.new()
+		face.card = c
+		face.lit = i == _choice
+		face.glow = 0.7 if i == _choice else 0.0
+		face.position = Vector2(0, -10 if i == _choice else 0)
+		face.size = Vector2(150, 206)
+		face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(face)
 		b.pressed.connect(func() -> void:
 			_choice = i
 			_sfx.play("click")
 			_refresh())
 		btn_choices.append(b)
+	var skip := _button(_choice_row, "small")
+	skip.text = Data.t("result.skipLoot", {"n": int(Data.balance()["packs"]["skipGold"])})
+	skip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	skip.pressed.connect(func() -> void:
+		_sfx.play("coin")
+		run.skip_reward()
+		_choice = -1
+		_refresh())
 
 
 ## 편성 족보 두 줄: 이름과 효과.
@@ -1835,6 +1844,14 @@ func _on_arena_input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		var t := _target_at(event.position)
 		var at := run.unit_at(t.x, t.y) if t.x > -2 else -1
+		if event.pressed and _inv.gear_sel >= 0:
+			# 가방 장비를 고른 상태: 유닛을 누르면 붙이고, 빈 곳을 누르면 고르기를 푼다.
+			if at >= 0:
+				_inv.attach_to(at)
+			else:
+				_inv.gear_sel = -1
+			_refresh()
+			return
 		if event.pressed and sel_inst >= 0:
 			# 설치물을 고른 상태: 다른 전장 칸을 누르면 옮긴다.
 			if t.x >= 0 and run.move_install(sel_inst, t.x, t.y):

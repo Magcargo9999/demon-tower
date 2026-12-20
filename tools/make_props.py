@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""설치물 3종(망루·가시 함정·피의 제단)과 앞쪽 관람석 난간을 그린다. 배경과 같은 결(잉크 선 + 수채 면).
+"""설치물 6종(망루·가시 함정·피의 제단·돌벽·철창 방벽·타르)과 앞쪽 관람석 난간을 그린다. 배경과 같은 결(잉크 선 + 수채 면).
 결과: assets/processed/props/<이름>.png (2배 크기, 칸 가운데가 기준점), assets/processed/bg/foreground.png
       data/props.json (기준점)
 앞쪽 난간의 구경꾼은 유닛 원화의 실루엣을 그대로 쓴다(같은 세계의 같은 애들).
@@ -142,6 +142,171 @@ def altar():
     c.save("altar")
 
 
+def wall():
+    c = Canvas(CW, CH)
+    # 낮은 돌벽: 칸을 대각으로 가로지르는 돌 두 단(쌓은 돌 이음 + 위쪽 이끼 없는 마른 돌)
+    box(c, 0.42, 0, 16, "#8b8478", "#5e574f", "#47413b", 120)
+    box(c, 0.34, 16, 30, "#9a9284", "#666056", "#4d4740", 125)
+    for z in (8, 23):
+        c.ink([iso(-0.42 if z < 16 else -0.34, 0.42 if z < 16 else 0.34, z), iso(0.42 if z < 16 else 0.34, 0.42 if z < 16 else 0.34, z)], 0.9, 0.55)
+    for t in (-0.15, 0.18):
+        c.ink([iso(t, 0.42, 0), iso(t, 0.42, 16)], 0.8, 0.5)
+        c.ink([iso(0.42, t, 0), iso(0.42, t, 16)], 0.8, 0.5)
+    for t in (0.02,):
+        c.ink([iso(t, 0.34, 16), iso(t, 0.34, 30)], 0.8, 0.5)
+        c.ink([iso(0.34, t, 16), iso(0.34, t, 30)], 0.8, 0.5)
+    c.save("wall")
+
+
+def bars():
+    c = Canvas(CW, CH)
+    # 철창 방벽: 낮은 돌 받침 + 쇠창살 + 위 가로대
+    box(c, 0.40, 0, 6, "#5f5a62", "#433f46", "#332f36", 130)
+    for i, t in enumerate(np.linspace(-0.34, 0.34, 6)):
+        p0, p1 = iso(t, 0.34, 6), iso(t, 0.34, 40)
+        w = 1.6 * S
+        c.fill([p0 + [-w, 0], p0 + [w, 0], p1 + [w, 0], p1 + [-w, 0]], "#3c3a44", 140 + i, vary=0.05, edge=0.1)
+        c.ink([p0 + [-w, 0], p1 + [-w, 0]], 0.8)
+        c.ink([p0 + [w, 0], p1 + [w, 0]], 0.6, 0.5)
+        tip = p1 + [0, -4 * S]
+        c.fill([p1 + [-w * 1.6, 0], tip, p1 + [w * 1.6, 0]], "#8e8a96", 150 + i, vary=0.05, edge=0.1)
+    for z in (14, 34):
+        c.ink([iso(-0.38, 0.34, z), iso(0.38, 0.34, z)], 2.2, color="#25232b")
+    c.save("bars")
+
+
+def tar():
+    c = Canvas(CW, CH)
+    # 타르 웅덩이: 낮고 번들거리는 검은 물, 가장자리에 마른 갈색 테
+    cc = iso(0, 0, 0.5)
+    rx, ry = 34 * S, 15 * S
+    ang = np.linspace(0, np.pi * 2, 40, endpoint=False)
+    wob = 1 + 0.10 * np.sin(ang * 3 + 0.7) + 0.06 * np.sin(ang * 5 + 2.1)
+    rim = [cc + [np.cos(t) * rx * w * 1.08, np.sin(t) * ry * w * 1.1] for t, w in zip(ang, wob)]
+    c.fill(rim, "#3a2618", 160, vary=0.2, edge=0.4)
+    pool = [cc + [np.cos(t) * rx * w, np.sin(t) * ry * w] for t, w in zip(ang, wob)]
+    c.fill(pool, "#120d0c", 161, vary=0.08, edge=0.2)
+    c.ink(pool, 1.0, 0.7, closed=True)
+    for (dx, dy, r) in [(-10, -3, 5), (8, 2, 3), (-2, 4, 2)]:
+        p = cc + [dx * S, dy * S]
+        cv2.ellipse(c.rgb, (int(round(p[0])), int(round(p[1]))), (int(r * S), int(r * 0.45 * S)), -8, 0, 360, (92, 84, 96), int(0.8 * S), cv2.LINE_AA)
+    hl = cc + [-12 * S, -5 * S]
+    cv2.ellipse(c.rgb, (int(round(hl[0])), int(round(hl[1]))), (int(7 * S), int(1.6 * S)), -6, 0, 360, (190, 180, 200), -1, cv2.LINE_AA)
+    c.save("tar")
+
+
+def chipmine():
+    c = Canvas(CW, CH)
+    # 칩 지뢰: 바닥에 반쯤 묻힌 카지노 칩 더미, 가운데 붉은 뇌관
+    for k, (dx, dy, z) in enumerate([(0.0, 0.0, 0), (0.0, 0.0, 4), (0.0, 0.0, 8), (-0.12, 0.16, 0)]):
+        cc = iso(dx, dy, z)
+        rx, ry = 16 * S, 7.5 * S
+        ang = np.linspace(0, np.pi * 2, 32, endpoint=False)
+        top = [cc + [np.cos(t) * rx, np.sin(t) * ry - 3.5 * S] for t in ang]
+        side = [cc + [np.cos(t) * rx, np.sin(t) * ry] for t in ang if np.sin(t) >= 0]
+        side = side + [cc + [np.cos(t) * rx, np.sin(t) * ry - 3.5 * S] for t in ang[::-1] if np.sin(t) >= 0]
+        col = ["#7a1c1a", "#1c1a22", "#7a1c1a", "#c8a25a"][k]
+        c.fill(side, col, 200 + k, vary=0.06, edge=0.1)
+        c.shade(side, 0.7)
+        c.fill(top, col, 210 + k, vary=0.06, edge=0.1)
+        c.ink(top, 1.0, closed=True)
+        for t in np.linspace(0, np.pi * 2, 8, endpoint=False):  # 칩 테두리 무늬
+            p0 = cc + [np.cos(t) * rx * 0.8, np.sin(t) * ry * 0.8 - 3.5 * S]
+            p1 = cc + [np.cos(t) * rx * 0.98, np.sin(t) * ry * 0.98 - 3.5 * S]
+            c.ink([p0, p1], 1.2, 0.8, color="#e9dfc8")
+    fz = iso(0, 0, 14)
+    c.fill([fz + [-3 * S, 0], fz + [0, -7 * S], fz + [3 * S, 0]], "#f2c35a", 220, vary=0.05, edge=0.05)
+    c.ink([fz + [-3 * S, 0], fz + [0, -7 * S], fz + [3 * S, 0]], 0.8)
+    c.save("chipmine")
+
+
+def cage():
+    c = Canvas(CW, CH)
+    # 압류 철창: 하우스 편 붉은 철창 + 압류 딱지
+    box(c, 0.42, 0, 7, "#4b2a2a", "#341c1c", "#261414", 230)
+    for i, t in enumerate(np.linspace(-0.36, 0.36, 7)):
+        p0, p1 = iso(0.36, t, 7), iso(0.36, t, 46)
+        w = 1.7 * S
+        c.fill([p0 + [-w, 0], p0 + [w, 0], p1 + [w, 0], p1 + [-w, 0]], "#2c1a1c", 240 + i, vary=0.05, edge=0.1)
+        c.ink([p0 + [-w, 0], p1 + [-w, 0]], 0.8)
+    for z in (16, 40):
+        c.ink([iso(0.36, -0.4, z), iso(0.36, 0.4, z)], 2.4, color="#1a0e10")
+    tag = iso(0.36, 0.05, 30)
+    pts = [tag + [-6 * S, -5 * S], tag + [6 * S, -8 * S], tag + [6 * S, 4 * S], tag + [-6 * S, 7 * S]]
+    c.fill(pts, "#e9dfc8", 250, vary=0.08, edge=0.15)
+    c.ink(pts, 1.0, closed=True)
+    cv2.circle(c.rgb, (int(round(tag[0])), int(round(tag[1]))), int(3 * S), (164, 40, 34), -1, cv2.LINE_AA)
+    c.save("cage")
+
+
+def lamp():
+    c = Canvas(CW, CH)
+    # 감시 등: 쇠기둥 위 눈 모양 등, 앞으로 빛이 샌다
+    box(c, 0.18, 0, 5, "#4a4650", "#34303a", "#26232b", 260)
+    p0, p1 = iso(0, 0, 5), iso(0, 0, 50)
+    w = 2.2 * S
+    c.fill([p0 + [-w, 0], p0 + [w, 0], p1 + [w, 0], p1 + [-w, 0]], "#3a3640", 261)
+    c.ink([p0 + [-w, 0], p1 + [-w, 0], p1 + [w, 0], p0 + [w, 0]], 1.0)
+    hc = iso(0, 0, 58)
+    rx, ry = 11 * S, 7 * S
+    ang = np.linspace(0, np.pi * 2, 30, endpoint=False)
+    head = [hc + [np.cos(t) * rx, np.sin(t) * ry] for t in ang]
+    c.fill(head, "#2a2630", 262, vary=0.05, edge=0.1)
+    c.ink(head, 1.2, closed=True)
+    eye = [hc + [np.cos(t) * rx * 0.7, np.sin(t) * ry * 0.45] for t in ang]
+    c.fill(eye, "#f6e3a1", 263, vary=0.04, edge=0.05)
+    cv2.circle(c.rgb, (int(round(hc[0])), int(round(hc[1]))), int(2.6 * S), (40, 20, 16), -1, cv2.LINE_AA)
+    c.save("lamp")
+
+
+def dunbell():
+    c = Canvas(CW, CH)
+    # 독촉 종: 나무 틀에 매단 쇠 종
+    box(c, 0.30, 0, 5, "#5b3d22", "#412a18", "#2f1e11", 270)
+    for px in (-0.24, 0.24):
+        p0, p1 = iso(px, px, 5), iso(px, px, 52)
+        w = 2.4 * S
+        c.fill([p0 + [-w, 0], p0 + [w, 0], p1 + [w, 0], p1 + [-w, 0]], "#6b4a2a", 271)
+        c.ink([p0 + [-w, 0], p1 + [-w, 0], p1 + [w, 0], p0 + [w, 0]], 1.0)
+    c.ink([iso(-0.24, -0.24, 52), iso(0.24, 0.24, 52)], 2.6, color="#3a2616")
+    bc = iso(0, 0, 46)
+    bell_pts = [bc + [-3 * S, -4 * S], bc + [3 * S, -4 * S], bc + [6 * S, 6 * S], bc + [12 * S, 20 * S], bc + [-12 * S, 20 * S], bc + [-6 * S, 6 * S]]
+    c.fill(bell_pts, "#9a7a3a", 272, vary=0.1, edge=0.2)
+    c.shade([bc + [0, -4 * S], bc + [3 * S, -4 * S], bc + [6 * S, 6 * S], bc + [12 * S, 20 * S], bc + [0, 20 * S]], 0.72)
+    c.ink(bell_pts, 1.2, closed=True)
+    cv2.circle(c.rgb, (int(round(bc[0])), int(round(bc[1] + 22 * S))), int(2.4 * S), (40, 30, 20), -1, cv2.LINE_AA)
+    c.save("dunbell")
+
+
+def roulette():
+    # 룰렛 바닥: 3×3 칸을 덮는 납작한 숫자판(가운데 칸 기준). 캔버스를 3칸 크기로.
+    W, H = 300 * S, 170 * S
+    c = Canvas(W, H)
+    cx, cy = 150 * S, 85 * S
+
+    def iso3(x, y, z=0.0):
+        return np.array([cx + (x - y) * 40.0 * S, cy + (x + y) * 20.0 * S - z * S])
+    n = 0
+    for gx in (-1, 0, 1):
+        for gy in (-1, 0, 1):
+            a, b, d, e = iso3(gx - 0.46, gy - 0.46, 1), iso3(gx + 0.46, gy - 0.46, 1), iso3(gx + 0.46, gy + 0.46, 1), iso3(gx - 0.46, gy + 0.46, 1)
+            col = "#7a1c1a" if (gx + gy) % 2 == 0 else "#1c1a22"
+            if gx == 0 and gy == 0:
+                col = "#2e5a3a"
+            c.fill([a, b, d, e], col, 300 + n, vary=0.08, edge=0.15)
+            c.ink([a, b, d, e], 1.2, closed=True, color="#c8a25a")
+            m = iso3(gx, gy, 1)
+            for k in range(min(n + 1, 6)):  # 칸마다 금빛 점(1~6, 가운데는 0)
+                if gx == 0 and gy == 0:
+                    break
+                ang = k / max(1, min(n + 1, 6)) * np.pi * 2
+                q = m + [np.cos(ang) * 7 * S, np.sin(ang) * 3.5 * S]
+                cv2.ellipse(c.rgb, (int(round(q[0])), int(round(q[1]))), (int(2.2 * S), int(1.2 * S)), 0, 0, 360, (236, 208, 143), -1, cv2.LINE_AA)
+            n += 1
+    c.ink([iso3(-1.5, -1.5, 1), iso3(1.5, -1.5, 1), iso3(1.5, 1.5, 1), iso3(-1.5, 1.5, 1)], 2.0, closed=True, color="#c8a25a")
+    c.save("roulette")
+
+
 def foreground():
     """앞쪽 관람석: 낮은 돌난간 뒤에 선 구경꾼들의 어두운 뒷모습. 무대 쪽에서 오는 빛이 윗선에만 걸린다."""
     W, H = 1280 * S, 260 * S
@@ -209,11 +374,25 @@ def foreground():
 
 
 def main():
+    import sys
     os.makedirs(OUT, exist_ok=True)
+    if "--circus" in sys.argv:  # 서커스 설치물 3종만(나머지 그림은 그대로 두려고)
+        wall()
+        bars()
+        tar()
+        for f in (chipmine, cage, lamp, dunbell, roulette):
+            f()
+        print("ok")
+        return
     tower()
     spikes()
     altar()
     foreground()
+    wall()
+    bars()
+    tar()
+    for f in (chipmine, cage, lamp, dunbell, roulette):
+        f()
     json.dump({"anchor": [CX / S, CY / S], "scale": 1.0 / S, "fgHeight": 260}, open(os.path.join(ROOT, "data/props.json"), "w"))
     # 미리 보기
     prev = np.full((CH, CW * 3, 3), (52, 40, 46), np.uint8)

@@ -11,6 +11,7 @@ const Run := preload("res://src/logic/run.gd")
 const Battle := preload("res://src/logic/battle.gd")
 const Yacht := preload("res://src/logic/yacht.gd")
 const Art := preload("res://src/ui/art.gd")
+const Inventory := preload("res://src/ui/inventory.gd")
 
 const DEPLOY := 0
 const SCOUT := 1
@@ -199,6 +200,8 @@ func _style_tabs(run) -> void:
 	for i in run.units_shop.size():
 		if run.can_buy_unit(i):
 			counts[SHOP] += 1
+	if run.can_buy_pack():
+		counts[SHOP] += 1
 	counts[CONTRACT] = run.demons_ready()
 	for i in btn_tabs.size():
 		var b := btn_tabs[i]
@@ -296,11 +299,70 @@ func _inst_now(run, type: String) -> String:
 func _build_shop(run) -> void:
 	_build_unit_row(run)
 	_build_slot_row(run)
-	_build_inst_row(run)
-	var pack := _panel(_body, Rect2(32, 524, 1216, 64), T.STONE_2)
-	pack.modulate.a = 0.5
-	host._label(pack, Data.t("shop.rowPack"), T.FONT_TITLE, 16, T.BONE, Vector2(18, 10))
-	host._label(pack, Data.t("shop.rowPackSub"), T.FONT_BODY, 12, T.BONE_DIM, Vector2(220, 24))
+	_build_pack_row(run)
+
+
+## 하우스 카드팩 줄: 8골드, 층당 3개, 한 팩에 1장. 사면 바로 깐다(팩 까기 창). 설치물은 이제 팩·전리품으로만.
+func _build_pack_row(run) -> void:
+	var row := _panel(_body, Rect2(32, 406, 1216, 182), T.STONE_2)
+	host._label(row, Data.t("shop.rowPack"), T.FONT_TITLE, 18, T.BONE, Vector2(18, 12))
+	_wrap(host._label(row, Data.t("shop.rowPackSub", {"n": run.packs_left(), "m": int(Data.balance()["packs"]["perFloor"])}), T.FONT_BODY, 12, T.BONE_DIM, Vector2(18, 44)), 170, 90)
+	var ok: bool = run.can_buy_pack()
+	var card := _panel(row, Rect2(200, 12, 330, 156), T.GOLD if ok else T.STONE_2)
+	var face := Inventory.CardFace.new()
+	face.flip = 0.0
+	face.card = {"rarity": 2 if run.golden_chip else 0}
+	face.glow = 0.8 if run.golden_chip else 0.0
+	face.position = Vector2(14, 14)
+	face.size = Vector2(88, 128)
+	face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(face)
+	host._label(card, Data.t("shop.packName"), T.FONT_TITLE, 17, T.GOLD_BRIGHT if ok else T.BONE, Vector2(118, 16))
+	host._label(card, Data.t("shop.price", {"n": run.pack_cost()}), T.FONT_BODY_BOLD, 14, T.BONE if ok or run.packs_left() == 0 else T.BLOOD_BRIGHT, Vector2(260, 18))
+	var odds: Array = Data.balance()["packs"]["rarity"]
+	_wrap(host._label(card, Data.t("shop.packOdds", {"a": snappedf(float(odds[0]) * 100.0, 0.1), "b": snappedf(float(odds[1]) * 100.0, 0.1), "c": snappedf(float(odds[2]) * 100.0, 0.1)}), T.FONT_BODY, 12, T.BONE_DIM, Vector2(118, 48)), 200, 40)
+	var why := ""
+	if run.packs_left() == 0:
+		why = Data.t("shop.packOut")
+	elif not ok:
+		why = Data.t("shop.poor")
+	host._label(card, why if why != "" else Data.t("shop.packBuy"), T.FONT_BODY_BOLD, 13, T.BLOOD_BRIGHT if why != "" else T.GOLD_BRIGHT, Vector2(118, 124))
+	card.modulate.a = 1.0 if ok else 0.6
+	var b := _hit(row, card.position, card.size)
+	b.disabled = not ok
+	b.pressed.connect(func() -> void: host._inv.buy_pack())
+	btn_buys.append(b)
+	# 오른쪽: 천장(칩 더미), 황금 칩, 설치물 안내
+	var info := _panel(row, Rect2(548, 12, 652, 156), T.STONE_2)
+	host._label(info, Data.t("shop.pity", {"n": run.pity_left()}), T.FONT_TITLE, 15, T.BONE, Vector2(16, 14))
+	var pity_max := int(Data.balance()["packs"]["pity"])
+	var stack := PityStack.new()
+	stack.fill = 1.0 - float(run.pity_left()) / float(pity_max)
+	stack.position = Vector2(16, 44)
+	stack.size = Vector2(300, 22)
+	stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info.add_child(stack)
+	if run.golden_chip:
+		host._label(info, Data.t("shop.goldenChip"), T.FONT_BODY_BOLD, 13, T.GOLD_BRIGHT, Vector2(16, 76))
+	else:
+		host._label(info, Data.t("shop.goldenHint"), T.FONT_BODY, 12, T.BONE_DIM, Vector2(16, 76))
+	_wrap(host._label(info, Data.t("shop.instNote", {"a": run.installs.size(), "b": run.install_limit()}), T.FONT_BODY, 12, T.BONE_DIM, Vector2(16, 104)), 620, 40)
+	_wrap(host._label(info, Data.t("shop.kinds"), T.FONT_BODY, 12, T.BONE_DIM, Vector2(340, 16)), 296, 60)
+
+
+## 천장까지 쌓인 칩 더미(가로 막대 대신 칩 25개).
+class PityStack:
+	extends Control
+	var fill := 0.0
+
+	func _draw() -> void:
+		var n := 25
+		var on := roundi(fill * n)
+		for i in n:
+			var x := 6.0 + i * 11.6
+			var col := T.GOLD_BRIGHT if i < on else Color(T.STONE_2, 0.9)
+			draw_circle(Vector2(x, size.y / 2.0), 5.0, col)
+			draw_arc(Vector2(x, size.y / 2.0), 5.0, 0, TAU, 16, Color(T.INK, 0.8), 1.0)
 
 
 func _build_unit_row(run) -> void:
@@ -443,45 +505,6 @@ func _essence_card(run, row: Panel) -> void:
 		if host.run.buy_essence():
 			host._sfx.play("coin")
 		host._refresh())
-
-
-func _build_inst_row(run) -> void:
-	var row := _panel(_body, Rect2(32, 406, 1216, 110), T.STONE_2)
-	host._label(row, Data.t("shop.rowInst"), T.FONT_TITLE, 18, T.BONE, Vector2(18, 12))
-	host._label(row, Data.t("shop.rowInstSub", {"n": int(Data.balance()["installs"]["shopSlots"]), "a": run.installs.size(), "b": run.install_limit()}), T.FONT_BODY, 12, T.BONE_DIM, Vector2(18, 44))
-	if run.shop.is_empty():
-		host._label(row, Data.t("shop.empty"), T.FONT_BODY, 13, T.BONE_DIM, Vector2(220, 44))
-	for i in run.shop.size():
-		var type: String = run.shop[i]
-		var ok: bool = run.can_buy(i)
-		var card := _panel(row, Rect2(200 + i * 342, 10, 330, 90), T.GOLD if ok else T.STONE_2)
-		var mark: Control = host.new_inst_mark(type)
-		mark.position = Vector2(10, 10)
-		mark.size = Vector2(48, 48)
-		card.add_child(mark)
-		host._label(card, Data.t("inst.%s.name" % type), T.FONT_TITLE, 15, T.GOLD_BRIGHT if ok else T.BONE, Vector2(68, 8))
-		host._label(card, Data.t("shop.price", {"n": Run.install_cost(type)}), T.FONT_BODY_BOLD, 13, T.BONE, Vector2(250, 10))
-		var why := ""
-		if not ok:
-			if run.installs.size() >= run.install_limit():
-				why = Data.t("shop.full")
-			elif run.gold < Run.install_cost(type):
-				why = Data.t("shop.poor")
-			else:
-				why = Data.t("shop.noCell")
-		host._label(card, why, T.FONT_BODY_BOLD, 11, T.BLOOD_BRIGHT, Vector2(160, 12))
-		_wrap(host._label(card, Data.t("inst.%s.desc" % type), T.FONT_BODY, 11, T.BONE_DIM, Vector2(68, 34)), 252, 50)
-		card.modulate.a = 1.0 if ok else 0.6
-		var b := _hit(row, card.position, card.size)
-		b.disabled = not ok
-		b.pressed.connect(func() -> void:
-			if host.run.buy(i):
-				host._sfx.play("coin")
-				host.sel_inst = host.run.installs.size() - 1
-				host.selected = -1
-			host._refresh())
-		btn_buys.append(b)
-	_wrap(host._label(row, Data.t("shop.placed"), T.FONT_BODY, 11, T.BONE_DIM, Vector2(900, 30)), 300, 60)
 
 
 # ---------------------------------------------------------------- 계약서(72악마 조합식 도감)와 교환 확인

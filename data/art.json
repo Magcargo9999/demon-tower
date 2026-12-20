@@ -985,6 +985,55 @@
       ],
       "body": "small",
       "tier": 0
+    },
+    "wall": {
+      "tex": "prop_wall",
+      "face": "right",
+      "h": 26.0,
+      "pins": [],
+      "static": true
+    },
+    "bars": {
+      "tex": "prop_bars",
+      "face": "right",
+      "h": 26.0,
+      "pins": [],
+      "static": true
+    },
+    "chipmine": {
+      "tex": "prop_chipmine",
+      "face": "right",
+      "h": 12.0,
+      "pins": [],
+      "static": true
+    },
+    "cage": {
+      "tex": "prop_cage",
+      "face": "right",
+      "h": 28.0,
+      "pins": [],
+      "static": true
+    },
+    "lamp": {
+      "tex": "prop_lamp",
+      "face": "right",
+      "h": 58.0,
+      "pins": [],
+      "static": true
+    },
+    "dunbell": {
+      "tex": "prop_dunbell",
+      "face": "right",
+      "h": 49.5,
+      "pins": [],
+      "static": true
+    },
+    "roulette": {
+      "tex": "prop_roulette",
+      "face": "right",
+      "h": 2.0,
+      "pins": [],
+      "static": true
     }
   },
   "decor": {

@@ -741,6 +741,8 @@ func _sync_props() -> void:
 		var meta := Art._read("props")
 		var anchor: Array = meta.get("anchor", [60, 96])
 		for i: Dictionary in list:
+			if run.battle != null and str(Data.balance()["installs"]["types"].get(i["type"], {}).get("kind", "")) == "block":
+				continue  # 돌벽·철창 방벽은 전투에서 구조물 유닛으로 그린다
 			var key := "%s:%d:%d" % [i["type"], i["c"], i["r"]]
 			want[key] = true
 			if not _props.has(key):

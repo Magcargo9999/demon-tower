@@ -506,5 +506,54 @@
   "footX": 143.0,
   "pad": 14,
   "eyes": []
+ },
+ "prop_wall": {
+  "w": 150,
+  "h": 136,
+  "footX": 74.0,
+  "pad": 42,
+  "eyes": []
+ },
+ "prop_bars": {
+  "w": 144,
+  "h": 132,
+  "footX": 72.0,
+  "pad": 40,
+  "eyes": []
+ },
+ "prop_chipmine": {
+  "w": 102,
+  "h": 70,
+  "footX": 61.0,
+  "pad": 23,
+  "eyes": []
+ },
+ "prop_cage": {
+  "w": 151,
+  "h": 138,
+  "footX": 75.0,
+  "pad": 41,
+  "eyes": []
+ },
+ "prop_lamp": {
+  "w": 74,
+  "h": 160,
+  "footX": 35.0,
+  "pad": 22,
+  "eyes": []
+ },
+ "prop_dunbell": {
+  "w": 112,
+  "h": 163,
+  "footX": 55.0,
+  "pad": 32,
+  "eyes": []
+ },
+ "prop_roulette": {
+  "w": 496,
+  "h": 256,
+  "footX": 248.0,
+  "pad": 126,
+  "eyes": []
  }
 }
