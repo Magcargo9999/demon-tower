@@ -65,6 +65,7 @@ var _flashes: Array[Dictionary] = []  # 잠깐 번쩍이는 빛 {pos, col, t, li
 var _zones: Array[Dictionary] = []    # 바닥 장판 {p(규칙 좌표), r, t, life, team}
 var _rows: Array[Dictionary] = []     # 줄 공격이 훑고 가는 빛 {y, team, t}
 var _trails: Array[Dictionary] = []   # 돌진 잔상 {a, b, team, t}
+var _rings: Array[Dictionary] = []   # 퍼지는 소리 고리(벨) {p, t, life, col, r}
 var _expired := {}                    # 시간이 다 돼 사라진 잡몹 id(처치 글자를 띄우지 않음)
 var _decor: Array[UnitView] = []
 var _bat: UnitView
@@ -335,7 +336,7 @@ func _process(delta: float) -> void:
 		_flashes[i]["t"] += dt
 		if _flashes[i]["t"] >= _flashes[i]["life"]:
 			_flashes.remove_at(i)
-	for arr: Array[Dictionary] in [_zones, _rows, _trails]:
+	for arr: Array[Dictionary] in [_zones, _rows, _trails, _rings]:
 		for i in range(arr.size() - 1, -1, -1):
 			arr[i]["t"] += dt
 			if arr[i]["t"] >= float(arr[i].get("life", 0.45)):
@@ -875,8 +876,45 @@ func _effect_event(e: Dictionary, battle: Battle) -> void:
 			_light(p - Vector2(0, 40), T.GOLD_BRIGHT, 0.6, 260.0)
 		"expire":
 			_expired[u.id] = true
+		"bell":   # 벨이 울림: 종이 흔들리고 금빛 소리 고리가 퍼진다
+			var p := _unit_screen(u)
+			if v != null:
+				v.hurt(p + Vector2(30, 0), false, 1.4)
+				v.tint(Color(1.0, 0.85, 0.4), 0.6)
+			_ring(p - Vector2(0, 34), Color(1.0, 0.82, 0.4), 3, 110.0)
+			_light(p - Vector2(0, 30), T.GOLD_BRIGHT, 0.4, 200.0)
+		"closing":  # 마감 벨: 남은 벨이 한꺼번에 울리고 화면 가장자리가 붉게
+			for o in battle.units:
+				if o.alive and o.structure:
+					_ring(_unit_screen(o) - Vector2(0, 34), T.BLOOD_BRIGHT, 2, 90.0)
+			_flash = 0.3
+			_flash_col = Color(0.6, 0.05, 0.05)
+			_desat = maxf(_desat, 0.5)
+			shake(0.35)
+		"phase":  # 보스 페이즈: 멈칫, 붉은 섬광, 큰 고리, 보스가 부풀었다 돌아온다
+			var p := _unit_screen(u)
+			_stop(0.12)
+			_slow = maxf(_slow, 0.35)
+			_focus = p - Vector2(0, 80)
+			_flash = 0.45
+			_flash_col = Color(0.7, 0.08, 0.06)
+			_aberration = 0.01
+			_zoom_v += 0.8
+			shake(0.8)
+			_ring(p - Vector2(0, 50), T.BLOOD_BRIGHT, 4, 220.0)
+			_spawn_fx("summon_enemy", p - Vector2(0, 100), 4.0)
+			_light(p - Vector2(0, 80), T.BLOOD_BRIGHT, 1.0, 420.0)
+			if v != null:
+				v.tint(Color(1.0, 0.3, 0.2), 0.9)
+				v.hop()
 		"ult":
 			_ult_fx(u, str(e["kind"]), battle)
+
+
+## 퍼지는 고리 n겹(소리·충격파). 지름은 r까지.
+func _ring(at: Vector2, col: Color, n: int, r: float) -> void:
+	for i in n:
+		_rings.append({"p": at, "col": col, "r": r, "t": -0.09 * i, "life": 0.55})
 
 
 ## 72악마 궁극기: 시전자에게 빛 기둥과 화면 번쩍임, 종류별로 맞는 쪽 연출.
@@ -1128,6 +1166,14 @@ func _draw_ground(ci: CanvasItem) -> void:
 
 ## 상태 표시: 기절(머리 위 도는 별), 방패(몸을 두른 반투명 테), 가속(옆으로 흐르는 선). 돌진 잔상과 줄 공격 빛도 여기서.
 func _draw_status(ci: CanvasItem) -> void:
+	for rg in _rings:
+		var k: float = rg["t"] / rg["life"]
+		if k < 0.0:
+			continue
+		var rr: float = 10.0 + float(rg["r"]) * ease(k, 0.45)
+		ci.draw_set_transform(rg["p"], 0.0, Vector2(1.0, 0.55))
+		ci.draw_arc(Vector2.ZERO, rr, 0.0, TAU, 40, _a(rg["col"], 0.85 * (1.0 - k)), 4.0 * (1.0 - k) + 1.0, true)
+		ci.draw_set_transform(Vector2.ZERO)
 	for tr in _trails:
 		var k: float = tr["t"] / tr["life"]
 		var col: Color = T.GOLD_BRIGHT if int(tr["team"]) == 0 else T.BLOOD_BRIGHT

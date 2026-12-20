@@ -656,6 +656,32 @@
     }
    ],
    "boss": true
+  },
+  "bell": {
+   "tex": "boss_bell",
+   "face": "right",
+   "h": 62,
+   "pins": []
+  },
+  "guest": {
+   "tex": "guest",
+   "face": "right",
+   "body": "humanoid",
+   "pins": [
+    {
+     "at": [
+      0.88,
+      0.75
+     ],
+     "r": 0.12,
+     "dir": [
+      0,
+      1
+     ],
+     "amp": 0.02,
+     "freq": 2.4
+    }
+   ]
   }
  },
  "decor": {
