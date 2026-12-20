@@ -60,7 +60,8 @@ const FILES := {
 	"summon": ["summon", 0.0, 0.05, ""],
 	"ult": ["ult", 0.0, 0.0, "big"],
 }
-const MUSIC_DB := -11.0
+const MUSIC_DB := 0.0   # 사운드 v0.4: 효과음과의 비율이 파일 안에 들어 있음
+const DUCK_DB := {"ult": 18.0, "jackpot": 14.0, "boss_phase": 12.0, "merge": 9.0, "boss_bell": 8.0}   # 사운드 시안 엔진 값(기본 7)
 
 var on := true:
 	set(v):
@@ -77,6 +78,7 @@ var _music: Array[AudioStreamPlayer] = []
 var _music_now := ""
 var _music_idx := 0
 var _duck := 0.0
+var _duck_db := 7.0
 
 
 func _ready() -> void:
@@ -151,6 +153,9 @@ func play(tone: String) -> void:
 	p.pitch_scale = 1.0 + randf_range(-vary, vary)
 	p.play()
 	if kind == "big":
+		var depth := float(DUCK_DB.get(tone, 7.0))
+		if _duck <= 0.05 or depth >= _duck_db:
+			_duck_db = depth
 		_duck = 1.0
 
 
@@ -182,7 +187,7 @@ func _process(delta: float) -> void:
 	_duck = maxf(0.0, _duck - delta * 1.6)
 	for i in _music.size():
 		var p := _music[i]
-		var target := (MUSIC_DB - 7.0 * _duck) if (i == _music_idx and p.stream != null) else -60.0
+		var target := (MUSIC_DB - _duck_db * _duck) if (i == _music_idx and p.stream != null) else -60.0
 		p.volume_db = move_toward(p.volume_db, target, delta * (40.0 if target > p.volume_db else 55.0))
 		if i != _music_idx and p.playing and p.volume_db <= -59.0:
 			p.stop()
