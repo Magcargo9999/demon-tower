@@ -1,0 +1,149 @@
+{
+ "pages": [
+  {
+   "id": "spade1",
+   "kind": "cards",
+   "suit": "spade",
+   "folio": "I",
+   "title": "기물 · I",
+   "slots": [
+    "goblin",
+    "skeleton",
+    "devil",
+    "bat",
+    "ember",
+    "hobgoblin",
+    "boneknight",
+    "archdevil"
+   ]
+  },
+  {
+   "id": "spade2",
+   "kind": "cards",
+   "suit": "spade",
+   "folio": "II",
+   "title": "기물 · II",
+   "slots": [
+    "vamp",
+    "sheep",
+    "batlord",
+    "ogre",
+    "inferno",
+    "deathknight",
+    "balrog",
+    "roulette"
+   ]
+  },
+  {
+   "id": "spade3",
+   "kind": "cards",
+   "suit": "spade",
+   "folio": "III",
+   "title": "기물 · III",
+   "slots": [
+    "ledger",
+    "boss",
+    "chipg",
+    "dealer",
+    "keeper"
+   ]
+  },
+  {
+   "id": "club1",
+   "kind": "cards",
+   "suit": "club",
+   "folio": "I",
+   "title": "함정 · 설치물",
+   "slots": [
+    "spikes",
+    "wall",
+    "tar",
+    "cage",
+    "altar"
+   ]
+  },
+  {
+   "id": "diamond1",
+   "kind": "cards",
+   "suit": "diamond",
+   "folio": "I",
+   "title": "아이템 · 장비",
+   "slots": [
+    "lead",
+    "plus",
+    "hand",
+    "usury",
+    "upgrade"
+   ]
+  },
+  {
+   "id": "heart1",
+   "kind": "cards",
+   "suit": "heart",
+   "folio": "I",
+   "title": "퍽 · 하우스 룰",
+   "slots": [
+    "prepaid",
+    "regular",
+    "ace",
+    "credit",
+    "banseal",
+    "reserved",
+    "heirloom",
+    "pinseal"
+   ]
+  },
+  {
+   "id": "lx1",
+   "kind": "seals",
+   "from": 1,
+   "title": "왕과 공작 · I–IX",
+   "cards": {
+    "7": "amon",
+    "8": "barbatos",
+    "9": "paimon"
+   }
+  },
+  {
+   "id": "lx10",
+   "kind": "seals",
+   "from": 10,
+   "title": "72악마 · X–XVIII",
+   "cards": {
+    "10": "buer",
+    "15": "eligos"
+   }
+  },
+  {
+   "id": "lx37",
+   "kind": "seals",
+   "from": 37,
+   "title": "72악마 · XXXVII–XLV",
+   "cards": {
+    "39": "malphas"
+   }
+  }
+ ],
+ "spreads": [
+  [
+   "spade1",
+   "spade2"
+  ],
+  [
+   "spade3",
+   "club1"
+  ],
+  [
+   "diamond1",
+   "heart1"
+  ],
+  [
+   "lx1",
+   "lx10"
+  ],
+  [
+   "lx37",
+   null
+  ]
+ ]
+}
