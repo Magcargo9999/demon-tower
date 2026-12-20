@@ -159,7 +159,7 @@ func tick() -> void:
 	last_base = base
 	var win := battle.result == "win"
 	if win:
-		var diff := maxi(0, battle.score[0] - battle.score[1])
+		var diff := 0 if battle.puzzle else maxi(0, battle.score[0] - battle.score[1])  # 퍼즐식엔 킬 점수가 없다
 		last_gold = base + mini(int(r["killDiffMaxGold"]), diff / int(r["killDiffPer"]))
 		if battle.wipe:
 			last_gold += roundi(base * float(r["wipeBonusMult"]))
@@ -195,7 +195,7 @@ func tick() -> void:
 	essence += last_altar
 	# 층을 마치면 하급 유닛 3택 1(유닛이 3종뿐이라 지금은 같은 것이 겹쳐 나올 수 있다).
 	choices.clear()
-	if lives > 0:
+	if lives > 0 and (win or not battle.puzzle):  # 퍼즐식: 전리품은 이겼을 때만
 		var types: Array = Battle.lesser_types()
 		var roll := Rng.new(Rng.mix(_floor_seed(), 0x91f7))
 		for i in int(r["rewardChoices"]):

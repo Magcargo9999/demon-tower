@@ -13,15 +13,17 @@
     "enemyRespawnAddSec": 2,
     "frenzySec": 10,
     "frenzyAtkSpeed": 0.3,
-    "overtimeSec": 20
+    "overtimeSec": 20,
+    "puzzle": true,
+    "_puzzleNote": "퍼즐식 전투(명세 8절, 2026-12-20 사용자 확정): 적·아군 모두 판 중 부활 없음(혼 계약은 다음 판에 돌아옴), 결과는 승리(시간 안에 적 전멸, 보스 층은 보스 처치)와 패배뿐. respawnSec·enemyRespawnAddSec·overtimeSec은 puzzle이 false일 때만 쓴다."
   },
   "run": {
     "floors": 50,
     "enemyBase": 2,
     "enemyMax": 6,
     "enemyEveryFloors": 3,
-    "enemyStartScale": 0.7,
-    "enemyScalePerFloor": 0.08,
+    "enemyStartScale": 0.3,
+    "enemyScalePerFloor": 0.04,
     "earlyHp": [
       1.3,
       1.15,
@@ -57,7 +59,54 @@
     "rewardChoices": 3,
     "floorsPerMap": 10,
     "bossGold": 10,
-    "bossEssence": 3
+    "bossEssence": 3,
+    "enemyCountByMap": [
+      [
+        4,
+        6
+      ],
+      [
+        5,
+        7
+      ],
+      [
+        6,
+        8
+      ],
+      [
+        7,
+        9
+      ],
+      [
+        8,
+        10
+      ]
+    ],
+    "enemyHpMul": 1.4,
+    "enemyAtkMul": 1.0,
+    "elite": {
+      "_note": "정예(명세 8절 초안): 맵 안 4~6층 1명, 7~9층 2명, 체력·공격 배율, 금빛 테.",
+      "oneFrom": 4,
+      "twoFrom": 7,
+      "hpMul": 2.5,
+      "atkMul": 1.2
+    },
+    "hazardsByMap": [
+      "chipmine",
+      "cage",
+      "roulette",
+      "lamp",
+      "dunbell"
+    ],
+    "hazardFromInMap": [
+      2,
+      1,
+      1,
+      1,
+      1
+    ],
+    "hazardMax": 4,
+    "_enemyNote": "적 수는 맵별 [최소, 최대]를 맵 안 1~9층에 고르게 늘림. 명세 초안(체력 ×2.0·공격 ×1.3, 시작 배율 0.7)으로는 봇이 1층부터 거의 져서(승률 1%) 봇 맞춤으로 시작 배율 0.3, 층당 +0.04, 체력 ×1.4, 공격 ×1.0. 봇 60판 1~9층 승률 79~98%."
   },
   "units": {
     "goblin": {
@@ -827,8 +876,8 @@
     },
     "bellboy": {
       "role": "melee",
-      "hp": 5200,
-      "atk": 40,
+      "hp": 3000,
+      "atk": 18,
       "range": 1.2,
       "atkCd": 0.9,
       "move": 1.6,
@@ -883,6 +932,112 @@
       "dmg": "phys",
       "def": 2,
       "res": 2
+    },
+    "chipmine": {
+      "role": "melee",
+      "hp": 60,
+      "atk": 0,
+      "range": 0.0,
+      "atkCd": 99,
+      "move": 0.0,
+      "skill": {
+        "cd": 99,
+        "mult": 1.0
+      },
+      "tier": 0,
+      "minion": true,
+      "structure": true,
+      "hazard": true,
+      "int": 1,
+      "roles": [],
+      "dmg": "phys",
+      "def": 0,
+      "res": 0
+    },
+    "cage": {
+      "role": "melee",
+      "hp": 400,
+      "atk": 0,
+      "range": 0.0,
+      "atkCd": 99,
+      "move": 0.0,
+      "skill": {
+        "cd": 99,
+        "mult": 1.0
+      },
+      "tier": 0,
+      "minion": true,
+      "structure": true,
+      "hazard": true,
+      "int": 1,
+      "roles": [],
+      "dmg": "phys",
+      "def": 0,
+      "res": 0
+    },
+    "roulette": {
+      "role": "melee",
+      "hp": 9999,
+      "atk": 0,
+      "range": 0.0,
+      "atkCd": 99,
+      "move": 0.0,
+      "skill": {
+        "cd": 99,
+        "mult": 1.0
+      },
+      "tier": 0,
+      "minion": true,
+      "structure": true,
+      "hazard": true,
+      "int": 1,
+      "roles": [],
+      "dmg": "phys",
+      "def": 0,
+      "res": 0,
+      "tile": true
+    },
+    "lamp": {
+      "role": "melee",
+      "hp": 200,
+      "atk": 0,
+      "range": 0.0,
+      "atkCd": 99,
+      "move": 0.0,
+      "skill": {
+        "cd": 99,
+        "mult": 1.0
+      },
+      "tier": 0,
+      "minion": true,
+      "structure": true,
+      "hazard": true,
+      "int": 1,
+      "roles": [],
+      "dmg": "phys",
+      "def": 0,
+      "res": 0
+    },
+    "dunbell": {
+      "role": "melee",
+      "hp": 260,
+      "atk": 0,
+      "range": 0.0,
+      "atkCd": 99,
+      "move": 0.0,
+      "skill": {
+        "cd": 99,
+        "mult": 1.0
+      },
+      "tier": 0,
+      "minion": true,
+      "structure": true,
+      "hazard": true,
+      "int": 1,
+      "roles": [],
+      "dmg": "phys",
+      "def": 0,
+      "res": 0
     }
   },
   "pips": {
@@ -926,7 +1081,7 @@
   },
   "yachtRolls": {
     "wipe": 3,
-    "win": 2,
+    "win": 3,
     "lose": 1
   },
   "yacht": {
@@ -1267,7 +1422,11 @@
     "essenceCost": 4,
     "essencePerFloor": 2,
     "_meltNote": "유닛 녹이기(2026-12-20 사용자 확정): 정비 중 언제든, 값은 계승 환산과 같음(하급 금화 1, 중급 정수 1, 상급 정수 2), 72악마는 불가.",
-    "meltEssence": [0, 1, 2],
+    "meltEssence": [
+      0,
+      1,
+      2
+    ],
     "meltGoldLow": 1
   },
   "lineage": {
@@ -1423,14 +1582,13 @@
     "tauntCut": 0.3
   },
   "bosses": {
-    "_note": "10층 보스 규칙(적 설계 문서, 사용자 선택). 1 = 벨보이장(벨 기절 + 손님 입장 + 마감 벨). 수치는 초안. 보스는 부활하지 않고, 쓰러뜨리면 전멸승, 시간이 끝나면 보스 체력을 judgeCut 이상 깎았을 때 판정승(가정).",
-    "timeSec": 90,
-    "judgeCut": 0.5,
+    "_note": "10층 보스 규칙(적 설계 문서, 사용자 선택). 1 = 벨보이장(벨 기절 + 손님 입장 + 마감 벨). 보스는 부활하지 않고 쓰러뜨리면 승리, 120초 안에 못 쓰러뜨리면 패배(명세 8절, 판정 규칙 삭제). 페이즈 주기 −20%(벨 8→6.4초). 체력·공격·호위·손님은 봇 승률 70~80%에 맞춤(체력 3000·공격 18·호위 1·벨마다 손님 2 → 봇 60판 79%).",
+    "timeSec": 120,
     "phaseAt": [
       0.66,
       0.33
     ],
-    "guards": 2,
+    "guards": 1,
     "1": {
       "type": "bellboy",
       "at": [
@@ -1455,14 +1613,41 @@
           5.5
         ]
       ],
-      "ringSec": 8.0,
+      "ringSec": 6.4,
       "warnSec": 1.5,
       "stunSec": 1.0,
       "guestType": "guest",
-      "guestsPerBell": 3,
+      "guestsPerBell": 2,
       "guestMax": 10,
       "closeAfterSec": 20.0,
       "closeWarnSec": 2.0
+    }
+  },
+  "hazards": {
+    "_note": "하우스 함정(명세 8절 초안). 적 편 설치물, 정찰에 보임. dmgMaxHp는 맞은 유닛 최대 체력 비율.",
+    "chipmine": {
+      "trigger": 0.6,
+      "radius": 1.0,
+      "dmgMaxHp": 0.2
+    },
+    "cage": {
+      "coverDist": 1.3,
+      "rangedCut": 0.5
+    },
+    "roulette": {
+      "size": 3,
+      "everySec": 4.0,
+      "warnSec": 1.0,
+      "dmgMaxHp": 0.25
+    },
+    "lamp": {
+      "takenAdd": 0.15
+    },
+    "dunbell": {
+      "everySec": 6.0,
+      "warnSec": 1.0,
+      "radius": 2.0,
+      "stunSec": 0.8
     }
   }
 }
