@@ -1059,7 +1059,7 @@ func _refresh() -> void:
 		_result_title.add_theme_color_override("font_color", T.BLOOD_BRIGHT if kind in ["lose", "over"] else T.GOLD_BRIGHT)
 		var lines: PackedStringArray = [Data.t("result.score", {"a": run.battle.score[0], "b": run.battle.score[1]})]
 		if kind == "over":
-			lines.append(Data.t("result.over.body", {"n": run.floor_no}))
+			lines.append(Data.t("result.over.body", {"map": run.map_no() + 1, "f": (run.floor_no - 1) % int(r["floorsPerMap"]) + 1, "n": run.floor_no}))  # HUD처럼 맵 안 층수로
 		elif kind == "clear":
 			lines.append(Data.t("result.clear.body", {"n": int(r["floors"])}))
 		else:
