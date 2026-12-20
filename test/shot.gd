@@ -216,7 +216,13 @@ func _play() -> void:
 		_expect(_main.run.roster.size() == n0 - 1 and _main.run.essence == me0 + 1 and not _main._tabs.covering(), "녹인 뒤 정수가 안 늘거나 배치로 안 돌아옴")
 		await _shot("2m2-녹이기-뒤")
 	await _click_button(_main._tabs.btn_tabs[2])
-	await _click_button(_main._tabs.btn_buys[0])
+	if _main._tabs.btn_buys.is_empty():  # 설치물은 상점이 아니라 전리품·카드팩으로 얻는다(통합 4970838): 하나 쥐여 준다
+		var cell: Vector2i = _main.run._free_install_cell()
+		_main.run.installs.append({"type": "tower", "c": cell.x, "r": cell.y, "paid": 0})
+		_main.sel_inst = 0
+		_main._refresh()
+	else:
+		await _click_button(_main._tabs.btn_buys[0])
 	_expect(_main.run.installs.size() == 1 and _main.sel_inst == 0, "설치물을 사도 놓이지 않음")
 	await _click_button(_main._tabs.btn_tabs[0])
 	_expect(_main._pop.visible and _main.btn_contract.visible, "설치물을 골랐는데 말풍선에 팔기 버튼이 없음")
