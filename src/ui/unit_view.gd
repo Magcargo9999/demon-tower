@@ -150,6 +150,12 @@ func hurt(from: Vector2, strong: bool, melee_k: float = 1.0) -> void:
 	_qv += (9.0 if strong else 5.0) * melee_k
 
 
+## 잠깐 색을 입힌다(화상·회복).
+func tint(col: Color, amount: float) -> void:
+	_flash = maxf(_flash, amount)
+	_flash_col = col
+
+
 func die(gone: bool) -> void:
 	_dissolve_to = 1.0
 	_dissolve_speed = 1.5 if gone else 2.4
