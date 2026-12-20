@@ -4,6 +4,7 @@
   python tools/build.py                  현재 버전으로 검증 + 내보내기
   python tools/build.py --bump "바뀐 것"   끝자리를 하나 올리고 CHANGELOG에 한 줄 남긴 뒤 같은 일
   python tools/build.py --no-shots       스크린샷 검증을 건너뜀(화면을 띄울 수 없는 환경)
+  python tools/build.py --no-sync        밸런스 원본을 다시 옮기지 않음(규칙은 그대로 두고 화면만 바꾼 판)
 
 순서: 이름·버전 맞춤 → 임포트 → 규칙 검증과 봇 → 스크린샷 검증 → 수치표 → 웹·윈도우 내보내기
 만드는 것
@@ -83,7 +84,7 @@ def main():
             sys.exit('사용법: python tools/build.py --bump "바뀐 것 한 줄"')
         bump(args[1])
     src = Path("/mnt/project-files/balance/balance.json")
-    if src.exists():  # 밸런스 담당의 최신 경제 값을 먼저 옮긴다(없는 환경에서는 건너뜀)
+    if src.exists() and "--no-sync" not in args:  # 밸런스 담당의 최신 경제 값을 먼저 옮긴다(없는 환경에서는 건너뜀)
         run([sys.executable, "tools/sync_balance.py", str(src)])
     meta = load("meta")
     sync_project(meta)

@@ -1,0 +1,135 @@
+{
+ "slash_ally": {
+  "frames": 6,
+  "w": 48,
+  "h": 48,
+  "fps": 30,
+  "loop": false
+ },
+ "thrust_ally": {
+  "frames": 5,
+  "w": 64,
+  "h": 16,
+  "fps": 30,
+  "loop": false
+ },
+ "spark_ally": {
+  "frames": 5,
+  "w": 32,
+  "h": 32,
+  "fps": 30,
+  "loop": false
+ },
+ "boom_ally": {
+  "frames": 8,
+  "w": 64,
+  "h": 64,
+  "fps": 24,
+  "loop": false
+ },
+ "bolt_ally": {
+  "frames": 4,
+  "w": 32,
+  "h": 16,
+  "fps": 16,
+  "loop": true
+ },
+ "summon_ally": {
+  "frames": 9,
+  "w": 32,
+  "h": 64,
+  "fps": 18,
+  "loop": false
+ },
+ "aura_ally": {
+  "frames": 8,
+  "w": 48,
+  "h": 32,
+  "fps": 20,
+  "loop": false
+ },
+ "slash_enemy": {
+  "frames": 6,
+  "w": 48,
+  "h": 48,
+  "fps": 30,
+  "loop": false
+ },
+ "thrust_enemy": {
+  "frames": 5,
+  "w": 64,
+  "h": 16,
+  "fps": 30,
+  "loop": false
+ },
+ "spark_enemy": {
+  "frames": 5,
+  "w": 32,
+  "h": 32,
+  "fps": 30,
+  "loop": false
+ },
+ "boom_enemy": {
+  "frames": 8,
+  "w": 64,
+  "h": 64,
+  "fps": 24,
+  "loop": false
+ },
+ "bolt_enemy": {
+  "frames": 4,
+  "w": 32,
+  "h": 16,
+  "fps": 16,
+  "loop": true
+ },
+ "summon_enemy": {
+  "frames": 9,
+  "w": 32,
+  "h": 64,
+  "fps": 18,
+  "loop": false
+ },
+ "aura_enemy": {
+  "frames": 8,
+  "w": 48,
+  "h": 32,
+  "fps": 20,
+  "loop": false
+ },
+ "poof": {
+  "frames": 8,
+  "w": 48,
+  "h": 48,
+  "fps": 16,
+  "loop": false
+ },
+ "soul": {
+  "frames": 8,
+  "w": 16,
+  "h": 32,
+  "fps": 14,
+  "loop": false
+ },
+ "flame": {
+  "frames": 6,
+  "w": 16,
+  "h": 24,
+  "fps": 12,
+  "loop": true
+ },
+ "ember": {
+  "frames": 4,
+  "w": 4,
+  "h": 4,
+  "fps": 8,
+  "loop": true
+ },
+ "coin": {
+  "frames": 6,
+  "w": 12,
+  "h": 12,
+  "fps": 12,
+  "loop": true
+ }
+}

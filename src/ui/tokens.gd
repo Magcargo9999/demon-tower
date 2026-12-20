@@ -48,7 +48,11 @@ static func box(bg: Color, border: Color, border_px: int = 1) -> StyleBoxFlat:
 	sb.bg_color = bg
 	sb.border_color = border
 	sb.set_border_width_all(border_px)
-	sb.anti_aliasing = false
+	sb.set_corner_radius_all(3)
+	sb.anti_aliasing = true
+	if bg.a > 0.5 and bg.v < 0.16:  # 어두운 패널은 전장 위에 살짝 떠 보이게 그림자를 깐다
+		sb.shadow_color = Color(0, 0, 0, 0.4)
+		sb.shadow_size = 8
 	return sb
 
 

@@ -125,13 +125,18 @@ func _play() -> void:
 	_expect(_main.run.installs[0]["c"] == 3 and _main.run.installs[0]["r"] == 5, "설치물을 눌러 옮기지 못함")
 	await _click_button(_main.btn_fight)
 	_expect(_main.state()["phase"] == "battle", "전투 시작 버튼이 눌리지 않음")
-	await create_timer(3.0).timeout
-	await _shot("3-전투")
+	# 전투 시간으로 기다린다(실제 시간으로 기다리면 느린 기계에서 1층이 먼저 끝나 결과 창이 버튼을 가린다).
+	var waited0 := 0
+	while _main.state()["phase"] == "battle" and _main.run.battle.time_left() > 58.4 and waited0 < 600:
+		await process_frame
+		waited0 += 1
 	await _click_button(_main.btn_pause)
 	_expect(_main.paused, "멈춤 버튼이 눌리지 않음")
-	await _click_button(_main.btn_pause)
+	await _shot("3-전투")
 	await _click_button(_main.btn_speeds[2])
 	_expect(_main.speed_idx == 2, "배속 버튼이 눌리지 않음")
+	await _click_button(_main.btn_pause)
+	_expect(not _main.paused, "멈춤을 풀지 못함")
 	_main.debug_speed = 4.0  # 검증 시간을 줄이려고 더 빨리 돌린다
 
 	# 한 판이 끝날 때까지(패배 또는 완주) 계속 진행한다.

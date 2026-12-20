@@ -12,6 +12,10 @@
 | 버전 올리고 같은 일 | `python tools/build.py --bump "바뀐 것 한 줄"` |
 | 규칙 검증과 봇만 | `godot --headless --path . --script res://test/verify.gd -- 3000` |
 | 웹판이 브라우저에서 열리는지 | `node test/web.js` |
+| 원화 다듬기(배경 제거·노멀맵) | `python tools/process_art.py` (원본은 `assets/raw/units`, 종류별 설정은 `data/art.json`) |
+| 배경·설치물·앞 관람석·주사위·픽셀 FX 다시 그리기 | `python tools/make_bg.py`, `make_props.py`, `make_dice.py`, `make_fx.py` (시드 고정, 필요 패키지: numpy, opencv-python, scipy) |
+| 소리 시안 가져오기 | `python tools/sync_audio.py` (`/mnt/project-files/sound/v0.2/wav` → `assets/audio/*.ogg`, ffmpeg 필요) |
+| 빠른 화면 확인(개발용) | `xvfb-run -a godot --path <절대경로> --rendering-driver opengl3 --audio-driver Dummy --script res://test/peek.gd -- --seed=7 --only=battle` |
 | 직접 실행 | `godot --path .` (디버그 패널과 시드 고정: `godot --path . -- --seed=7 --debug`) |
 
 빌드 순서: `tools/build.py` 통과 → `node test/web.js` 통과 → 커밋 → 푸시.
@@ -27,7 +31,10 @@ data/strings.json     화면 문구는 여기에만 둔다(대사 시트의 키�
 src/data.gd           위 JSON을 읽는 곳, 문구 꺼내기 t()
 src/logic/            화면을 모르는 규칙 코드: rng.gd(시드 난수), battle.gd(전투), run.gd(등반)
 src/ui/               tokens.gd(색·글꼴·간격), main.gd(화면 흐름), arena.gd(쿼터뷰 전장), main.tscn
-src/sound/sfx.gd      효과음
+                      art.gd(그림 읽기), unit_view.gd(원화 한 장을 움직이는 유닛), fx.gd(픽셀 FX 재생), dice3d.gd(입체 주사위)
+                      shaders/ unit(움직임·조명·피격·소멸), shadow, post(블룸·색 보정·비네트), fog
+src/sound/sfx.gd      효과음과 음악(assets/audio에 파일이 있으면 그것을, 없으면 합성음)
+data/art.json         유닛 종류 ↔ 원화 파일, 화면 키, 눈 위치, 흔들리는 부위. arena.json·fx.json·props.json·art_sizes.json은 도구가 만든다
 test/                 verify.gd(규칙 검증), bot.gd(시뮬 봇), shot.gd(스크린샷), web.js(웹판 확인), report.md(봇 리포트)
 tools/                build.py, setup_godot.sh. 그림 후처리 도구도 여기에 둔다
 assets/fonts          나눔명조, 나눔고딕(OFL). assets/raw는 받은 원본 그림, assets/processed는 후처리한 그림
@@ -43,4 +50,6 @@ proto-html/           HTML판 v.0.01. 규칙을 빨리 실험해 볼 때만 쓴�
 - 시드 고정과 디버그 패널: 웹은 주소 뒤에 `?seed=7&debug`, 실행 파일은 `-- --seed=7 --debug`. 게임 중 F3으로도 디버그 패널을 여닫는다.
 - 수치는 `balance.json`만, 문구는 `strings.json`만, 색·글꼴은 `tokens.gd`만 고친다. `design/수치표.md`는 빌드가 만든다.
 - 봇은 막힘과 오류만 찾는다. 재미와 난이도는 사람이 직접 해 보고 판정한다.
-- 화면은 지금 코드로 조립한다(`main.gd`). 그림이 들어오면 유닛은 `AnimatedSprite2D` + `SpriteFrames`로 바꾼다.
+- 화면은 코드로 조립한다(`main.gd`). 유닛은 원화 한 장을 셰이더로 움직인다(`unit_view.gd`). 부위별로 나눈 그림이 오면 뼈대 방식으로 바꿀 수 있다.
+- 원화의 색과 형태는 바꾸지 않는다. 조명은 원화보다 밝아지지 않게 눌러 두었다(`unit.gdshader`).
+- 전장 연출은 규칙 코드를 건드리지 않는다. `arena.gd`가 전투 이벤트(hit·death 등)를 받아 화면으로만 바꾼다.

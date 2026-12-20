@@ -4,3 +4,5 @@ __pycache__/
 .godot/
 dist/
 docs/
+test/peek/
+assets/raw/units/

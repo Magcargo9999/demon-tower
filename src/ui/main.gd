@@ -10,6 +10,8 @@ const Arena := preload("res://src/ui/arena.gd")
 const Sfx := preload("res://src/sound/sfx.gd")
 const Yacht := preload("res://src/logic/yacht.gd")
 const Battle := preload("res://src/logic/battle.gd")
+const Art := preload("res://src/ui/art.gd")
+const Dice3D := preload("res://src/ui/dice3d.gd")
 
 const SPEEDS := [1, 2, 4]
 
@@ -19,31 +21,26 @@ class Mark:
 	extends Control
 	var role := "melee"
 	var text := ""
+	var kind := ""
 	var enemy := false
 	var pip := 0
 	var pip2 := 0
 
 	func _draw() -> void:
+		# 둥근 먹빛 바탕 + 편 색 테두리 위에 원화 초상. 그림이 없는 종류만 옛 글자 표식을 쓴다.
 		var c := size / 2.0
-		var fill := T.BLOOD if enemy else T.BONE
 		var edge := T.BLOOD_BRIGHT if enemy else T.GOLD
-		if role == "melee":
-			var sb := T.box(fill, edge, 2)
-			sb.set_corner_radius_all(8)
-			sb.anti_aliasing = true
-			draw_style_box(sb, Rect2(Vector2.ZERO, size))
-		elif role == "mid":
-			var pts: PackedVector2Array = [Vector2(c.x, 0), Vector2(size.x, c.y), Vector2(c.x, size.y), Vector2(0, c.y)]
-			draw_colored_polygon(pts, fill)
-			pts.append(pts[0])
-			draw_polyline(pts, edge, 2.0, true)
+		var sb := T.box(Color(T.INK, 0.95), edge, 2)
+		sb.set_corner_radius_all(int(size.x * 0.5))
+		sb.shadow_size = 0
+		draw_style_box(sb, Rect2(Vector2.ZERO, size))
+		if Art.has(kind):
+			Art.draw_portrait(self, kind, Rect2(Vector2(-3, -5), size + Vector2(6, 8)), enemy)
 		else:
-			draw_circle(c, c.x, fill)
-			draw_arc(c, c.x - 1.0, 0.0, TAU, 32, edge, 2.0, true)
-		var font := T.FONT_TITLE
-		var fs := 17 if size.x >= 38 else 15
-		var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-		draw_string(font, Vector2(c.x - w / 2.0, c.y + (font.get_ascent(fs) - font.get_descent(fs)) / 2.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, T.BONE if enemy else T.INK)
+			var font := T.FONT_TITLE
+			var fs := 17 if size.x >= 38 else 15
+			var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+			draw_string(font, Vector2(c.x - w / 2.0, c.y + (font.get_ascent(fs) - font.get_descent(fs)) / 2.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, T.BONE)
 		if pip > 0:
 			T.draw_pip(self, Vector2(size.x - 4, -4), pip, 9.0)
 		if pip2 > 0:
@@ -51,13 +48,72 @@ class Mark:
 
 
 
+## 결과 창의 유닛 그림(테 없이 크게).
+class Portrait:
+	extends Control
+	var kind := ""
+	var pip := 0
+
+	func _draw() -> void:
+		draw_set_transform(Vector2(size.x * 0.5, size.y - 3.0), 0.0, Vector2(1.0, 0.32))
+		draw_circle(Vector2.ZERO, size.x * 0.36, Color(0, 0, 0, 0.35))
+		draw_set_transform(Vector2.ZERO)
+		Art.draw_portrait(self, kind, Rect2(Vector2.ZERO, size))
+		if pip > 0:
+			T.draw_pip(self, Vector2(size.x + 8, 8), pip, 10.0)
+
+
+## 승리 창 뒤에서 천천히 도는 금빛 살. 전멸 승리일수록 밝다.
+class Rays:
+	extends Control
+	var power := 0.0
+	var color := Color(1, 1, 1)
+	var _t := 0.0
+
+	func _process(delta: float) -> void:
+		if not is_visible_in_tree() or power <= 0.0:
+			return
+		_t += delta
+		queue_redraw()
+
+	func _draw() -> void:
+		if power <= 0.0:
+			return
+		var n := 16
+		var grow := minf(1.0, _t * 3.0)
+		for i in n:
+			var a := TAU * i / n + _t * 0.22
+			var w := 0.085 + 0.03 * sin(_t * 1.7 + i * 1.9)
+			var len := (560.0 + 70.0 * sin(_t * 1.3 + i * 2.7)) * grow
+			var pts: PackedVector2Array = [Vector2.ZERO, Vector2.from_angle(a - w) * len, Vector2.from_angle(a + w) * len]
+			var cols: PackedColorArray = [Color(color, 0.2 * power), Color(color, 0.0), Color(color, 0.0)]
+			draw_polygon(pts, cols)
+
+	func burst(p: float, c: Color) -> void:
+		if not is_equal_approx(p, power) or c != color:
+			_t = 0.0
+		power = p
+		color = c
+		queue_redraw()
+
+
 ## 상점 카드의 설치물 표식: 전장과 같은 납작한 마름모.
 class InstMark:
 	extends Control
 	var text := ""
+	var kind := ""
 
 	func _draw() -> void:
 		var c := size / 2.0
+		var path := "res://assets/processed/props/%s.png" % kind
+		if kind != "" and ResourceLoader.exists(path):
+			# 전장에 놓이는 그림 그대로(그림 안의 빈 여백은 잘라 낸다)
+			var t := Art.tex("props/" + kind)
+			var src := Rect2(Vector2(20, 56), Vector2(200, 190))
+			var k := minf((size.x + 12.0) / src.size.x, (size.y + 12.0) / src.size.y)
+			var sz := src.size * k
+			draw_texture_rect_region(t, Rect2(c - sz / 2.0, sz), src)
+			return
 		var pts: PackedVector2Array = [Vector2(c.x, c.y - size.y * 0.3), Vector2(size.x, c.y), Vector2(c.x, c.y + size.y * 0.3), Vector2(0, c.y)]
 		draw_colored_polygon(pts, Color(T.GOLD, 0.6))
 		pts.append(pts[0])
@@ -102,6 +158,9 @@ var _gold: Label
 var _timer_fill: ColorRect
 var _ver: Label
 var _result_title: Label
+var _result_panel: Control
+var _rays: Rays
+var _result_was := false
 var _result_body: Label
 var btn_start: Button
 var btn_fight: Button
@@ -112,6 +171,7 @@ var _choice_row: HBoxContainer
 var _choice := -1
 var _yl: Control
 var _dice: Array = []
+var _dice3d: Dice3D
 var _held_tags: Array[Label] = []
 var _rows: Array[Dictionary] = []
 var _stop_title: Label
@@ -232,8 +292,6 @@ func _gradient(colors: PackedColorArray, radial: bool) -> TextureRect:
 
 
 func _build() -> void:
-	add_child(_gradient([T.INK_2, T.INK], true))
-
 	_arena = Arena.new()
 	_arena.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_arena.gui_input.connect(_on_arena_input)
@@ -254,7 +312,8 @@ func _build() -> void:
 
 func _build_title() -> void:
 	_title = _layer(true)
-	var veil := _gradient([Color(T.INK, 0.94), Color(T.INK, 0.7), Color(T.INK, 0.0)], false)
+	var veil := _gradient([Color(T.INK, 0.93), Color(T.INK, 0.0)], false)
+	(veil.texture as GradientTexture2D).gradient.offsets = PackedFloat32Array([0.0, 0.46])
 	_title.add_child(veil)
 	_label(_title, Data.t("title.eyebrow"), T.spaced(T.FONT_BODY, 7), 14, T.GOLD, Vector2(96, 232))
 	_rect(_title, T.GOLD, Vector2(96, 268), Vector2(1, 92))
@@ -271,6 +330,12 @@ func _build_title() -> void:
 
 func _build_game() -> void:
 	_game = _layer(false)
+	var shade := _gradient([Color(T.INK, 0.92), Color(T.INK, 0.0)], false)
+	(shade.texture as GradientTexture2D).fill_from = Vector2(0.5, 0.0)
+	(shade.texture as GradientTexture2D).fill_to = Vector2(0.5, 1.0)
+	shade.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	shade.size = Vector2(1280, 150)
+	_game.add_child(shade)
 
 	# 위쪽 정보 줄: 층, 목숨, 금화 / (전투 중) 킬 점수와 남은 시간 / 소리
 	var left := HBoxContainer.new()
@@ -390,7 +455,7 @@ func _build_game() -> void:
 				_sfx.play("click")
 			sel_inst = -1
 		elif run.contract(selected):
-			_sfx.play("win")
+			_sfx.play("contract")
 		_refresh())
 	_shop = Control.new()  # 아래 줄의 가방 자리(와이어프레임 v0.3). 전장 위에는 두지 않는다
 	_shop.position = Vector2(672, 600)
@@ -443,12 +508,18 @@ func _build_game() -> void:
 	_result.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_result.visible = false
 	_game.add_child(_result)
+	_rays = Rays.new()
+	_rays.position = Vector2(640, 250)
+	_rays.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_result.add_child(_rays)
 	var panel := PanelContainer.new()
+	_result_panel = panel
 	var psb := T.box(T.INK_2, T.GOLD)
 	psb.set_content_margin_all(24)
 	panel.add_theme_stylebox_override("panel", psb)
-	panel.position = Vector2(400, 150)
-	panel.size = Vector2(480, 400)
+	panel.position = Vector2(400, 96)
+	panel.size = Vector2(480, 460)
+	panel.pivot_offset = Vector2(240, 230)
 	_result.add_child(panel)
 	var col := VBoxContainer.new()
 	col.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -549,8 +620,9 @@ func _unit_card(parent: Node, rect: Rect2, type: String, lit: bool, pip: int = 0
 	var mark := Mark.new()
 	mark.role = role
 	mark.text = Data.t("unit.%s.mark" % type)
-	mark.position = Vector2(10, 16)
-	mark.size = Vector2(38, 38)
+	mark.kind = type
+	mark.position = Vector2(7, 12)
+	mark.size = Vector2(44, 44)
 	mark.pip = pip
 	mark.pip2 = pip2
 	mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -574,6 +646,7 @@ func _build_info() -> void:
 			var mark := Mark.new()
 			mark.role = Data.balance()["units"][type]["role"]
 			mark.text = Data.t("unit.%s.mark" % type)
+			mark.kind = type
 			mark.enemy = true
 			mark.position = Vector2(14 + i * 42, 118)
 			mark.size = Vector2(34, 34)
@@ -615,6 +688,7 @@ func _build_shop() -> void:
 		_shop.add_child(card)
 		var mark := InstMark.new()
 		mark.text = Data.t("inst.%s.mark" % type)
+		mark.kind = type
 		mark.position = Vector2(8, 14)
 		mark.size = Vector2(40, 40)
 		mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -640,7 +714,7 @@ func _build_shop() -> void:
 		b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		b.pressed.connect(func() -> void:
 			if run.buy(i):
-				_sfx.play("click")
+				_sfx.play("coin")
 				sel_inst = run.installs.size() - 1
 				selected = -1
 			_refresh())
@@ -811,6 +885,7 @@ func _show_title() -> void:
 	_arena.queue_redraw()
 	_ver.text = "v." + Data.meta()["version"]
 	_ver.position = Vector2(868, 698)
+	_sfx.music("calm")
 
 
 func _new_seed() -> int:
@@ -860,6 +935,7 @@ func _refresh() -> void:
 	_ver.position = Vector2(848, 576)
 
 	var yacht_on := run.phase == "yacht"
+	_sfx.music("casino" if yacht_on else ("battle" if run.phase == "battle" else "calm"))
 	_score.visible = not deploy and not yacht_on
 	_info.visible = not yacht_on
 	btn_fight.visible = deploy
@@ -932,6 +1008,15 @@ func _refresh() -> void:
 		btn_result.text = Data.t("result.toYacht") if kind in ["wipe", "win", "lose"] else Data.t("result.%s.btn" % kind)
 		_build_choices()
 		btn_result.disabled = run.can_take() and _choice < 0
+		_rays.burst(1.0 if kind in ["wipe", "clear"] else (0.5 if kind == "win" else 0.0), T.GOLD_BRIGHT)
+		if not _result_was:
+			# 창이 툭 튀어나온다
+			_result_panel.scale = Vector2(0.86, 0.86)
+			_result_panel.modulate.a = 0.0
+			var tw := create_tween().set_parallel(true)
+			tw.tween_property(_result_panel, "scale", Vector2.ONE, 0.32).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			tw.tween_property(_result_panel, "modulate:a", 1.0, 0.14)
+	_result_was = ended
 	_arena.selected = selected
 	_arena.queue_redraw()
 
@@ -962,11 +1047,24 @@ func _build_choices() -> void:
 	for i in run.choices.size():
 		var type: String = run.choices[i]["type"]
 		var b := _button(_choice_row, "small")
-		b.custom_minimum_size = Vector2(136, 64)
+		b.custom_minimum_size = Vector2(136, 142)
+		for st: String in ["normal", "hover", "pressed", "disabled", "focus"]:
+			var sb := b.get_theme_stylebox(st).duplicate() as StyleBox
+			sb.content_margin_top = 92.0
+			b.add_theme_stylebox_override(st, sb)
+		var pt := Portrait.new()
+		pt.kind = type
+		pt.pip = int(run.choices[i]["pip"])
+		pt.position = Vector2(24, 8)
+		pt.size = Vector2(88, 84)
+		pt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(pt)
 		b.text = Data.t("result.choice", {"name": Data.t("unit.%s.name" % type), "pip": "%d %s" % [run.choices[i]["pip"], Data.t("pip.%d" % run.choices[i]["pip"])], "role": Data.t("role." + Data.balance()["units"][type]["role"])})
 		if i == _choice:
 			for st: String in ["normal", "hover", "pressed"]:
-				b.add_theme_stylebox_override(st, T.box(T.GOLD, T.GOLD_BRIGHT))
+				var on := T.box(Color(T.GOLD, 0.9), T.GOLD_BRIGHT, 2)
+				on.content_margin_top = 92.0
+				b.add_theme_stylebox_override(st, on)
 			for fc: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
 				b.add_theme_color_override(fc, T.INK)
 		b.pressed.connect(func() -> void:
@@ -1017,6 +1115,7 @@ class Die:
 	extends Control
 	var value := 0
 	var held := false
+	var flat := false
 	signal toggled_die
 
 	func _gui_input(e: InputEvent) -> void:
@@ -1024,6 +1123,8 @@ class Die:
 			toggled_die.emit()
 
 	func _draw() -> void:
+		if not flat:   # 입체 주사위(dice3d.gd)가 대신 그린다. 이 컨트롤은 눌리는 자리만 맡는다
+			return
 		var sb := T.box(T.BONE if value > 0 else T.INK_2, T.GOLD_BRIGHT if held else T.STONE_2, 4 if held else 2)
 		sb.set_corner_radius_all(14)
 		sb.anti_aliasing = true
@@ -1049,13 +1150,30 @@ func _build_yacht() -> void:
 	_game.add_child(_yl)
 	_label(_yl, Data.t("yacht.title"), T.FONT_TITLE, 24, T.BONE, Vector2(330, 18))
 	_label(_yl, Data.t("yacht.sub"), T.FONT_BODY, 13, T.BONE_DIM, Vector2(330, 54))
+	# 주사위 받침: 입체 주사위가 구르는 붉은 펠트 판
+	var tray := Panel.new()
+	tray.add_theme_stylebox_override("panel", T.box(T.INK, T.GOLD, 2))
+	tray.position = Vector2(318, 76)
+	tray.size = Vector2(548, 152)
+	tray.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_yl.add_child(tray)
+	_dice3d = Dice3D.new()
+	_dice3d.position = Vector2(2, 2)
+	_dice3d.size = Vector2(544, 148)
+	for i in 5:
+		_dice3d.centers.append(Vector2(330 + 46 + i * 108, 100 + 46) - tray.position - _dice3d.position)
+	tray.add_child(_dice3d)
+	_dice3d.landed.connect(func(_i: int) -> void: _sfx.play("dice"))
+	_dice3d.settled.connect(func() -> void:
+		if run != null and run.phase == "yacht":
+			_refresh())
 	for i in 5:
 		var die := Die.new()
 		die.size = Vector2(92, 92)
 		die.position = Vector2(330 + i * 108, 100)
 		die.toggled_die.connect(func() -> void:
 			if run.phase == "yacht" and run.yacht.toggle(i):
-				_sfx.play("click")
+				_sfx.play("hold")
 				_refresh())
 		_yl.add_child(die)
 		_dice.append(die)
@@ -1066,15 +1184,19 @@ func _build_yacht() -> void:
 	btn_roll = _button(_yl, "primary", Vector2(330, 236))
 	btn_roll.custom_minimum_size = Vector2(300, 60)
 	btn_roll.pressed.connect(func() -> void:
+		var held_before: Array = run.yacht.held.duplicate() if run != null and run.yacht != null else []
 		if run.yacht_roll():
-			_sfx.play("skill")
+			_sfx.play("roll")
+			_dice3d.roll(run.yacht.dice, held_before)
 			_refresh())
 	btn_take = _button(_yl, "small", Vector2(646, 236))
 	btn_take.custom_minimum_size = Vector2(208, 60)
 	btn_take.text = Data.t("yacht.take")
 	btn_take.pressed.connect(func() -> void:
+		var kind_taken := run.yacht.kind() if run != null and run.yacht != null else "none"
+		var bet_taken := run.yacht.bet if run != null and run.yacht != null else 0
 		if run.yacht_take():
-			_sfx.play("win")
+			_sfx.play("jackpot" if (bet_taken > 0 and float(Data.balance()["yacht"]["jackpot"].get(kind_taken, 0)) >= 1.0) else ("coin" if kind_taken == "none" else "chips"))
 			_arena.reset()
 			_refresh())
 	var stop := Panel.new()
@@ -1157,7 +1279,7 @@ func _build_yacht() -> void:
 
 func _bet(step: int) -> void:
 	if run.phase == "yacht" and run.yacht.set_bet(run.yacht.bet + step, run.gold):
-		_sfx.play("click")
+		_sfx.play("chips")
 		_refresh()
 
 
@@ -1167,10 +1289,11 @@ func _refresh_yacht() -> void:
 	if not on:
 		return
 	var y := run.yacht
+	_dice3d.sync(y.dice, y.held, y.rolled > 0)
+	var rolling := _dice3d.is_rolling()   # 구르는 동안에는 결과 글자를 숨긴다
 	for i in 5:
 		_dice[i].value = y.dice[i] if y.rolled > 0 else 0
 		_dice[i].held = y.held[i]
-		_dice[i].position.y = 84.0 if y.held[i] else 100.0
 		_held_tags[i].visible = y.held[i]
 		_dice[i].queue_redraw()
 	btn_roll.disabled = not y.can_roll()
@@ -1179,6 +1302,9 @@ func _refresh_yacht() -> void:
 	var p := run.yacht_preview()
 	if y.rolled == 0:
 		_stop_title.text = Data.t("yacht.notRolled")
+		_stop_body.text = ""
+	elif rolling:
+		_stop_title.text = "…"
 		_stop_body.text = ""
 	else:
 		var kind: String = p["kind"]
@@ -1204,8 +1330,8 @@ func _refresh_yacht() -> void:
 	var kind_now := y.kind()
 	for r in _rows:
 		var k: String = r["kind"]
-		var done := y.rolled > 0 and kind_now == k
-		var near := y.rolled > 0 and y.can_roll() and Yacht.near(y.dice, k)
+		var done := y.rolled > 0 and kind_now == k and not rolling
+		var near := y.rolled > 0 and y.can_roll() and Yacht.near(y.dice, k) and not rolling
 		(r["panel"] as Panel).add_theme_stylebox_override("panel", T.box(T.GOLD if done else T.INK, T.GOLD_BRIGHT if (done or near) else T.STONE_2, 2 if near else 1))
 		(r["state"] as Label).text = Data.t("yacht.done") if done else (Data.t("yacht.near") if near else "")
 		for l in (r["panel"] as Panel).get_children():
@@ -1333,7 +1459,7 @@ func _refresh_merge() -> void:
 	btn_merge_ok.disabled = p["pip"] == 0
 	btn_merge_ok.pressed.connect(func() -> void:
 		if run.merge(merge_a, merge_b, merge_keep):
-			_sfx.play("win")
+			_sfx.play("merge")
 		selected = -1
 		_close_merge()
 		_refresh())
@@ -1432,22 +1558,28 @@ func _process(delta: float) -> void:
 	if run.phase == "battle" and not paused:
 		var b: Dictionary = Data.balance()["battle"]
 		var tick_len := 1.0 / float(b["tickRate"])
-		_acc += minf(delta, 0.1) * SPEEDS[speed_idx] * debug_speed
+		_arena.time_scale = float(SPEEDS[speed_idx]) * debug_speed
+		if _arena.hitstop <= 0.0:
+			_acc += minf(delta, 0.1) * SPEEDS[speed_idx] * debug_speed
 		while _acc >= tick_len and run.phase == "battle":
 			_acc -= tick_len
 			run.tick()
 			for e in run.battle.events:
+				_arena.add_event(e, run.battle)
 				if e["type"] == "hit":
-					_arena.add_hit(e, run.battle)
-					_sfx.play("skill" if e["skill"] else "hit")
+					_sfx.play("skill" if e["skill"] else "hit_" + str(Data.balance()["units"][run.battle.units[e["from"]].type]["role"]))
 				elif e["type"] == "trap":
 					_sfx.play("skill")
 				elif e["type"] == "death":
 					_sfx.play("death")
 					_feed_kill(e)
+			if _arena.hitstop > 0.0:  # 큰 타격의 순간 멈춤: 남은 틱은 다음 프레임으로 넘긴다
+				_acc = minf(_acc, tick_len)
+				break
 		_update_battle_hud()
 		if run.phase != "battle":
-			_sfx.play("lose" if run.phase in ["lost", "over"] else "win")
+			_arena.finale("lose" if run.phase in ["lost", "over"] else ("wipe" if run.battle.wipe else "win"))
+			_sfx.play("lose" if run.phase in ["lost", "over"] else ("wipe" if run.battle.wipe else "win"))
 			_refresh()
 	if debug_on:
 		_debug_state.text = Data.t("debug.state", {"seed": run.seed_value, "floor": run.floor_no, "tick": run.battle.tick if run.battle else 0, "phase": run.phase})

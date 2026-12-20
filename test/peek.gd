@@ -1,0 +1,82 @@
+extends SceneTree
+## 빠른 화면 확인(개발용). 한 판을 버튼으로 진행하며 몇 장만 찍는다.
+## xvfb-run -a godot --path <절대경로> --rendering-driver opengl3 --audio-driver Dummy --resolution 1280x720 --script res://test/peek.gd -- --seed=7 [--only=title,deploy,battle,yacht]
+
+var _main: Control
+var _only: PackedStringArray = []
+var _out := "res://test/peek"
+
+
+func _initialize() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--only="):
+			_only = a.get_slice("=", 1).split(",")
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(_out))
+	_main = load("res://src/ui/main.tscn").instantiate()
+	root.add_child(_main)
+	_play()
+
+
+func _frames(n: int) -> void:
+	for i in n:
+		await process_frame
+
+
+func _want(k: String) -> bool:
+	return _only.is_empty() or k in _only
+
+
+func _shot(label: String) -> void:
+	await RenderingServer.frame_post_draw
+	root.get_texture().get_image().save_png(ProjectSettings.globalize_path("%s/%s.png" % [_out, label]))
+	print("찍음: ", label)
+
+
+func _play() -> void:
+	await _frames(40)
+	if _want("title"):
+		await _shot("1-title")
+	_main.start_run()
+	await _frames(30)
+	if _want("deploy"):
+		await _shot("2-deploy")
+	_main.run.gold += 20
+	_main._refresh()
+	for k in 2:
+		if _main.btn_buys.size() > 0 and not _main.btn_buys[0].disabled:
+			_main.btn_buys[0].pressed.emit()
+			await _frames(2)
+	if _want("deploy"):
+		await _shot("2-deploy-props")
+	_main.btn_fight.pressed.emit()
+	for i in 6:
+		await _frames(13)
+		if _want("battle"):
+			await _shot("3-battle-%d" % i)
+	_main.speed_idx = 2
+	var guard := 0
+	while _main.run.phase == "battle" and guard < 4000:
+		await process_frame
+		guard += 1
+	await _frames(4)
+	if _want("battle"):
+		await _shot("4-result")
+	if _main.run.phase in ["won", "lost"]:
+		if _main.btn_choices.size() > 0:
+			_main.btn_choices[0].pressed.emit()
+			await _frames(2)
+		_main.btn_result.pressed.emit()
+		await _frames(20)
+		if _want("yacht"):
+			await _shot("5-yacht-0")
+		if _main.run.phase == "yacht":
+			_main.btn_roll.pressed.emit()
+			print("주사위: ", _main.run.yacht.dice)
+			for i in 5:
+				await _frames(5)
+				if _want("yacht"):
+					await _shot("5-yacht-roll-%d" % i)
+			await _frames(60)
+			if _want("yacht"):
+				await _shot("5-yacht-1")
+	quit()

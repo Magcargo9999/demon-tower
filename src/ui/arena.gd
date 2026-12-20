@@ -1,16 +1,37 @@
 extends Control
-## 쿼터뷰 전장 그리기. 지금은 도형과 글자뿐이고, 그림은 재미 확인 뒤에 얹는다.
-## 역할은 형태로, 편은 색으로 구분한다: 근거리=네모, 중거리=마름모, 원거리=동그라미.
+## 쿼터뷰 전장. 밤의 원형경기장 배경 위에 원화 유닛이 살아 움직인다.
+## 층 구성(아래 → 위): 배경 그림 → 횃불·구경꾼 눈 → 바닥 표시(배치 칸·설치물·발밑 고리) → 유닛(발 위치 순)
+##   → 픽셀 FX → 안개 → 후처리(블룸·색 보정·비네트) → 체력 막대·숫자.
+## 규칙 코드(src/logic)는 건드리지 않는다. 전투 이벤트(hit·death 등)를 받아 화면 연출로만 바꾼다.
 
 const T := preload("res://src/ui/tokens.gd")
 const Data := preload("res://src/data.gd")
 const Run := preload("res://src/logic/run.gd")
 const Battle := preload("res://src/logic/battle.gd")
+const Art := preload("res://src/ui/art.gd")
+const UnitView := preload("res://src/ui/unit_view.gd")
+const Fx := preload("res://src/ui/fx.gd")
+const POST_SHADER := preload("res://src/ui/shaders/post.gdshader")
+const FOG_SHADER := preload("res://src/ui/shaders/fog.gdshader")
 
 const TW := 80.0           # 타일 가로
 const TH := 40.0           # 타일 세로
 const ORIGIN := Vector2(472, 150)  # 전장 (0,0)의 화면 좌표. 왼쪽 버튼과 오른쪽 기둥 사이에 들어간다(와이어프레임 v0.3)
-const BODY := 24.0         # 유닛 몸통 중심의 높이
+const BODY := 24.0         # 유닛 몸통 중심의 높이(끌어 놓기 판정용)
+const PIVOT := Vector2(592, 330)   # 전장 가운데(확대·흔들림의 중심)
+const MAX_LIGHTS := 8
+const TORCH_COL := Vector3(1.0, 0.56, 0.24)
+
+
+## 그리기만 맡는 얇은 층.
+class DrawLayer:
+	extends Node2D
+	var fn: Callable
+
+	func _draw() -> void:
+		if fn.is_valid():
+			fn.call(self)
+
 
 var run: Run = null
 var selected := -1
@@ -19,16 +40,162 @@ var dim := false
 var drag_idx := -1  # 끌고 있는 유닛의 편성 번호
 var sel_inst := -1  # 고른 설치물 번호
 var drag_pos := Vector2.ZERO
+var hitstop := 0.0  # 큰 타격 때 잠깐 멈춤(초). main이 이 동안 전투 틱을 멈춘다
+var time_scale := 1.0  # 전투 배속(연출도 같이 빨라진다)
 
-var _drawn: Dictionary = {}  # 유닛 id → {pos, fade, flash}: 화면용으로 부드럽게 따라가는 값
-var _fx: Array[Dictionary] = []
+var _world: Node2D
+var _ground: DrawLayer
+var _units: Node2D
+var _fxl: Node2D
+var _over: DrawLayer
+var _post: ColorRect
+var _post_mat: ShaderMaterial
+var _fog_mat: ShaderMaterial
+var _glows: Array[Sprite2D] = []
+var _views: Dictionary = {}   # 키 → UnitView
+var _drawn: Dictionary = {}   # 전투 유닛 id → {pos(전장 좌표), lag(체력 잔상), alive}
+var _texts: Array[Dictionary] = []   # 떠오르는 숫자·글자
+var _pending: Array[Dictionary] = []  # 조금 뒤에 터질 타격 {t, fn}
+var _flashes: Array[Dictionary] = []  # 잠깐 번쩍이는 빛 {pos, col, t, life, r}
+var _decor: Array[UnitView] = []
+var _bat: UnitView
+var _time := 0.0
+var _anim := 0.0
+var _trauma := 0.0
+var _zoom := 1.0
+var _zoom_v := 0.0
+var _stop_cool := 0.0
+var _flash := 0.0
+var _flash_col := Color.WHITE
+var _aberration := 0.0
+var _frenzy := 0.0
+var _mode := ""
+var _lpos := PackedVector3Array()
+var _lcol := PackedVector3Array()
+var _ln := 0
 var _box := StyleBoxFlat.new()
+var _fg: Sprite2D
+var _props: Dictionary = {}   # "종류:칸:줄" → Sprite2D
+var _pan := Vector2.ZERO      # 타이틀에서는 무대를 오른쪽으로 밀고 조금 당겨 본다
+var _cam := 1.0
 
 
 func _ready() -> void:
-	_box.set_corner_radius_all(6)
-	_box.set_border_width_all(2)
-	_box.anti_aliasing = true
+	_box.set_corner_radius_all(2)
+	_lpos.resize(MAX_LIGHTS)
+	_lcol.resize(MAX_LIGHTS)
+	RenderingServer.set_default_clear_color(Color(0.035, 0.028, 0.035))
+	_world = Node2D.new()
+	add_child(_world)
+
+	var bg := Sprite2D.new()
+	bg.texture = Art.tex("bg/arena")
+	bg.centered = false
+	bg.scale = Vector2(0.5, 0.5)
+	bg.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	_world.add_child(bg)
+
+	# 횃불: 번지는 빛(가산) + 픽셀 불꽃
+	var grad := Gradient.new()
+	grad.colors = PackedColorArray([Color(1.0, 0.62, 0.28, 0.85), Color(1.0, 0.45, 0.15, 0.25), Color(1.0, 0.4, 0.1, 0.0)])
+	grad.offsets = PackedFloat32Array([0.0, 0.35, 1.0])
+	var gt := GradientTexture2D.new()
+	gt.gradient = grad
+	gt.fill = GradientTexture2D.FILL_RADIAL
+	gt.fill_from = Vector2(0.5, 0.5)
+	gt.fill_to = Vector2(1.0, 0.5)
+	gt.width = 128
+	gt.height = 128
+	var add_mat := CanvasItemMaterial.new()
+	add_mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	for t: Array in Art.arena_meta().get("torches", []):
+		var p := Vector2(float(t[0]), float(t[1]))
+		var g := Sprite2D.new()
+		g.texture = gt
+		g.material = add_mat
+		g.position = p - Vector2(0, 6)
+		g.scale = Vector2(1.5, 1.5)
+		_world.add_child(g)
+		_glows.append(g)
+		var f := Fx.make("flame", p - Vector2(0, 20), 2.0)
+		f.set_meta("keep", true)
+		f._t = float(_glows.size()) * 0.13
+		_world.add_child(f)
+		f.add_to_group("arena_flames")
+		_world.add_child(_embers(p - Vector2(0, 26), 5, Vector2(5, 3), 2.6, Color(1.0, 0.62, 0.22, 0.95)))
+
+	_ground = DrawLayer.new()
+	_ground.fn = _draw_ground
+	_world.add_child(_ground)
+
+	_units = Node2D.new()
+	_units.y_sort_enabled = true
+	_world.add_child(_units)
+
+	_fxl = Node2D.new()
+	_world.add_child(_fxl)
+
+	var fog := ColorRect.new()
+	fog.position = Vector2(0, 180)
+	fog.size = Vector2(1280, 460)
+	fog.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fog_mat = ShaderMaterial.new()
+	_fog_mat.shader = FOG_SHADER
+	fog.material = _fog_mat
+	_world.add_child(fog)
+
+	# 무대 위를 떠다니는 먼지와 불티
+	_world.add_child(_embers(PIVOT + Vector2(0, 40), 26, Vector2(420, 150), 7.0, Color(1.0, 0.8, 0.55, 0.35)))
+
+	# 앞쪽 관람석(구경꾼 뒷모습). 무대보다 가까워서 흔들릴 때 더 크게 움직인다
+	var meta := Art._read("props")
+	_fg = Sprite2D.new()
+	_fg.texture = Art.tex("bg/foreground")
+	_fg.centered = false
+	_fg.scale = Vector2(0.5, 0.5)
+	_fg.position = Vector2(0, 720.0 - float(meta.get("fgHeight", 260)))
+	_fg.set_meta("base", _fg.position)
+	add_child(_fg)
+
+	_post = ColorRect.new()
+	_post.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_post.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_post_mat = ShaderMaterial.new()
+	_post_mat.shader = POST_SHADER
+	_post.material = _post_mat
+	add_child(_post)
+
+	_over = DrawLayer.new()
+	_over.fn = _draw_over
+	add_child(_over)
+
+	_make_decor()
+
+
+## 작은 네모 불티가 천천히 떠오른다(가산 혼합).
+func _embers(at: Vector2, amount: int, area: Vector2, life: float, col: Color) -> CPUParticles2D:
+	var p := CPUParticles2D.new()
+	p.position = at
+	p.amount = amount
+	p.lifetime = life
+	p.preprocess = life
+	p.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+	p.emission_rect_extents = area
+	p.direction = Vector2(0.15, -1)
+	p.spread = 35.0
+	p.gravity = Vector2(0, -6)
+	p.initial_velocity_min = 5.0
+	p.initial_velocity_max = 16.0
+	p.scale_amount_min = 1.5
+	p.scale_amount_max = 2.6
+	var g := Gradient.new()
+	g.colors = PackedColorArray([Color(col, 0.0), col, Color(col.r, col.g * 0.6, col.b * 0.5, col.a * 0.6), Color(col, 0.0)])
+	g.offsets = PackedFloat32Array([0.0, 0.15, 0.7, 1.0])
+	p.color_ramp = g
+	var m := CanvasItemMaterial.new()
+	m.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	p.material = m
+	return p
 
 
 static func to_screen(x: float, y: float) -> Vector2:
@@ -48,50 +215,310 @@ static func cell_at(p: Vector2) -> Vector2i:
 
 func reset() -> void:
 	_drawn.clear()
-	_fx.clear()
-	queue_redraw()
+	_texts.clear()
+	_pending.clear()
+	_flashes.clear()
+	hitstop = 0.0
+	_trauma = 0.0
+	for k: String in _views.keys():
+		(_views[k] as UnitView).queue_free()
+	_views.clear()
+	for f in _fxl.get_children():
+		f.queue_free()
+	_ground.queue_redraw()
+	_over.queue_redraw()
 
+
+# ---------------------------------------------------------------- 구경꾼
+
+func _make_decor() -> void:
+	# 무대 밖 통로에 선 구경꾼 악마들. 규칙과는 무관한 분위기 요소다.
+	for d: Array in [["bagpiper", -1.2, 6.6, 1.0], ["ember_lamb", -1.5, 0.9, 1.0], ["furball", 6.6, -1.7, -1.0]]:
+		if not Art.has(d[0]):
+			continue
+		var v := UnitView.new()
+		_units.add_child(v)
+		v.setup(d[0], -1)
+		v.facing = d[3]
+		v.position = to_screen(d[1], d[2])
+		_decor.append(v)
+	if Art.has("bat"):
+		_bat = UnitView.new()
+		_units.add_child(_bat)
+		_bat.setup("bat", -1)
+		_bat.hover_y = 185.0
+		_decor.append(_bat)
+
+
+# ---------------------------------------------------------------- 매 프레임
 
 func _process(delta: float) -> void:
-	var moving := not _fx.is_empty()
-	if run != null and run.battle != null:
+	delta = minf(delta, 0.1)
+	_time += delta
+	_stop_cool = maxf(0.0, _stop_cool - delta)
+	var frozen := hitstop > 0.0
+	if frozen:
+		hitstop = maxf(0.0, hitstop - delta)
+	var dt := delta * (0.05 if frozen else clampf(time_scale, 1.0, 2.5))
+	if run == null or run.battle == null:
+		dt = delta
+	_anim += dt
+
+	_update_lights(delta)
+	_sync_views(dt)
+	for v: UnitView in _decor:
+		v.tick(dt, _anim, _lpos, _lcol, _ln)
+	if _bat != null:
+		var a := _time * 0.35
+		_bat.position = PIVOT + Vector2(cos(a) * 470.0, sin(a * 1.3) * 36.0 - 20.0)
+		_bat.face(-sin(a))
+
+	for i in range(_pending.size() - 1, -1, -1):
+		_pending[i]["t"] -= dt
+		if _pending[i]["t"] <= 0.0:
+			var fn: Callable = _pending[i]["fn"]
+			_pending.remove_at(i)
+			fn.call()
+	for f in _fxl.get_children():
+		(f as Fx).tick(dt)
+	for f in get_tree().get_nodes_in_group("arena_flames"):
+		(f as Fx).tick(delta)
+	for i in range(_texts.size() - 1, -1, -1):
+		_texts[i]["t"] += dt
+		if _texts[i]["t"] >= _texts[i]["life"]:
+			_texts.remove_at(i)
+	for i in range(_flashes.size() - 1, -1, -1):
+		_flashes[i]["t"] += dt
+		if _flashes[i]["t"] >= _flashes[i]["life"]:
+			_flashes.remove_at(i)
+
+	# 화면 흔들림과 확대 반동
+	_trauma = maxf(0.0, _trauma - delta * 1.9)
+	var sh := _trauma * _trauma
+	var shake := Vector2(sin(_time * 71.0) + sin(_time * 113.0 + 1.3), sin(_time * 83.0 + 2.1) + sin(_time * 97.0)) * 4.5 * sh
+	# 확대 반동 스프링. 프레임이 느려도 터지지 않게 잘게 나눠 풀고, 범위를 묶는다
+	_zoom_v = clampf(_zoom_v, -1.4, 1.4)
+	var left := delta
+	while left > 0.0:
+		var h := minf(left, 1.0 / 120.0)
+		_zoom_v += ((1.0 - _zoom) * 160.0 - _zoom_v * 14.0) * h
+		_zoom += _zoom_v * h
+		left -= h
+	_zoom = clampf(_zoom, 0.97, 1.07)
+	var title_on := run == null
+	_pan = _pan.lerp(Vector2(190, 6) if title_on else Vector2.ZERO, minf(1.0, delta * 3.0))
+	_cam = lerpf(_cam, 1.16 if title_on else 1.0, minf(1.0, delta * 3.0))
+	var z := _zoom * _cam
+	_world.scale = Vector2(z, z)
+	_world.position = PIVOT * (1.0 - z) + shake + _pan
+	_fg.position = (_fg.get_meta("base") as Vector2) + shake * 1.7 + Vector2(_pan.x * 0.25 - 16.0, (z - 1.0) * 60.0)
+	_fg.scale = Vector2(0.5, 0.5) * 1.03
+	_over.scale = _world.scale
+	_over.position = _world.position
+
+	var battle_on := run != null and run.battle != null and run.phase == "battle"
+	_frenzy = move_toward(_frenzy, 1.0 if (battle_on and run.battle.frenzy()) else 0.0, delta * 2.0)
+	_flash = maxf(0.0, _flash - delta * 5.0)
+	_aberration = maxf(0.0, _aberration - delta * 0.05)
+	_post_mat.set_shader_parameter("time", _time)
+	_post_mat.set_shader_parameter("flash", _flash * 0.35)
+	_post_mat.set_shader_parameter("flash_col", _flash_col)
+	_post_mat.set_shader_parameter("aberration", _aberration)
+	_post_mat.set_shader_parameter("frenzy", _frenzy)
+	_post_mat.set_shader_parameter("dim", 0.0)
+	_fog_mat.set_shader_parameter("time", _time)
+	_ground.queue_redraw()
+	_over.queue_redraw()
+
+
+func _update_lights(_delta: float) -> void:
+	var xf := _world.get_global_transform()
+	var n := 0
+	var torches: Array = Art.arena_meta().get("torches", [])
+	for i in torches.size():
+		var flick := 0.86 + 0.09 * sin(_time * 9.0 + i * 2.3) + 0.06 * sin(_time * 23.0 + i * 5.1)
+		var p := Vector2(float(torches[i][0]), float(torches[i][1]))
+		if i < _glows.size():
+			_glows[i].scale = Vector2(1.5, 1.5) * flick
+			_glows[i].modulate.a = 0.75 * flick
+		if n < MAX_LIGHTS - 3:
+			var gp := xf * (p + Vector2(0, 60))
+			_lpos[n] = Vector3(gp.x, gp.y, 470.0)
+			_lcol[n] = TORCH_COL * (0.36 * flick)
+			n += 1
+	for f in _flashes:
+		if n >= MAX_LIGHTS:
+			break
+		var k: float = 1.0 - f["t"] / f["life"]
+		var gp := xf * (f["pos"] as Vector2)
+		var c: Color = f["col"]
+		_lpos[n] = Vector3(gp.x, gp.y, float(f["r"]))
+		_lcol[n] = Vector3(c.r, c.g, c.b) * (k * k * 1.6)
+		n += 1
+	_ln = n
+
+
+func _view(key: String, kind: String, team: int) -> UnitView:
+	if _views.has(key):
+		return _views[key]
+	var v := UnitView.new()
+	_units.add_child(v)
+	v.setup(kind, team)
+	_views[key] = v
+	return v
+
+
+func _sync_views(dt: float) -> void:
+	var want := {}
+	var mode := "title"
+	if run != null:
+		mode = "battle" if run.battle != null else "deploy"
+	if mode != _mode:
+		_mode = mode
+	if mode == "battle":
 		for u in run.battle.units:
+			var key := "b%d" % u.id
+			want[key] = true
+			var fresh := not _views.has(key)
+			var v := _view(key, u.type, u.team)
 			if not _drawn.has(u.id):
-				_drawn[u.id] = {"pos": Vector2(u.x, u.y), "fade": 1.0, "flash": 0.0}
+				_drawn[u.id] = {"pos": Vector2(u.x, u.y), "lag": 1.0, "alive": u.alive}
+				if not u.alive:
+					v.dead = true
+					v.visible = false
 			var d: Dictionary = _drawn[u.id]
-			d["pos"] = (d["pos"] as Vector2).lerp(Vector2(u.x, u.y), minf(1.0, delta * 16.0))
-			if not u.alive:
-				d["fade"] = maxf(0.0, d["fade"] - delta * 3.0)
-			elif d["fade"] < 1.0:  # 부활: 진영 끝에 바로 나타난다
-				d["fade"] = 1.0
+			if u.alive and not d["alive"]:      # 부활: 진영 끝에 바로 나타난다
 				d["pos"] = Vector2(u.x, u.y)
-			if d["flash"] > 0.0:
-				d["flash"] -= delta
-		moving = moving or run.phase == "battle"
-	for i in range(_fx.size() - 1, -1, -1):
-		_fx[i]["t"] += delta
-		if _fx[i]["t"] >= _fx[i]["life"]:
-			_fx.remove_at(i)
-	if moving:
-		queue_redraw()
+				d["lag"] = 1.0
+				v.position = to_screen(u.x, u.y)
+				v.spawn()
+				_spawn_fx("summon_ally" if u.team == 0 else "summon_enemy", v.position - Vector2(0, 62), 2.0)
+				_light(v.position - Vector2(0, 30), T.GOLD_BRIGHT if u.team == 0 else T.BLOOD_BRIGHT, 0.4, 220.0)
+			elif not u.alive and d["alive"]:    # 사망
+				_on_death(u, v)
+			d["alive"] = u.alive
+			if u.alive:
+				d["pos"] = (d["pos"] as Vector2).lerp(Vector2(u.x, u.y), minf(1.0, dt * 16.0))
+				d["lag"] = maxf(float(u.hp) / u.max_hp, move_toward(d["lag"], float(u.hp) / u.max_hp, dt * 0.55))
+			v.position = to_screen(d["pos"].x, d["pos"].y)
+			v.pact = u.team == 0 and not u.soul
+			v.selected = false
+			v.set_alpha(1.0)
+			if fresh and u.alive:
+				v.face(1.0 if u.team == 0 else -1.0)
+	elif mode == "deploy":
+		for i in run.roster.size():
+			var u: Dictionary = run.roster[i]
+			if u["c"] < 0:
+				continue
+			var key := "a%d:%s" % [i, u["type"]]
+			want[key] = true
+			var fresh := not _views.has(key)
+			var v := _view(key, u["type"], 0)
+			var target := to_screen(u["c"] + 0.5, u["r"] + 0.5)
+			if i == drag_idx:
+				target = drag_pos + Vector2(0, BODY - 6.0)
+				v.set_alpha(0.85)
+			else:
+				v.set_alpha(1.0)
+			if fresh:
+				v.position = target
+				v.hop()
+			else:
+				v.position = v.position.lerp(target, minf(1.0, dt * 22.0))
+			v.selected = i == selected
+			v.pact = not u["soul"]
+			v.facing = 1.0
+		for i in run.enemies.size():
+			var e: Dictionary = run.enemies[i]
+			var key := "e%d:%s" % [i, e["type"]]
+			want[key] = true
+			var v := _view(key, e["type"], 1)
+			v.position = to_screen(e["x"], e["y"])
+			v.facing = -1.0
+			v.set_alpha(0.92)
+	else:
+		# 타이틀: 유닛들이 무대에 늘어서 있다
+		var line := [["boneknight", 7.4, 1.2], ["hobgoblin", 5.3, 2.5], ["deathknight", 9.7, 2.2], ["goblin", 3.1, 4.3], ["archdevil", 7.5, 3.9],
+			["skeleton", 4.7, 5.3], ["devil", 6.4, 5.5], ["balrog", 10.3, 4.8]]
+		for i in line.size():
+			var key := "t%d" % i
+			want[key] = true
+			var v := _view(key, line[i][0], -1)
+			v.position = to_screen(line[i][1], line[i][2])
+			v.facing = -1.0
+	for key: String in _views.keys():
+		if not want.has(key):
+			(_views[key] as UnitView).queue_free()
+			_views.erase(key)
+	_sync_props()
+	for key: String in _views:
+		(_views[key] as UnitView).tick(dt, _anim, _lpos, _lcol, _ln)
 
 
-## 전투 이벤트(hit)를 화면 효과로 바꾼다.
-func add_hit(e: Dictionary, battle: Battle) -> void:
-	var from := battle.units[e["from"]]
-	var to := battle.units[e["to"]]
-	var p1 := _unit_screen(from) - Vector2(0, BODY)
-	var p2 := _unit_screen(to) - Vector2(0, BODY)
-	var color := T.GOLD_BRIGHT if from.team == 0 else T.BLOOD_BRIGHT
-	var skill: bool = e["skill"]
-	if from.attack_range > 1.5:
-		_fx.append({"kind": "line", "a": p1, "b": p2, "t": 0.0, "life": 0.22 if skill else 0.12, "color": color, "w": 4.0 if skill else 2.0})
-	_fx.append({"kind": "ring", "a": p2, "t": 0.0, "life": 0.3 if skill else 0.16, "r": 34.0 if skill else 18.0, "color": color})
-	_fx.append({"kind": "num", "a": p2 - Vector2(0, 30), "t": 0.0, "life": 0.6, "text": str(e["dmg"]), "color": T.BLOOD_BRIGHT if to.team == 0 else T.BONE, "size": 22 if skill else 15})
-	if skill:
-		_fx.append({"kind": "num", "a": p1 - Vector2(0, 46), "t": 0.0, "life": 0.7, "text": Data.t("unit.%s.skill" % from.type), "color": color, "size": 15})
-	if _drawn.has(to.id):
-		_drawn[to.id]["flash"] = 0.08
+## 설치물 그림. 유닛과 같은 층에서 발 위치 순으로 그려져, 뒤에 선 유닛은 가리고 위에 선 유닛은 앞에 온다.
+func _sync_props() -> void:
+	var want := {}
+	if run != null:
+		var list: Array = run.battle.installs if run.battle != null else run.installs
+		var meta := Art._read("props")
+		var anchor: Array = meta.get("anchor", [60, 96])
+		for i: Dictionary in list:
+			var key := "%s:%d:%d" % [i["type"], i["c"], i["r"]]
+			want[key] = true
+			if not _props.has(key):
+				var sp := Sprite2D.new()
+				sp.texture = Art.tex("props/" + str(i["type"]))
+				sp.centered = false
+				sp.scale = Vector2(0.5, 0.5)
+				sp.offset = Vector2(-float(anchor[0]) * 2.0, -float(anchor[1]) * 2.0 + 24.0)
+				sp.position = to_screen(float(i["c"]) + 0.5, float(i["r"]) + 0.5) - Vector2(0, 12)
+				sp.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+				_units.add_child(sp)
+				_props[key] = sp
+			(_props[key] as Sprite2D).modulate = Color(0.5, 0.46, 0.56, 0.75) if i.get("used", false) else Color.WHITE
+	for key: String in _props.keys():
+		if not want.has(key):
+			(_props[key] as Sprite2D).queue_free()
+			_props.erase(key)
+
+
+# ---------------------------------------------------------------- 전투 이벤트 → 연출
+
+func _spawn_fx(fx_name: String, at: Vector2, px: float = 3.0, rot: float = 0.0, delay: float = 0.0) -> Fx:
+	var f: Fx = Fx.make(fx_name, at, px)
+	f.rotation = rot
+	f.delay = delay
+	f.visible = delay <= 0.0
+	_fxl.add_child(f)
+	return f
+
+
+func _light(at: Vector2, col: Color, life: float, radius: float) -> void:
+	_flashes.append({"pos": at, "col": col, "t": 0.0, "life": life, "r": radius})
+	if _flashes.size() > 6:
+		_flashes.remove_at(0)
+
+
+func _later(t: float, fn: Callable) -> void:
+	_pending.append({"t": t, "fn": fn})
+
+
+func _text(at: Vector2, text: String, color: Color, size: int, life: float = 0.7, big: bool = false) -> void:
+	_texts.append({"a": at + Vector2(randf_range(-6.0, 6.0), 0), "t": 0.0, "life": life, "text": text, "color": color, "size": size, "big": big,
+		"drift": Vector2(randf_range(-14.0, 14.0), -randf_range(26.0, 40.0))})
+	if _texts.size() > 60:
+		_texts.remove_at(0)
+
+
+func shake(amount: float) -> void:
+	_trauma = minf(1.0, _trauma + amount)
+
+
+func _stop(sec: float) -> void:
+	if _stop_cool <= 0.0 and time_scale <= 2.0:
+		hitstop = sec
+		_stop_cool = 0.35
 
 
 func _unit_screen(u: Battle.Unit) -> Vector2:
@@ -99,167 +526,250 @@ func _unit_screen(u: Battle.Unit) -> Vector2:
 	return to_screen(p.x, p.y)
 
 
-func _draw() -> void:
-	var b: Dictionary = Data.balance()["battle"]
-	var deploy_on := run != null and run.phase == "deploy"
-	_draw_field(int(b["fieldW"]), int(b["fieldH"]), int(b["deployCols"]), deploy_on, 0.8 if dim else 1.0)
-	if run == null:
+## 전투 이벤트 하나를 화면 연출로 바꾼다(main이 틱마다 넘겨 준다).
+func add_event(e: Dictionary, battle: Battle) -> void:
+	match e["type"]:
+		"hit":
+			add_hit(e, battle)
+		"trap":
+			var u := battle.units[e["id"]]
+			var p := _unit_screen(u)
+			_spawn_fx("spark_ally", p - Vector2(0, 20), 3.0)
+			_text(p - Vector2(0, 50), str(e["dmg"]), T.GOLD_BRIGHT, 20)
+			if _views.has("b%d" % u.id):
+				(_views["b%d" % u.id] as UnitView).hurt(p + Vector2(0, 30), true)
+			shake(0.25)
+		"altar":
+			var u := battle.units[e["id"]]
+			_text(_unit_screen(u) - Vector2(0, 70), Data.t("hud.essence", {"n": "+1"}), T.BLOOD_BRIGHT, 18, 1.1)
+
+
+func add_hit(e: Dictionary, battle: Battle) -> void:
+	var from := battle.units[e["from"]]
+	var to := battle.units[e["to"]]
+	if not _views.has("b%d" % from.id) or not _views.has("b%d" % to.id):
 		return
-
-	_draw_installs()
-	var list: Array[Dictionary] = []
-	var ghosts: Array[Battle.Unit] = []
-	var fallen: Array[Vector2] = []  # 쓰러진 결사가 남긴 자리
-	if run.battle != null:
-		for u in run.battle.units:
-			if not _drawn.has(u.id):
-				continue
-			var d: Dictionary = _drawn[u.id]
-			if not u.alive and not u.gone:
-				ghosts.append(u)
-			if u.gone:
-				fallen.append(d["pos"])
-			if d["fade"] <= 0.0:
-				continue
-			list.append({"pip": u.pip, "type": u.type, "team": u.team, "pos": d["pos"], "hp": float(u.hp) / u.max_hp, "gauge": u.skill_ratio(), "alpha": d["fade"], "flash": d["flash"] > 0.0, "selected": false, "pact": u.team == 0 and not u.soul})
+	var fv: UnitView = _views["b%d" % from.id]
+	var tv: UnitView = _views["b%d" % to.id]
+	var p1 := _unit_screen(from)
+	var p2 := _unit_screen(to)
+	var m1 := p1 - Vector2(0, fv.height * 0.5)
+	var m2 := p2 - Vector2(0, tv.height * 0.45)
+	var role: String = Data.balance()["units"][from.type]["role"]
+	var skill: bool = e["skill"]
+	var side := "ally" if from.team == 0 else "enemy"
+	var col := T.GOLD_BRIGHT if from.team == 0 else T.BLOOD_BRIGHT
+	var dir := m2 - m1
+	fv.attack(p2 - p1, role == "melee", 1.7 if skill else 1.0)
+	var wait := 0.12
+	if role == "melee":
+		var s := _spawn_fx("slash_" + side, m2 - dir.normalized() * 10.0, 4.0 if skill else 3.0, dir.angle(), 0.09)
+		s.flip_v = dir.x < 0.0
+	elif role == "mid":
+		var t := _spawn_fx("thrust_" + side, (m1 + m2) / 2.0, 3.0, dir.angle(), 0.08)
+		t.scale = Vector2(maxf(1.5, dir.length() / 58.0), 4.0 if skill else 3.0)
 	else:
-		for i in run.roster.size():
-			var u := run.roster[i]
-			if u["c"] < 0 or i == drag_idx:
-				continue
-			list.append({"pip": u["pip"], "type": u["type"], "team": 0, "pos": Vector2(u["c"] + 0.5, u["r"] + 0.5), "hp": -1.0, "gauge": 0.0, "alpha": 1.0, "flash": false, "selected": i == selected, "pact": not u["soul"]})
-		for e in run.enemies:
-			list.append({"type": e["type"], "team": 1, "pos": Vector2(e["x"], e["y"]), "hp": -1.0, "gauge": 0.0, "alpha": 0.85, "flash": false, "selected": false})
-	list.sort_custom(func(p: Dictionary, q: Dictionary) -> bool: return p["pos"].x + p["pos"].y < q["pos"].x + q["pos"].y)
-	for g in ghosts:
-		_draw_ghost(g)
-	for f in fallen:
-		var m := to_screen(f.x, f.y) - Vector2(0, BODY * 0.6)
-		draw_line(m + Vector2(-9, -9), m + Vector2(9, 9), T.BLOOD_BRIGHT, 3.0, true)
-		draw_line(m + Vector2(9, -9), m + Vector2(-9, 9), T.BLOOD_BRIGHT, 3.0, true)
-		_text_center(T.FONT_BODY_BOLD, m - Vector2(0, 20), Data.t("battle.gone"), 13, T.BLOOD_BRIGHT)
-	for u in list:
-		_draw_unit(u)
-	_draw_fx()
-	if drag_idx >= 0 and drag_idx < run.roster.size() and run.battle == null:
-		var f := to_field(drag_pos + Vector2(0, BODY))
-		_draw_unit({"type": run.roster[drag_idx]["type"], "team": 0, "pos": f, "hp": -1.0, "gauge": 0.0, "alpha": 0.8, "flash": false, "selected": true})
+		var fly := clampf(dir.length() / 760.0, 0.1, 0.32)
+		var b := _spawn_fx("bolt_" + side, m1, 4.0 if skill else 3.0, dir.angle(), 0.1)
+		b.life = fly
+		b.vel = dir / fly
+		b.offset = Vector2(-8, 0)
+		wait = 0.1 + fly
+	if skill:
+		_spawn_fx("aura_" + side, p1 - Vector2(0, 30), 3.0)
+		_text(m1 - Vector2(0, fv.height * 0.62), Data.t("unit.%s.skill" % from.type), col, 17, 0.9, true)
+	var dmg: int = e["dmg"]
+	var to_team := to.team
+	_later(wait, func() -> void:
+		if not is_instance_valid(tv):
+			return
+		tv.hurt(p1, skill)
+		_spawn_fx(("boom_" if skill else "spark_") + side, m2, 3.0, randf() * TAU)
+		_light(m2, col, 0.22 if skill else 0.12, 260.0 if skill else 150.0)
+		_text(m2 - Vector2(0, tv.height * 0.45), str(dmg), T.BLOOD_BRIGHT if to_team == 0 else T.BONE, 26 if skill else 17, 0.75, skill)
+		if skill:
+			shake(0.42)
+			_zoom_v += 0.55
+			_aberration = 0.006
+			_stop(0.05)
+		else:
+			shake(0.1))
 
 
-## 설치물: 칸 안쪽에 색 판과 글자 하나. 판마다 한 번 쓰는 함정은 쓰고 나면 흐려진다.
-func _draw_installs() -> void:
-	var list: Array = run.battle.installs if run.battle != null else run.installs
-	for k in list.size():
-		var i: Dictionary = list[k]
-		var c := float(i["c"])
-		var r := float(i["r"])
-		var m := 0.14
-		var pts: PackedVector2Array = [to_screen(c + m, r + m), to_screen(c + 1 - m, r + m), to_screen(c + 1 - m, r + 1 - m), to_screen(c + m, r + 1 - m)]
-		var fill := T.GOLD
-		if i["type"] == "spikes":
-			fill = T.BONE_DIM
-		elif i["type"] == "altar":
-			fill = T.BLOOD
-		var alpha := 0.25 if i.get("used", false) else 0.6
-		draw_colored_polygon(pts, _a(fill, alpha))
-		pts.append(pts[0])
-		var lit := run.battle == null and k == sel_inst
-		draw_polyline(pts, T.GOLD_BRIGHT if lit else _a(T.INK, 0.8), 2.0 if lit else 1.0, true)
-		_text_center(T.FONT_TITLE, to_screen(c + 0.5, r + 0.5), Data.t("inst.%s.mark" % i["type"]), 13, _a(T.BONE, 0.5 if i.get("used", false) else 0.95))
+func _on_death(u: Battle.Unit, v: UnitView) -> void:
+	v.die(u.gone)
+	var p := v.position
+	_spawn_fx("poof", p - Vector2(0, v.height * 0.4), 3.0, 0.0, 0.12)
+	_spawn_fx("soul", p - Vector2(0, v.height * 0.7), 3.0, 0.0, 0.2)
+	_light(p - Vector2(0, 30), Color(0.7, 0.45, 1.0) if not u.gone else T.BLOOD_BRIGHT, 0.35, 240.0)
+	shake(0.55 if u.gone else 0.32)
+	_aberration = maxf(_aberration, 0.004)
+	_stop(0.07)
+	if u.gone:
+		_text(p - Vector2(0, v.height + 16.0), Data.t("battle.gone"), T.BLOOD_BRIGHT, 20, 1.4, true)
 
 
-## 죽은 유닛이 부활할 자리와 남은 시간.
-func _draw_ghost(u: Battle.Unit) -> void:
-	var foot := to_screen(Battle.respawn_x(u.team), u.home_y)
-	var mid := foot - Vector2(0, BODY)
-	var color := T.GOLD if u.team == 0 else T.BLOOD_BRIGHT
-	draw_set_transform(foot, 0.0, Vector2(1.0, 0.45))
-	draw_arc(Vector2.ZERO, 20.0, 0.0, TAU, 32, _a(color, 0.7), 1.5, true)
-	draw_set_transform(Vector2.ZERO)
-	_text_center(T.FONT_BODY_BOLD, mid, Data.t("battle.respawnShort", {"n": ceili(maxf(0.0, u.respawn))}), 14, _a(color, 0.95))
+## 판이 끝났을 때의 한 방(전멸 승리는 크게).
+func finale(kind: String) -> void:
+	if kind == "wipe":
+		_flash = 1.0
+		_flash_col = Color(1.0, 0.92, 0.7)
+		shake(0.8)
+		_zoom_v += 1.2
+	elif kind == "win":
+		_flash = 0.5
+		_flash_col = Color(1.0, 0.92, 0.7)
+	else:
+		_flash = 0.7
+		_flash_col = Color(0.5, 0.05, 0.05)
+		shake(0.5)
 
 
 func _a(c: Color, alpha: float) -> Color:
 	return Color(c.r, c.g, c.b, c.a * alpha)
 
 
-func _draw_field(w: int, h: int, deploy_cols: int, deploy_on: bool, alpha: float) -> void:
-	var depth := Vector2(0, 16)
-	var left := to_screen(0, h)
-	var bottom := to_screen(w, h)
-	var right := to_screen(w, 0)
-	draw_colored_polygon([left, bottom, right, right + depth, bottom + depth, left + depth], _a(T.INK, alpha))
-	draw_polyline([left, left + depth, bottom + depth, right + depth, right], _a(T.STONE_2, alpha), 1.0)
+# ---------------------------------------------------------------- 바닥 표시
 
-	for c in w:
-		for r in h:
-			var pts: PackedVector2Array = [to_screen(c, r), to_screen(c + 1, r), to_screen(c + 1, r + 1), to_screen(c, r + 1)]
-			var light := (c + r) % 2 == 0
-			draw_colored_polygon(pts, _a(T.STONE_2 if light else T.STONE, alpha * (0.72 if light else 1.0)))
-			if deploy_on and c < deploy_cols:
-				draw_colored_polygon(pts, _a(T.GOLD, 0.42 if (selected >= 0 or sel_inst >= 0) and hover == Vector2i(c, r) else 0.16))
-			elif deploy_on and c >= w - deploy_cols:
-				draw_colored_polygon(pts, _a(T.BLOOD, 0.1))
+func _tile(c: float, r: float, m: float = 0.0) -> PackedVector2Array:
+	return [to_screen(c + m, r + m), to_screen(c + 1 - m, r + m), to_screen(c + 1 - m, r + 1 - m), to_screen(c + m, r + 1 - m)]
+
+
+func _ellipse(ci: CanvasItem, at: Vector2, radius: float, color: Color, width: float, fill: bool = false) -> void:
+	ci.draw_set_transform(at, 0.0, Vector2(1.0, 0.5))
+	if fill:
+		ci.draw_circle(Vector2.ZERO, radius, color)
+	else:
+		ci.draw_arc(Vector2.ZERO, radius, 0.0, TAU, 40, color, width, true)
+	ci.draw_set_transform(Vector2.ZERO)
+
+
+func _draw_ground(ci: CanvasItem) -> void:
+	var b: Dictionary = Data.balance()["battle"]
+	var w := int(b["fieldW"])
+	var h := int(b["fieldH"])
+	var cols := int(b["deployCols"])
+	# 아치 속 구경꾼의 눈: 가끔 깜빡인다
+	for e: Array in Art.arena_meta().get("eyes", []):
+		var seed_v: float = float(e[0]) * 0.37 + float(e[1]) * 0.11
+		var open := 0.0 if fmod(_time * 0.31 + seed_v, 1.0) > 0.94 else 1.0
+		var p := Vector2(float(e[0]), float(e[1]))
+		var glow := (0.55 + 0.25 * sin(_time * 1.3 + seed_v * 5.0)) * open
+		var s := float(e[2]) * 0.55
+		ci.draw_circle(p - Vector2(s * 1.6, 0), s, Color(1.0, 0.7, 0.25, glow))
+		ci.draw_circle(p + Vector2(s * 1.6, 0), s, Color(1.0, 0.7, 0.25, glow))
+	if run == null:
+		return
+	var deploy_on := run.phase == "deploy"
+	if deploy_on:
+		var pulse := 0.5 + 0.5 * sin(_time * 2.4)
+		for c in cols:
+			for r in h:
+				var lit := (selected >= 0 or sel_inst >= 0 or drag_idx >= 0) and hover == Vector2i(c, r)
+				ci.draw_colored_polygon(_tile(c, r, 0.04), _a(T.GOLD_BRIGHT, 0.46 if lit else 0.07 + 0.04 * pulse))
+		var edge: PackedVector2Array = [to_screen(0, 0), to_screen(cols, 0), to_screen(cols, h), to_screen(0, h), to_screen(0, 0)]
+		ci.draw_polyline(edge, _a(T.GOLD_BRIGHT, 0.55 + 0.3 * pulse), 2.0, true)
+		for c in range(w - cols, w):
+			for r in h:
+				ci.draw_colored_polygon(_tile(c, r, 0.04), _a(T.BLOOD_BRIGHT, 0.07))
+		var edge2: PackedVector2Array = [to_screen(w - cols, 0), to_screen(w, 0), to_screen(w, h), to_screen(w - cols, h), to_screen(w - cols, 0)]
+		ci.draw_polyline(edge2, _a(T.BLOOD_BRIGHT, 0.4), 1.5, true)
+	_draw_installs(ci)
+	# 발밑 고리: 편은 색으로(아군 금색, 적 붉은색), 결사는 굵은 붉은 테, 고른 유닛은 밝게 뛴다
+	for key: String in _views:
+		var v: UnitView = _views[key]
+		if v.dead or v.team < 0:
+			continue
+		var rad := 13.0 + v.height * 0.16
+		_ellipse(ci, v.position, rad, _a(T.GOLD_BRIGHT if v.team == 0 else T.BLOOD_BRIGHT, 0.5), 1.6)
+		if v.pact:
+			_ellipse(ci, v.position, rad + 3.5, T.BLOOD_BRIGHT, 2.6)
+		if v.selected:
+			_ellipse(ci, v.position, rad + 7.0 + 2.0 * sin(_time * 6.0), T.GOLD_BRIGHT, 2.5)
+	if run.battle != null:
+		for u in run.battle.units:
+			if u.alive or not _drawn.has(u.id):
+				continue
+			if u.gone:
+				var m := to_screen(_drawn[u.id]["pos"].x, _drawn[u.id]["pos"].y)
+				ci.draw_line(m + Vector2(-10, -5), m + Vector2(10, 5), _a(T.BLOOD_BRIGHT, 0.8), 3.0, true)
+				ci.draw_line(m + Vector2(10, -5), m + Vector2(-10, 5), _a(T.BLOOD_BRIGHT, 0.8), 3.0, true)
+			else:
+				# 부활할 자리: 남은 시간만큼 고리가 차오른다
+				var foot := to_screen(Battle.respawn_x(u.team), u.home_y)
+				var color := T.GOLD_BRIGHT if u.team == 0 else T.BLOOD_BRIGHT
+				_ellipse(ci, foot, 20.0, _a(color, 0.25), 1.5)
+				ci.draw_set_transform(foot, 0.0, Vector2(1.0, 0.5))
+				var total := maxf(1.0, float(b["respawnSec"]) + u.deaths * float(b["enemyRespawnAddSec"]) * (1.0 if u.team == 1 else 0.0))
+				ci.draw_arc(Vector2.ZERO, 20.0, -PI / 2.0, -PI / 2.0 + TAU * clampf(1.0 - u.respawn / total, 0.0, 1.0), 32, _a(color, 0.9), 2.5, true)
+				ci.draw_set_transform(Vector2.ZERO)
+
+
+## 설치물 바닥 표시: 그림(_sync_props) 아래에 깔리는 그림자와, 골랐을 때의 금빛 테.
+func _draw_installs(ci: CanvasItem) -> void:
+	var list: Array = run.battle.installs if run.battle != null else run.installs
+	for k in list.size():
+		var i: Dictionary = list[k]
+		var c := float(i["c"])
+		var r := float(i["r"])
+		_ellipse(ci, to_screen(c + 0.5, r + 0.5) + Vector2(3, 2), 30.0, Color(0, 0, 0, 0.32), 0.0, true)
+		if run.battle == null and k == sel_inst:
+			var pts := _tile(c, r, 0.06)
 			pts.append(pts[0])
-			draw_polyline(pts, _a(T.INK, alpha), 1.0)
-	draw_polyline([to_screen(0, 0), to_screen(w, 0), to_screen(w, h), to_screen(0, h), to_screen(0, 0)], _a(T.GOLD, 0.55 * alpha), 1.5, true)
+			ci.draw_polyline(pts, T.GOLD_BRIGHT, 2.5, true)
 
 
-func _text_center(font: Font, pos: Vector2, text: String, size: int, color: Color) -> void:
+func _text_center(ci: CanvasItem, font: Font, pos: Vector2, text: String, size: int, color: Color, outline: int = 0) -> void:
 	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	var baseline := pos.y + (font.get_ascent(size) - font.get_descent(size)) / 2.0
-	draw_string(font, Vector2(pos.x - w / 2.0, baseline), text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
+	var at := Vector2(pos.x - w / 2.0, baseline)
+	if outline > 0:
+		ci.draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, outline, Color(T.INK, color.a))
+	ci.draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
 
 
-func _draw_unit(u: Dictionary) -> void:
-	var role: String = Data.balance()["units"][u["type"]]["role"]
-	var foot := to_screen(u["pos"].x, u["pos"].y)
-	var mid := foot - Vector2(0, BODY)
-	var ally: bool = u["team"] == 0
-	var alpha: float = u["alpha"]
-	var fill := Color.WHITE if u["flash"] else (T.BONE if ally else T.BLOOD)
-	var edge := T.GOLD if ally else T.BLOOD_BRIGHT
+# ---------------------------------------------------------------- 체력 막대와 숫자(후처리 위)
 
-	draw_set_transform(foot, 0.0, Vector2(1.0, 0.45))
-	draw_circle(Vector2.ZERO, 20.0, Color(0, 0, 0, 0.45 * alpha))
-	if u.get("pact", false):  # 결사: 발밑 빨간 테
-		draw_arc(Vector2.ZERO, 22.0, 0.0, TAU, 40, _a(T.BLOOD_BRIGHT, alpha), 3.0, true)
-	if u["selected"]:
-		draw_arc(Vector2.ZERO, 28.0, 0.0, TAU, 40, T.GOLD_BRIGHT, 2.5, true)
-	draw_set_transform(Vector2.ZERO)
-
-	if role == "melee":
-		_box.bg_color = _a(fill, alpha)
-		_box.border_color = _a(edge, alpha)
-		draw_style_box(_box, Rect2(mid - Vector2(17, 17), Vector2(34, 34)))
-	elif role == "mid":
-		var pts: PackedVector2Array = [mid + Vector2(0, -21), mid + Vector2(21, 0), mid + Vector2(0, 21), mid + Vector2(-21, 0)]
-		draw_colored_polygon(pts, _a(fill, alpha))
-		pts.append(pts[0])
-		draw_polyline(pts, _a(edge, alpha), 2.5, true)
+func _draw_over(ci: CanvasItem) -> void:
+	if run == null:
+		return
+	if run.battle != null:
+		for u in run.battle.units:
+			if not _drawn.has(u.id) or not _views.has("b%d" % u.id):
+				continue
+			var v: UnitView = _views["b%d" % u.id]
+			if u.alive:
+				_draw_bar(ci, v, u, _drawn[u.id])
+			elif not u.gone:
+				var foot := to_screen(Battle.respawn_x(u.team), u.home_y)
+				_text_center(ci, T.FONT_BODY_BOLD, foot - Vector2(0, 16), Data.t("battle.respawnShort", {"n": ceili(maxf(0.0, u.respawn))}), 14, T.GOLD_BRIGHT if u.team == 0 else T.BLOOD_BRIGHT, 4)
 	else:
-		draw_circle(mid, 18.0, _a(fill, alpha))
-		draw_arc(mid, 18.0, 0.0, TAU, 32, _a(edge, alpha), 2.5, true)
-
-	_text_center(T.FONT_TITLE, mid, Data.t("unit.%s.mark" % u["type"]), 17, _a(T.INK if ally else T.BONE, alpha))
-	if u.get("pip", 0) > 0 and alpha > 0.5:
-		T.draw_pip(self, mid + Vector2(20, 14), u["pip"], 8.0)
-
-	if u["hp"] >= 0.0:
-		var bar := Rect2(mid + Vector2(-22, -34), Vector2(44, 4))
-		draw_rect(bar.grow(1.0).grow_side(SIDE_BOTTOM, 2.0), _a(T.INK, alpha))
-		draw_rect(Rect2(bar.position, Vector2(44.0 * u["hp"], 4)), _a(T.GOLD if ally else T.BLOOD_BRIGHT, alpha))
-		draw_rect(Rect2(bar.position + Vector2(0, 5), Vector2(44.0 * minf(1.0, u["gauge"]), 1.5)), _a(T.GOLD_BRIGHT, alpha))
-
-
-func _draw_fx() -> void:
-	for f in _fx:
+		for i in run.roster.size():
+			var u: Dictionary = run.roster[i]
+			var key := "a%d:%s" % [i, u["type"]]
+			if u["c"] < 0 or not _views.has(key) or int(u["pip"]) <= 0:
+				continue
+			var v: UnitView = _views[key]
+			T.draw_pip(ci, v.position + Vector2(v.height * 0.3 + 6.0, -v.height * 0.25), u["pip"], 8.0)
+	for f in _texts:
 		var k: float = f["t"] / f["life"]
-		var color := _a(f["color"], 1.0 - k)
-		match f["kind"]:
-			"line":
-				draw_line(f["a"], f["b"], color, f["w"], true)
-			"ring":
-				draw_arc(f["a"], f["r"] * (0.4 + 0.6 * k), 0.0, TAU, 32, color, 3.0 * (1.0 - k) + 1.0, true)
-			"num":
-				_text_center(T.FONT_BODY_BOLD, f["a"] - Vector2(0, 22.0 * k), f["text"], f["size"], color)
+		var pop := 1.0 + 0.9 * maxf(0.0, 1.0 - f["t"] / 0.12) if f["big"] else 1.0 + 0.5 * maxf(0.0, 1.0 - f["t"] / 0.09)
+		var at: Vector2 = f["a"] + (f["drift"] as Vector2) * (1.0 - pow(1.0 - k, 2.0))
+		var alpha := 1.0 - pow(k, 3.0)
+		var size := int(round(float(f["size"]) * pop))
+		_text_center(ci, T.FONT_TITLE if f["big"] else T.FONT_BODY_BOLD, at, f["text"], size, _a(f["color"], alpha), 6 if f["big"] else 4)
+
+
+func _draw_bar(ci: CanvasItem, v: UnitView, u: Battle.Unit, d: Dictionary) -> void:
+	var ally := u.team == 0
+	var w := clampf(30.0 + v.height * 0.2, 36.0, 60.0)
+	var at := v.position + Vector2(-w / 2.0, -v.top() - 12.0)
+	var hp := clampf(float(u.hp) / u.max_hp, 0.0, 1.0)
+	ci.draw_rect(Rect2(at - Vector2(2, 2), Vector2(w + 4, 10)), Color(T.INK, 0.92))
+	ci.draw_rect(Rect2(at - Vector2(2, 2), Vector2(w + 4, 10)), _a(T.GOLD if ally else T.BLOOD, 0.9), false, 1.0)
+	ci.draw_rect(Rect2(at, Vector2(w * clampf(d["lag"], 0.0, 1.0), 4)), Color(1, 1, 1, 0.85))
+	ci.draw_rect(Rect2(at, Vector2(w * hp, 4)), T.GOLD_BRIGHT if ally else T.BLOOD_BRIGHT)
+	var g := u.skill_ratio()
+	ci.draw_rect(Rect2(at + Vector2(0, 5), Vector2(w * minf(1.0, g), 2)), Color(0.55, 0.8, 1.0) if g < 1.0 else Color(1, 1, 1))
+	if u.pip > 0:
+		T.draw_pip(ci, at + Vector2(w + 12.0, 2.0), u.pip, 7.0)

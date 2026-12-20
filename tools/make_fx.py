@@ -1,0 +1,304 @@
+#!/usr/bin/env python3
+"""픽셀 FX 시트를 만든다(평타·스킬·사망·부활·횃불 등). 그림 파일 없이 수식으로 그린다.
+규칙(pixelcore에서 가져온 것): 낮은 해상도에서 그리고 정수 배율로만 키운다, 색은 4~5단 램프만 쓴다,
+램프 사이는 바이어 디더로 잇는다, 난수는 시드 고정.
+결과: assets/processed/fx/<이름>.png (가로로 프레임을 이은 띠) + fx.json(프레임 수·크기·fps)
+"""
+import json, math, os
+import numpy as np
+import cv2
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.path.join(ROOT, "assets/processed/fx")
+rng = np.random.default_rng(7)
+BAYER = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]], np.float32) / 16.0
+
+
+def hexc(h):
+    h = h.lstrip("#")
+    return [int(h[i:i + 2], 16) for i in (0, 2, 4)]
+
+
+RAMPS = {
+    "gold": ["#5b2a12", "#c8782a", "#ffcf5c", "#fff6d8"],
+    "blood": ["#3d0f24", "#a4222a", "#ff6a4c", "#ffe4d6"],
+    "fire": ["#5a1410", "#d9481f", "#ff9a2e", "#ffe37a", "#fffbe6"],
+    "bone": ["#3b3f5c", "#8f97b8", "#dfe3ee", "#ffffff"],
+    "smoke": ["#120e10", "#3a2f36", "#75676b", "#c9bdb4"],
+    "soul": ["#2a1a4a", "#6a3fb0", "#b58cff", "#f2e8ff"],
+    "holy": ["#7a5a1e", "#e0b04a", "#fff0a8", "#ffffff"],
+}
+
+
+def quant(v, ramp, cut=0.12):
+    """0~1 밝기 → 램프 색. cut 아래는 투명. 단 사이는 디더."""
+    h, w = v.shape
+    cols = np.array([hexc(c) for c in RAMPS[ramp]], np.float32)
+    n = len(cols)
+    by = np.tile(BAYER, (h // 4 + 1, w // 4 + 1))[:h, :w]
+    v = np.nan_to_num(v.astype(np.float32))
+    x = np.clip((v - cut) / (1 - cut), 0, 0.9999) * n
+    idx = np.floor(x + (by - 0.5) * 0.9).astype(int)
+    idx = np.clip(idx, 0, n - 1)
+    out = np.zeros((h, w, 4), np.uint8)
+    out[..., :3] = cols[idx]
+    out[..., 3] = np.where(v > cut + (by - 0.5) * 0.06, 255, 0)
+    return out
+
+
+def grid(w, h):
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    return xx + 0.5, yy + 0.5
+
+
+def noise(w, h, cell, seed):
+    r = np.random.default_rng(seed)
+    g = r.random((h // cell + 2, w // cell + 2)).astype(np.float32)
+    return cv2.resize(g, (w, h), interpolation=cv2.INTER_LINEAR)
+
+
+def slash(ramp):
+    """근접 평타: 초승달 베기가 지나간다."""
+    W = H = 48; N = 6
+    xx, yy = grid(W, H)
+    frames = []
+    for f in range(N):
+        t = f / (N - 1)
+        cx, cy = 20.0, 26.0
+        dx, dy = xx - cx, yy - cy
+        r = np.hypot(dx, dy)
+        ang = np.arctan2(dy, dx)
+        head = -1.9 + t * 3.3           # 칼끝 각도
+        tail = head - (1.7 - t * 0.9)   # 꼬리
+        a = (ang - tail) / (head - tail)
+        inarc = (a > 0) & (a < 1)
+        thick = 9.0 * np.clip(np.sin(np.clip(a, 0, 1) * math.pi), 0, 1) ** 0.7 * (1.0 - 0.55 * t)
+        rad = 15.5 + 2.5 * t
+        band = np.clip(1 - np.abs(r - rad) / np.maximum(thick, 0.01), 0, 1)
+        v = band * inarc * (0.45 + 0.55 * np.clip(a, 0, 1)) * (1.0 - 0.75 * t ** 2.2)
+        frames.append(quant(v ** 0.8, ramp, cut=0.16))
+    return frames, 30
+
+
+def thrust(ramp):
+    """중거리 평타: 곧게 찌르는 줄기."""
+    W, H, N = 64, 16, 5
+    xx, yy = grid(W, H)
+    frames = []
+    for f in range(N):
+        t = f / (N - 1)
+        head = 14 + t * 50
+        tail = max(2, head - 44 * (1 - t * 0.5))
+        inx = (xx > tail) & (xx < head)
+        prog = np.clip((xx - tail) / max(1.0, head - tail), 0, 1)
+        thick = (1.0 + 4.2 * prog ** 2) * (1 - 0.5 * t)
+        v = np.clip(1 - np.abs(yy - 8) / thick, 0, 1) * inx * (0.35 + 0.65 * prog) * (1 - 0.6 * t ** 2)
+        frames.append(quant(v, ramp, cut=0.14))
+    return frames, 30
+
+
+def spark(ramp):
+    """맞은 자리: 별 모양 불똥."""
+    W = H = 32; N = 5
+    xx, yy = grid(W, H)
+    dx, dy = xx - 16, yy - 16
+    r = np.hypot(dx, dy); ang = np.arctan2(dy, dx)
+    frames = []
+    for f in range(N):
+        t = f / (N - 1)
+        spikes = np.abs(np.cos(ang * 2.0 + 0.4)) ** 6 + 0.6 * np.abs(np.cos(ang * 2.0 + 0.4 + math.pi / 4)) ** 10
+        reach = 7 + 10 * t ** 0.6
+        core = np.clip(1 - r / (8.0 * (1 - t) + 0.5), 0, 1) ** 0.6
+        ray = np.clip(1 - r / (reach * (0.3 + spikes)), 0, 1) ** 0.7 * np.clip((r - reach * 0.5 * t) / 2.0, 0, 1)
+        v = np.maximum(core * (1 - t), ray * (1 - t ** 1.5))
+        frames.append(quant(v, ramp, cut=0.2))
+    return frames, 30
+
+
+def boom(ramp):
+    """스킬 적중: 터지는 고리 + 파편."""
+    W = H = 64; N = 8
+    xx, yy = grid(W, H)
+    dx, dy = xx - 32, yy - 32
+    r = np.hypot(dx, dy); ang = np.arctan2(dy, dx)
+    nz = noise(W, H, 4, 3)
+    frames = []
+    for f in range(N):
+        t = f / (N - 1)
+        rad = 5 + 24 * (1 - (1 - t) ** 2.2)
+        wid = 6.5 * (1 - t) + 1.2
+        ring = np.clip(1 - np.abs(r - rad) / wid, 0, 1)
+        flash = np.clip(1 - r / (16 * (1 - t * 1.6) + 0.01), 0, 1) if t < 0.6 else 0
+        teeth = 0.75 + 0.25 * np.cos(ang * 9)
+        v = np.maximum(ring * teeth * (1 - t ** 1.8), flash) * (0.7 + 0.5 * nz)
+        frames.append(quant(v, ramp, cut=0.2))
+    return frames, 24
+
+
+def bolt(ramp):
+    """원거리 평타: 꼬리 달린 불덩이(오른쪽으로 날아간다). 반복 재생."""
+    W, H, N = 32, 16, 4
+    xx, yy = grid(W, H)
+    frames = []
+    for f in range(N):
+        ph = f / N * math.tau
+        head = np.clip(1 - np.hypot(xx - 24, yy - 8) / 5.0, 0, 1)
+        wob = np.sin(xx * 0.7 + ph) * 1.4
+        tail = np.clip(1 - np.abs(yy - 8 - wob * (1 - xx / 26)) / (0.6 + 3.2 * (xx / 24) ** 1.5), 0, 1) * (xx < 24) * (xx / 24) ** 1.2
+        v = np.maximum(head ** 0.6, tail * 0.8)
+        frames.append(quant(v, ramp, cut=0.18))
+    return frames, 16
+
+
+def poof():
+    """사망: 먹물 연기가 흩어진다."""
+    W = H = 48; N = 8
+    xx, yy = grid(W, H)
+    frames = []
+    blobs = [(rng.random() * 6.28, 3 + rng.random() * 8, 5 + rng.random() * 5) for _ in range(9)]
+    for f in range(N):
+        t = f / (N - 1)
+        v = np.zeros((H, W), np.float32)
+        for (a, d, s) in blobs:
+            cx = 24 + math.cos(a) * d * (0.4 + 1.6 * t)
+            cy = 28 + math.sin(a) * d * (0.4 + 1.2 * t) - 12 * t
+            rad = s * (0.7 + 0.9 * t) * (1 - 0.35 * t)
+            v = np.maximum(v, np.clip(1 - np.hypot(xx - cx, yy - cy) / rad, 0, 1) ** 0.6)
+        v *= (1 - t ** 1.6)
+        frames.append(quant(v, "smoke", cut=0.22 + 0.3 * t))
+    return frames, 16
+
+
+def soul():
+    """사망: 위로 빠져나가는 혼불."""
+    W, H, N = 16, 32, 8
+    xx, yy = grid(W, H)
+    frames = []
+    for f in range(N):
+        t = f / (N - 1)
+        cy = 26 - 20 * t
+        sway = math.sin(t * 7) * 2
+        head = np.clip(1 - np.hypot(xx - 8 - sway, yy - cy) / (4.2 * (1 - 0.5 * t)), 0, 1)
+        tail = np.clip(1 - np.abs(xx - 8 - sway * (1 - (yy - cy) / 10)) / (2.6 * (1 - (yy - cy) / 11).clip(0, 1) + 0.01), 0, 1) * ((yy > cy) & (yy < cy + 10))
+        v = np.maximum(head ** 0.7, tail * 0.7) * (1 - t ** 3)
+        frames.append(quant(v, "soul", cut=0.2))
+    return frames, 14
+
+
+def summon(ramp):
+    """부활: 바닥 원에서 빛기둥이 솟는다."""
+    W, H, N = 32, 64, 9
+    xx, yy = grid(W, H)
+    frames = []
+    for f in range(N):
+        t = f / (N - 1)
+        ex = np.hypot((xx - 16) / 13.0, (yy - 56) / 4.5)
+        ring = np.clip(1 - np.abs(ex - 0.85) / 0.22, 0, 1) * (1 - t ** 3)
+        top = 56 - 54 * min(1.0, t * 1.8)
+        wid = 9.0 * (1 - t) ** 0.8 + 0.4
+        col = np.clip(1 - np.abs(xx - 16) / wid, 0, 1) * ((yy > top) & (yy < 57)) * (0.5 + 0.5 * (yy - top) / 60) * (1 - t ** 2)
+        streak = (np.sin(xx * 2.1 + yy * 0.35 - t * 9) > 0.55) * 0.25
+        v = np.maximum(ring, col * (0.85 + streak))
+        frames.append(quant(v, ramp, cut=0.2))
+    return frames, 18
+
+
+def flame():
+    """횃불: 반복하는 불꽃."""
+    W, H, N = 16, 24, 6
+    xx, yy = grid(W, H)
+    frames = []
+    for f in range(N):
+        ph = f / N * math.tau
+        up = (22 - yy) / 20.0
+        wob = np.sin(yy * 0.55 - ph) * 1.6 * up + np.sin(yy * 0.9 + ph * 2) * 0.6 * up
+        wid = 5.0 * np.clip(1 - up, 0, 1) ** 0.75 * (0.9 + 0.12 * math.sin(ph))
+        body = np.clip(1 - np.abs(xx - 8 - wob) / np.maximum(wid, 0.01), 0, 1) * (up > 0) * (up < 1)
+        v = body ** 0.7 * (1.0 - 0.55 * up)
+        frames.append(quant(v, "fire", cut=0.14))
+    return frames, 12
+
+
+def aura(ramp):
+    """스킬 시전: 발밑에서 올라오는 고리."""
+    W, H, N = 48, 32, 8
+    xx, yy = grid(W, H)
+    frames = []
+    for f in range(N):
+        t = f / (N - 1)
+        v = np.zeros((H, W), np.float32)
+        for k in range(3):
+            tt = (t + k / 3.0) % 1.0
+            cy = 26 - 20 * tt
+            ex = np.hypot((xx - 24) / (20.0 * (1 - 0.25 * tt)), (yy - cy) / 4.0)
+            v = np.maximum(v, np.clip(1 - np.abs(ex - 0.85) / 0.2, 0, 1) * (1 - tt) * (yy > cy - 1))
+        frames.append(quant(v * (1 - t ** 3), ramp, cut=0.22))
+    return frames, 20
+
+
+def ember():
+    """떠다니는 불티 한 점(4프레임 깜빡임)."""
+    frames = []
+    for f in range(4):
+        v = np.zeros((4, 4), np.float32)
+        v[1:3, 1:3] = [1.0, 0.8, 0.55, 0.8][f]
+        if f % 2 == 0:
+            v[1, 0] = v[2, 3] = 0.45
+        frames.append(quant(v, "fire", cut=0.1))
+    return frames, 8
+
+
+def coin():
+    """금화: 도는 동전."""
+    W = H = 12; N = 6
+    xx, yy = grid(W, H)
+    frames = []
+    for f in range(N):
+        s = abs(math.cos(f / N * math.pi)) * 0.85 + 0.15
+        d = np.hypot((xx - 6) / (5.0 * s), (yy - 6) / 5.0)
+        v = np.where(d < 1, 0.55 + 0.45 * np.clip(1 - np.hypot((xx - 4.5) / (3 * s), yy - 4) / 3.5, 0, 1), 0)
+        v = np.where((d < 1) & (d > 0.72), 0.3, v)
+        frames.append(quant(v.astype(np.float32), "holy", cut=0.1))
+    return frames, 12
+
+
+def save(name, frames, fps, info, loop=False):
+    strip = np.concatenate(frames, axis=1)
+    cv2.imwrite(os.path.join(OUT, name + ".png"), cv2.cvtColor(strip, cv2.COLOR_RGBA2BGRA))
+    h, w = frames[0].shape[:2]
+    info[name] = {"frames": len(frames), "w": w, "h": h, "fps": fps, "loop": loop}
+
+
+def main():
+    os.makedirs(OUT, exist_ok=True)
+    info = {}
+    for team, ramp in (("ally", "gold"), ("enemy", "blood")):
+        f, fps = slash(ramp); save(f"slash_{team}", f, fps, info)
+        f, fps = thrust("bone" if team == "ally" else "blood"); save(f"thrust_{team}", f, fps, info)
+        f, fps = spark(ramp); save(f"spark_{team}", f, fps, info)
+        f, fps = boom(ramp); save(f"boom_{team}", f, fps, info)
+        f, fps = bolt("fire" if team == "ally" else "soul"); save(f"bolt_{team}", f, fps, info, loop=True)
+        f, fps = summon(ramp); save(f"summon_{team}", f, fps, info)
+        f, fps = aura(ramp); save(f"aura_{team}", f, fps, info)
+    f, fps = poof(); save("poof", f, fps, info)
+    f, fps = soul(); save("soul", f, fps, info)
+    f, fps = flame(); save("flame", f, fps, info, loop=True)
+    f, fps = ember(); save("ember", f, fps, info, loop=True)
+    f, fps = coin(); save("coin", f, fps, info, loop=True)
+    json.dump(info, open(os.path.join(ROOT, "data/fx.json"), "w"), indent=1)
+    # 확인용 시트
+    rows = []
+    for k in info:
+        im = cv2.imread(os.path.join(OUT, k + ".png"), cv2.IMREAD_UNCHANGED)
+        im = cv2.resize(im, None, fx=3, fy=3, interpolation=cv2.INTER_NEAREST)
+        bg = np.full((im.shape[0] + 8, 1500, 3), 28, np.uint8)
+        w = min(im.shape[1], 1500)
+        a = im[:, :w, 3:4] / 255.0
+        bg[4:4 + im.shape[0], :w] = bg[4:4 + im.shape[0], :w] * (1 - a) + im[:, :w, :3] * a
+        rows.append(bg)
+    cv2.imwrite("/tmp/fx_sheet.png", np.concatenate(rows, axis=0))
+    print(len(info), "sheets")
+
+
+if __name__ == "__main__":
+    main()

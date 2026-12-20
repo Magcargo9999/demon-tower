@@ -1,8 +1,12 @@
 extends Node
-## 효과음 틀. 지금은 코드로 만든 짧은 합성음뿐이고, 나중에 실제 소리 파일로 바꾼다.
+## 소리 창구. 효과음과 배경음악을 여기서만 튼다.
+## assets/audio에 파일이 있으면 그걸 쓰고(사운드 담당 시안을 tools/sync_audio.py로 가져온 것),
+## 없으면 코드로 만든 짧은 임시음을 튼다. 그래서 소리 파일이 하나도 없어도 게임은 돈다.
+## 평타 소리는 한꺼번에 4개까지만, 스킬·처치 소리가 날 때는 음악을 잠깐 낮춘다.
 
 const RATE := 22050
-# 이름: [주파수, 길이(초), 음량, 파형(0 사인, 1 사각, 2 톱니)]
+const DIR := "res://assets/audio/"
+# 임시 합성음. 이름: [주파수, 길이(초), 음량, 파형(0 사인, 1 사각, 2 톱니)]
 const TONES := {
 	"hit": [220.0, 0.05, 0.10, 1],
 	"skill": [440.0, 0.14, 0.14, 2],
@@ -10,21 +14,77 @@ const TONES := {
 	"win": [660.0, 0.35, 0.20, 0],
 	"lose": [82.0, 0.5, 0.25, 0],
 	"click": [520.0, 0.04, 0.10, 0],
+	"dice": [900.0, 0.03, 0.12, 1],
+	"roll": [300.0, 0.12, 0.10, 2],
+	"coin": [1200.0, 0.08, 0.10, 0],
+	"hold": [700.0, 0.05, 0.10, 0],
 }
+# 게임 속 이름 → 파일 이름(sfx_ 뒤), 음량(dB), 음높이 흔들림, 종류("hit"는 동시 4개 제한, "big"은 음악을 낮춤)
+const FILES := {
+	"hit": ["hit_melee", -5.0, 0.08, "hit"],
+	"hit_melee": ["hit_melee", -5.0, 0.08, "hit"],
+	"hit_mid": ["hit_mid", -6.0, 0.08, "hit"],
+	"hit_ranged": ["hit_range", -7.0, 0.08, "hit"],
+	"skill": ["skill", -4.0, 0.04, "big"],
+	"death": ["kill", -3.0, 0.05, "big"],
+	"win": ["win", -2.0, 0.0, "big"],
+	"wipe": ["jackpot", -3.0, 0.0, "big"],
+	"lose": ["lose", -2.0, 0.0, "big"],
+	"click": ["click", -6.0, 0.03, ""],
+	"dice": ["dice_land", -3.0, 0.12, ""],
+	"roll": ["dice_roll", -3.0, 0.05, ""],
+	"hold": ["hold", -4.0, 0.03, ""],
+	"coin": ["coin", -4.0, 0.05, ""],
+	"chips": ["chips", -4.0, 0.03, ""],
+	"jackpot": ["jackpot", -2.0, 0.0, "big"],
+	"multiply": ["multiply", -3.0, 0.0, ""],
+	"tick": ["score_tick", -8.0, 0.0, ""],
+	"contract": ["sponsor", -4.0, 0.0, "big"],
+	"merge": ["summon", -4.0, 0.0, "big"],
+	"respawn": ["hold", -10.0, 0.1, ""],
+}
+const MUSIC_DB := -11.0
 
-var on := true
+var on := true:
+	set(v):
+		on = v
+		_apply_mute()
+
 var _streams: Dictionary = {}
+var _tones: Dictionary = {}
 var _players: Array[AudioStreamPlayer] = []
+var _hit_players: Array[AudioStreamPlayer] = []
 var _next := 0
+var _next_hit := 0
+var _music: Array[AudioStreamPlayer] = []
+var _music_now := ""
+var _music_idx := 0
+var _duck := 0.0
 
 
 func _ready() -> void:
 	for tone: String in TONES:
-		_streams[tone] = _make(TONES[tone])
-	for i in 6:
+		_tones[tone] = _make(TONES[tone])
+	for i in 8:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
 		_players.append(p)
+	for i in 4:
+		var p := AudioStreamPlayer.new()
+		add_child(p)
+		_hit_players.append(p)
+	for i in 2:
+		var p := AudioStreamPlayer.new()
+		p.volume_db = -60.0
+		add_child(p)
+		_music.append(p)
+
+
+func _file(file: String) -> AudioStream:
+	if not _streams.has(file):
+		var path := DIR + file + ".ogg"
+		_streams[file] = load(path) if ResourceLoader.exists(path) else null
+	return _streams[file]
 
 
 func _make(spec: Array) -> AudioStreamWAV:
@@ -48,9 +108,64 @@ func _make(spec: Array) -> AudioStreamWAV:
 
 
 func play(tone: String) -> void:
-	if not on or not _streams.has(tone):
+	if not on:
 		return
-	var p := _players[_next]
-	_next = (_next + 1) % _players.size()
-	p.stream = _streams[tone]
+	var spec: Array = FILES.get(tone, [])
+	var stream: AudioStream = _file("sfx_" + str(spec[0])) if not spec.is_empty() else null
+	var db := float(spec[1]) if not spec.is_empty() else 0.0
+	var vary := float(spec[2]) if not spec.is_empty() else 0.0
+	var kind := str(spec[3]) if not spec.is_empty() else ""
+	if stream == null:
+		# 파일이 없으면 임시음. 세부 이름(hit_mid 등)은 기본 이름으로 떨어진다
+		var base := tone.get_slice("_", 0)
+		stream = _tones.get(tone, _tones.get(base, null))
+		db = 0.0
+		if stream == null:
+			return
+	var p: AudioStreamPlayer
+	if kind == "hit":
+		p = _hit_players[_next_hit]
+		_next_hit = (_next_hit + 1) % _hit_players.size()
+	else:
+		p = _players[_next]
+		_next = (_next + 1) % _players.size()
+	p.stream = stream
+	p.volume_db = db
+	p.pitch_scale = 1.0 + randf_range(-vary, vary)
 	p.play()
+	if kind == "big":
+		_duck = 1.0
+
+
+## 배경음악을 바꾼다("calm" 정비, "battle" 전투, "casino" 요트, "" 끔). 같은 곡이면 그대로 둔다.
+func music(track: String) -> void:
+	if track == _music_now:
+		return
+	_music_now = track
+	_music_idx = 1 - _music_idx
+	var p := _music[_music_idx]
+	var stream: AudioStream = _file("music_" + track) if track != "" else null
+	if stream is AudioStreamOggVorbis:
+		(stream as AudioStreamOggVorbis).loop = true
+	p.stream = stream
+	p.volume_db = -60.0
+	if stream != null and on:
+		p.play()
+
+
+func _apply_mute() -> void:
+	for p in _music:
+		if not on:
+			p.stop()
+		elif p == _music[_music_idx] and p.stream != null and not p.playing:
+			p.play()
+
+
+func _process(delta: float) -> void:
+	_duck = maxf(0.0, _duck - delta * 1.6)
+	for i in _music.size():
+		var p := _music[i]
+		var target := (MUSIC_DB - 7.0 * _duck) if (i == _music_idx and p.stream != null) else -60.0
+		p.volume_db = move_toward(p.volume_db, target, delta * (40.0 if target > p.volume_db else 55.0))
+		if i != _music_idx and p.playing and p.volume_db <= -59.0:
+			p.stop()
