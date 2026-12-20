@@ -87,6 +87,10 @@ var _lcol := PackedVector3Array()
 var _ln := 0
 var _box := StyleBoxFlat.new()
 var _fg: Sprite2D
+var _bg: Sprite2D
+var _torch_nodes: Array[Node] = []
+var _shown_w := 12
+var _shown_h := 6
 var _props: Dictionary = {}   # "종류:칸:줄" → Sprite2D
 var _intro_len := 1.0
 var _intro_title := ""
@@ -116,41 +120,14 @@ func _ready() -> void:
 	_world = Node2D.new()
 	add_child(_world)
 
-	var bg := Sprite2D.new()
-	bg.texture = Art.tex("bg/arena")
-	bg.centered = false
-	bg.scale = Vector2(0.5, 0.5)
-	bg.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-	_world.add_child(bg)
+	_bg = Sprite2D.new()
+	_bg.texture = Art.tex("bg/arena")
+	_bg.centered = false
+	_bg.scale = Vector2(0.5, 0.5)
+	_bg.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	_world.add_child(_bg)
 
-	# 횃불: 번지는 빛(가산) + 픽셀 불꽃
-	var grad := Gradient.new()
-	grad.colors = PackedColorArray([Color(1.0, 0.62, 0.28, 0.85), Color(1.0, 0.45, 0.15, 0.25), Color(1.0, 0.4, 0.1, 0.0)])
-	grad.offsets = PackedFloat32Array([0.0, 0.35, 1.0])
-	var gt := GradientTexture2D.new()
-	gt.gradient = grad
-	gt.fill = GradientTexture2D.FILL_RADIAL
-	gt.fill_from = Vector2(0.5, 0.5)
-	gt.fill_to = Vector2(1.0, 0.5)
-	gt.width = 128
-	gt.height = 128
-	var add_mat := CanvasItemMaterial.new()
-	add_mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
-	for t: Array in Art.arena_meta().get("torches", []):
-		var p := Vector2(float(t[0]), float(t[1]))
-		var g := Sprite2D.new()
-		g.texture = gt
-		g.material = add_mat
-		g.position = p - Vector2(0, 6)
-		g.scale = Vector2(1.5, 1.5)
-		_world.add_child(g)
-		_glows.append(g)
-		var f := Fx.make("flame", p - Vector2(0, 20), 2.0)
-		f.set_meta("keep", true)
-		f._t = float(_glows.size()) * 0.13
-		_world.add_child(f)
-		f.add_to_group("arena_flames")
-		_world.add_child(_embers(p - Vector2(0, 26), 5, Vector2(5, 3), 2.6, Color(1.0, 0.62, 0.22, 0.95)))
+	_build_torches()
 
 	_ground = DrawLayer.new()
 	_ground.fn = _draw_ground
@@ -233,13 +210,107 @@ func _embers(at: Vector2, amount: int, area: Vector2, life: float, col: Color) -
 	return p
 
 
+## 횃불: 번지는 빛(가산) + 픽셀 불꽃. 맵 크기가 바뀌면 배경과 함께 다시 놓는다.
+func _build_torches() -> void:
+	var grad := Gradient.new()
+	grad.colors = PackedColorArray([Color(1.0, 0.62, 0.28, 0.85), Color(1.0, 0.45, 0.15, 0.25), Color(1.0, 0.4, 0.1, 0.0)])
+	grad.offsets = PackedFloat32Array([0.0, 0.35, 1.0])
+	var gt := GradientTexture2D.new()
+	gt.gradient = grad
+	gt.fill = GradientTexture2D.FILL_RADIAL
+	gt.fill_from = Vector2(0.5, 0.5)
+	gt.fill_to = Vector2(1.0, 0.5)
+	gt.width = 128
+	gt.height = 128
+	var add_mat := CanvasItemMaterial.new()
+	add_mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	for n in _torch_nodes:
+		n.queue_free()
+	_torch_nodes.clear()
+	_glows.clear()
+	for t: Array in _meta().get("torches", []):
+		var p := Vector2(float(t[0]), float(t[1]))
+		var g := Sprite2D.new()
+		g.texture = gt
+		g.material = add_mat
+		g.position = p - Vector2(0, 6)
+		g.scale = Vector2(1.5, 1.5)
+		_world.add_child(g)
+		_world.move_child(g, _bg.get_index() + 1)
+		_glows.append(g)
+		_torch_nodes.append(g)
+		var f := Fx.make("flame", p - Vector2(0, 20), 2.0)
+		f.set_meta("keep", true)
+		f._t = float(_glows.size()) * 0.13
+		_world.add_child(f)
+		_world.move_child(f, _bg.get_index() + 1)
+		f.add_to_group("arena_flames")
+		_torch_nodes.append(f)
+		var em := _embers(p - Vector2(0, 26), 5, Vector2(5, 3), 2.6, Color(1.0, 0.62, 0.22, 0.95))
+		_world.add_child(em)
+		_world.move_child(em, _bg.get_index() + 1)
+		_torch_nodes.append(em)
+
+
+
+## 맵 크기별 배경 그림과 횃불·눈 자리(data/arena[_WxH].json).
+static func _bg_tag() -> String:
+	return "" if field_w == 12 and field_h == 6 else "_%dx%d" % [field_w, field_h]
+
+
+static func _meta() -> Dictionary:
+	return Art._read("arena" + _bg_tag())
+
+
+## 런의 맵 크기를 따라간다(정비·전투 모두). 바뀌면 배경·횃불·유닛 크기를 바꾼다.
+func _follow_field() -> void:
+	var w := 12
+	var h := 6
+	if run != null:
+		w = run.field_w()
+		h = run.field_h()
+	if w == _shown_w and h == _shown_h:
+		return
+	set_field(w, h)
+	_shown_w = w
+	_shown_h = h
+	_bg.texture = Art.tex("bg/arena" + _bg_tag())
+	_build_torches()
+	for v in _views.values():
+		(v as Node2D).scale = Vector2(vs, vs)
+	for v in _decor:
+		v.position = to_screen(v.get_meta("fx", 0.0), v.get_meta("fy", 0.0)) if v.has_meta("fx") else v.position
+		v.scale = Vector2(vs, vs)
+	for k in _props.keys():
+		(_props[k] as Node).queue_free()
+	_props.clear()
+	_ground.queue_redraw()
+
+
+## 맵이 커지면(명세 9절, 12×6 → 16×9) 전장 가운데(PIVOT)를 그대로 두고 view_scale만큼 줄여 같은 자리에 담는다.
+## 12×6은 예전 식(ORIGIN + ...)과 똑같다. 배경 그림도 같은 식으로 굽는다(tools/make_bg.py W H).
+static var field_w := 12
+static var field_h := 6
+static var vs := 1.0
+
+
+static func view_scale(w: int, h: int) -> float:
+	return minf(1.0, 20.0 / float(w + h))
+
+
+static func set_field(w: int, h: int) -> void:
+	field_w = w
+	field_h = h
+	vs = view_scale(w, h)
+
+
 static func to_screen(x: float, y: float) -> Vector2:
-	return ORIGIN + Vector2((x - y) * TW / 2.0, (x + y) * TH / 2.0)
+	return PIVOT + Vector2((x - y - (field_w - field_h) * 0.5) * TW / 2.0, (x + y - (field_w + field_h) * 0.5) * TH / 2.0) * vs
 
 
 static func to_field(p: Vector2) -> Vector2:
-	var a := (p.x - ORIGIN.x) / (TW / 2.0)
-	var b := (p.y - ORIGIN.y) / (TH / 2.0)
+	var a := (p.x - PIVOT.x) / (TW / 2.0 * vs) + (field_w - field_h) * 0.5
+	var b := (p.y - PIVOT.y) / (TH / 2.0 * vs) + (field_w + field_h) * 0.5
 	return Vector2((a + b) / 2.0, (b - a) / 2.0)
 
 
@@ -279,6 +350,8 @@ func _make_decor() -> void:
 		v.setup(d[0], -1)
 		v.facing = d[3]
 		v.position = to_screen(d[1], d[2])
+		v.set_meta("fx", float(d[1]))
+		v.set_meta("fy", float(d[2]))
 		_decor.append(v)
 	if Art.has("bat"):
 		_bat = UnitView.new()
@@ -291,6 +364,7 @@ func _make_decor() -> void:
 # ---------------------------------------------------------------- 매 프레임
 
 func _process(delta: float) -> void:
+	_follow_field()
 	delta = minf(delta, 0.1)
 	_time += delta
 	_stop_cool = maxf(0.0, _stop_cool - delta)
@@ -401,12 +475,12 @@ func _process(delta: float) -> void:
 func _update_lights(_delta: float) -> void:
 	var xf := _world.get_global_transform()
 	var n := 0
-	var torches: Array = Art.arena_meta().get("torches", [])
+	var torches: Array = _meta().get("torches", [])
 	for i in torches.size():
 		var flick := 0.86 + 0.09 * sin(_time * 9.0 + i * 2.3) + 0.06 * sin(_time * 23.0 + i * 5.1)
 		var p := Vector2(float(torches[i][0]), float(torches[i][1]))
 		if i < _glows.size():
-			_glows[i].scale = Vector2(1.5, 1.5) * flick
+			_glows[i].scale = Vector2(1.5, 1.5) * flick * vs
 			_glows[i].modulate.a = 0.75 * flick
 		if n < MAX_LIGHTS - 3:
 			var gp := xf * (p + Vector2(0, 60))
@@ -449,6 +523,7 @@ func _view(key: String, kind: String, team: int) -> UnitView:
 	var v := UnitView.new()
 	_units.add_child(v)
 	v.setup(kind, team)
+	v.scale = Vector2(vs, vs)
 	_views[key] = v
 	return v
 
@@ -749,7 +824,7 @@ func _sync_props() -> void:
 				var sp := Sprite2D.new()
 				sp.texture = Art.tex("props/" + str(i["type"]))
 				sp.centered = false
-				sp.scale = Vector2(0.5, 0.5)
+				sp.scale = Vector2(0.5, 0.5) * vs
 				sp.offset = Vector2(-float(anchor[0]) * 2.0, -float(anchor[1]) * 2.0 + 24.0)
 				sp.position = to_screen(float(i["c"]) + 0.5, float(i["r"]) + 0.5) - Vector2(0, 12)
 				sp.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
@@ -966,7 +1041,7 @@ func _effect_event(e: Dictionary, battle: Battle) -> void:
 				v.hurt(p + Vector2(-20.0 if u.team == 1 else 20.0, 0), false, 0.6)
 		"blast":  # 죽을 때 폭발: 반경(규칙 좌표)만큼 불 고리, 불꽃, 큰 빛
 			var c := to_screen(float(e["x"]), float(e["y"]))
-			var rr := float(e.get("r", 1.0)) * TW * 0.7
+			var rr := float(e.get("r", 1.0)) * TW * 0.7 * vs
 			_ring(c - Vector2(0, 8), Color(1.0, 0.55, 0.2), 2, rr)
 			_spawn_fx("boom_" + ("ally" if u.team == 0 else "enemy"), c - Vector2(0, 30), 3.6)
 			for i in 5:
@@ -1174,13 +1249,108 @@ func _ellipse(ci: CanvasItem, at: Vector2, radius: float, color: Color, width: f
 	ci.draw_set_transform(Vector2.ZERO)
 
 
+## 지형 칸 그림(tools/make_terrain.py). 캔버스 160×200의 마름모 위 꼭짓점 (80,120)을 칸의 (c, r)에 맞춘다.
+## 판 중 상태: 무너진 칸은 구멍, 무너지기까지 남은 초, 떠오른 부유칸은 들려서 빛남, 바람 부는 환풍구는 바람 줄, 회전 판은 원판이 돈다.
+func _draw_terrain(ci: CanvasItem) -> void:
+	if run.terrain.is_empty() or not (run.phase in ["deploy", "battle"]):
+		return
+	var live: Object = run.battle.terrain if run.phase == "battle" and run.battle != null else null
+	var tc: Dictionary = Data.balance()["terrain"]
+	var sc := 0.5 * vs
+	var raised := false
+	if live != null:
+		raised = live.float_left() > float(tc["float"]["everySec"]) - float(tc["float"]["upSec"])
+	var dials := {}
+	var list: Array = run.terrain.duplicate()
+	list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["c"]) + int(a["r"]) < int(b["c"]) + int(b["r"]))
+	for e: Dictionary in list:
+		var v := Vector2i(int(e["c"]), int(e["r"]))
+		var kind := str(e["k"])
+		var top := to_screen(v.x, v.y)
+		var name := kind
+		var lift := 0.0
+		if kind == "crumble" and live != null and live.fallen.has(v):
+			name = "crumble_hole"
+		if kind == "float" and raised:
+			lift = (10.0 + 3.0 * sin(_time * 6.0)) * vs
+		var tex := Art.tex("terrain/" + name)
+		if tex == null:
+			continue
+		var at := top - Vector2(80, 120) * sc - Vector2(0, lift)
+		var mod := Color.WHITE
+		if kind == "float" and raised:
+			mod = Color(1.25, 1.35, 1.45)
+		ci.draw_texture_rect(tex, Rect2(at, Vector2(160, 200) * sc), false, mod)
+		var mid := to_screen(v.x + 0.5, v.y + 0.5)
+		if kind == "crumble" and name == "crumble":
+			var left: float = live.crumble_left(v) if live != null else float(e.get("sec", 0))
+			if left >= 0.0:
+				_tile_text(ci, mid, str(ceili(left)), Color(1.0, 0.85, 0.6) if left < 4.0 else T.BONE)
+		elif kind == "vent":
+			var dir := Vector2(float(e.get("dx", 0)), float(e.get("dy", 0)))
+			var blowing: bool = live != null and float(live.get("_blow")) > 0.0
+			var d := to_screen(v.x + 0.5 + dir.x, v.y + 0.5 + dir.y) - mid
+			var n := 3 if blowing else 1
+			for k in n:
+				var ph := fmod(_time * (2.2 if blowing else 0.6) + k / float(n), 1.0)
+				var a := mid + d * (ph - 0.5) * 0.9 + Vector2(0, -6.0 - 5.0 * k) * vs
+				ci.draw_line(a, a + d * 0.28, Color(0.85, 0.95, 1.0, (0.75 if blowing else 0.35) * (1.0 - ph)), 2.0 * vs, true)
+				ci.draw_line(a + d * 0.28, a + d * 0.28 - d.rotated(0.5) * 0.1, Color(0.85, 0.95, 1.0, (0.75 if blowing else 0.35) * (1.0 - ph)), 2.0 * vs, true)
+		elif kind == "elevator" and e.has("to"):
+			var to: Array = e["to"]
+			var b := to_screen(float(to[0]) + 0.5, float(to[1]) + 0.5)
+			var k := fmod(_time * 0.5, 1.0)
+			ci.draw_line(mid, b, Color(0.79, 0.64, 0.94, 0.12), 2.0, true)
+			ci.draw_circle(mid.lerp(b, k), 3.0 * vs, Color(0.79, 0.64, 0.94, 0.5 * (1.0 - k)))
+		elif kind == "scale":
+			_tile_text(ci, mid + Vector2(0, -4) * vs, "I" if int(e.get("side", 0)) == 0 else "II", Color(0.35, 0.24, 0.1, 0.9))
+		elif kind == "rotor" and e.has("cc"):
+			dials[Vector2i(int(e["cc"]), int(e["cr"]))] = true
+	for cv: Vector2i in dials:
+		var c := to_screen(cv.x + 0.5, cv.y + 0.5)
+		var ang := 0.0
+		if live != null:
+			var every := float(tc["rotor"]["everySec"])
+			var el := float(live.get("_elapsed"))
+			var turns := floorf(el / every)
+			var since := el - turns * every
+			ang = turns * PI * 0.5 - (PI * 0.5 * (1.0 - ease(since / 0.45, 0.4)) if since < 0.45 and turns > 0 else 0.0)
+		var dial := Art.tex("terrain/rotor_dial")
+		ci.draw_set_transform_matrix(Transform2D(ang, Vector2(sc, sc), 0.0, Vector2.ZERO).scaled(Vector2(1.0, 0.5)).translated(c))
+		ci.draw_texture_rect(dial, Rect2(Vector2(-240, -240), Vector2(480, 480)), false, Color(1, 1, 1, 0.9))
+		ci.draw_set_transform(Vector2.ZERO)
+
+
+func _tile_text(ci: CanvasItem, at: Vector2, txt: String, col: Color) -> void:
+	var font := T.FONT_TITLE
+	var fs := int(15 * vs) + 2
+	var w := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	ci.draw_string_outline(font, at + Vector2(-w * 0.5, 5), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0.05, 0.03, 0.03, 0.8))
+	ci.draw_string(font, at + Vector2(-w * 0.5, 5), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+
+
+## 어둠 칸: 유닛 위에 옅은 검보라 안개를 덧그린다(은신이 읽히게).
+func _draw_dark(ci: CanvasItem) -> void:
+	if run == null or run.terrain.is_empty() or not (run.phase in ["deploy", "battle"]):
+		return
+	for e: Dictionary in run.terrain:
+		if str(e["k"]) != "dark":
+			continue
+		var mid := to_screen(float(e["c"]) + 0.5, float(e["r"]) + 0.5)
+		for k in 3:
+			var o := Vector2(sin(_time * 0.7 + k * 2.1 + float(e["c"])) * 10.0, -18.0 - k * 14.0) * vs
+			ci.draw_set_transform(mid + o, 0.0, Vector2(1.0, 0.5))
+			ci.draw_circle(Vector2.ZERO, (34.0 - k * 6.0) * vs, Color(0.05, 0.03, 0.08, 0.28))
+		ci.draw_set_transform(Vector2.ZERO)
+
+
 func _draw_ground(ci: CanvasItem) -> void:
 	var b: Dictionary = Data.balance()["battle"]
-	var w := int(b["fieldW"])
-	var h := int(b["fieldH"])
-	var cols := int(b["deployCols"])
+	var w := field_w
+	var h := field_h
+	var cols := run.deploy_cols() if run != null else int(Data.balance()["battle"]["deployCols"])
 	# 아치 속 구경꾼의 눈: 가끔 깜빡인다
-	for e: Array in Art.arena_meta().get("eyes", []):
+	for e: Array in _meta().get("eyes", []):
 		var seed_v: float = float(e[0]) * 0.37 + float(e[1]) * 0.11
 		var open := 0.0 if fmod(_time * 0.31 + seed_v, 1.0) > 0.94 else 1.0
 		var p := Vector2(float(e[0]), float(e[1]))
@@ -1190,6 +1360,7 @@ func _draw_ground(ci: CanvasItem) -> void:
 		ci.draw_circle(p + Vector2(s * 1.6, 0), s, Color(1.0, 0.7, 0.25, glow))
 	if run == null:
 		return
+	_draw_terrain(ci)
 	var deploy_on := run.phase == "deploy"
 	if deploy_on:
 		var pulse := 0.5 + 0.5 * sin(_time * 2.4)
@@ -1226,7 +1397,7 @@ func _draw_ground(ci: CanvasItem) -> void:
 				ci.draw_line(m + Vector2(10, -5), m + Vector2(-10, 5), _a(T.BLOOD_BRIGHT, 0.8), 3.0, true)
 			else:
 				# 부활할 자리: 남은 시간만큼 고리가 차오른다
-				var foot := to_screen(Battle.respawn_x(u.team), u.home_y)
+				var foot := to_screen(Battle.respawn_x(u.team, field_w), u.home_y)
 				var color := T.GOLD_BRIGHT if u.team == 0 else T.BLOOD_BRIGHT
 				_ellipse(ci, foot, 20.0, _a(color, 0.25), 1.5)
 				ci.draw_set_transform(foot, 0.0, Vector2(1.0, 0.5))
@@ -1269,7 +1440,7 @@ func _draw_status(ci: CanvasItem) -> void:
 	for rw in _rows:
 		var k: float = rw["t"] / rw["life"]
 		var col: Color = T.GOLD_BRIGHT if int(rw["team"]) == 0 else T.BLOOD_BRIGHT
-		var w := float(Data.balance()["battle"]["fieldW"])
+		var w := float(field_w)
 		var x0 := 0.0 if int(rw["team"]) == 0 else w
 		var x1 := w if int(rw["team"]) == 0 else 0.0
 		var head := lerpf(x0, x1, ease(minf(1.0, k * 1.6), 0.5))
@@ -1371,7 +1542,7 @@ func _draw_zones(ci: CanvasItem) -> void:
 		var c := to_screen(z["p"].x, z["p"].y)
 		var k: float = z["t"] / z["life"]
 		var grow := ease(minf(1.0, z["t"] / 0.25), 0.4)
-		var r: float = float(z["r"]) * TW * 0.5 * 1.41 * grow
+		var r: float = float(z["r"]) * TW * 0.5 * 1.41 * grow * vs
 		var col: Color = Color(1.0, 0.42, 0.18) if int(z["team"]) == 0 else Color(0.75, 0.15, 0.3)
 		var fade := 1.0 - pow(k, 3.0)
 		ci.draw_set_transform(c, 0.0, Vector2(1.0, 0.5))
@@ -1409,6 +1580,7 @@ func _text_center(ci: CanvasItem, font: Font, pos: Vector2, text: String, size: 
 func _draw_over(ci: CanvasItem) -> void:
 	if run == null:
 		return
+	_draw_dark(ci)
 	if run.battle != null:
 		# 체력 막대가 겹치면 뒤(위)쪽 유닛의 막대를 위로 밀어 올린다
 		var bars: Array = []
@@ -1438,7 +1610,7 @@ func _draw_over(ci: CanvasItem) -> void:
 			if not _drawn.has(u.id) or not _views.has("b%d" % u.id) or u.alive:
 				continue
 			if not u.gone:
-				var foot := to_screen(Battle.respawn_x(u.team), u.home_y)
+				var foot := to_screen(Battle.respawn_x(u.team, field_w), u.home_y)
 				_text_center(ci, T.FONT_BODY_BOLD, foot - Vector2(0, 16), Data.t("battle.respawnShort", {"n": ceili(maxf(0.0, u.respawn))}), 14, T.GOLD_BRIGHT if u.team == 0 else T.BLOOD_BRIGHT, 4)
 	else:
 		for i in run.roster.size():

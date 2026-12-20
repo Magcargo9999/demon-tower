@@ -257,16 +257,16 @@ func _play() -> void:
 		if not s["phase"] in ["won", "lost"]:
 			break
 		await _frames(3)
-		if first_win:
-			_expect(_main.btn_result.disabled, "유닛을 고르기 전인데 다음 층 버튼이 켜져 있음")
+		if first_win and not _main.btn_choices.is_empty():
+			_expect(_main.btn_result.disabled, "전리품을 고르기 전인데 다음 층 버튼이 켜져 있음")
 			await _click_button(_main.btn_choices[1])
 			await _shot("4-결과")
 			first_win = false
-		if not _main.btn_choices.is_empty():
+		if not _main.btn_choices.is_empty():  # 전리품 카드(♣♦♥, 유닛 없음): 고르면 가방·설치물·퍽으로 들어간다
 			var before: int = _main.state()["roster"].size()
-			await _click_button(_main.btn_choices[i % 3])
+			await _click_button(_main.btn_choices[i % _main.btn_choices.size()])
 			await _click_button(_main.btn_result)
-			_expect(_main.state()["roster"].size() == before + 1, "고른 유닛이 합류하지 않음")
+			_expect(_main.run.choices.is_empty() and _main.state()["roster"].size() == before, "전리품 카드를 골라도 받지 않거나 유닛이 늘어남")
 		else:
 			await _click_button(_main.btn_result)
 		await _yacht(i == 0)

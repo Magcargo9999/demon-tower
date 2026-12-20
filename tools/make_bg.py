@@ -14,14 +14,16 @@ OUT = os.path.join(ROOT, "assets/processed/bg")
 S = 2                      # 배율
 W, H = 1280 * S, 720 * S
 ORIGIN = np.array([472.0, 174.0])
+PIVOT = np.array([592.0, 354.0])   # 전장 가운데(arena.gd PIVOT)
 FW, FH = 12, 6
+ZS = 1.0                   # 맵이 크면 전장을 줄여 같은 자리에 담는다(arena.gd view_scale: min(1, 20/(W+H)))
 rng = np.random.default_rng(72)
 
 INK = np.array([18, 14, 16], np.float32)
 
 
 def scr(x, y):
-    return (ORIGIN + np.array([(x - y) * 40.0, (x + y) * 20.0])) * S
+    return (PIVOT + ZS * np.array([(x - y - (FW - FH) / 2) * 40.0, (x + y - (FW + FH) / 2) * 20.0])) * S
 
 
 def hexc(h):
@@ -281,7 +283,7 @@ def main():
     img *= np.clip(1.25 - dd * 0.75, 0.12, 1.0)[..., None]
 
     # 3. 뒷벽 두 장. 무대 뒤 가장자리에서 M0칸 떨어진 곳에 선다
-    WH = 170 * S
+    WH = int(170 * S * ZS)
     lw_a, lw_b = scr(-M0, FH + M0), scr(-M0, -M0)
     rw_a, rw_b = scr(-M0, -M0), scr(FW + M0, -M0)
     ltex, larch, lgap = wall_texture(int(np.linalg.norm(lw_b - lw_a) * 1.0), WH, 11)
@@ -343,7 +345,7 @@ def main():
             meta["ledges"].append([round(float(p[0] / S), 1), round(float(p[1] / S), 1)])
 
     # 4. 무대: 옆면(두께) 먼저, 그다음 윗면
-    DEP = 30 * S
+    DEP = 30 * S * ZS
     left, bottom, right = scr(0, FH), scr(FW, FH), scr(FW, 0)
     d = np.array([0, DEP])
     for a, b, colhex, k in ((left, bottom, "#4a3f3c", 1.0), (bottom, right, "#33292a", 1.0)):
@@ -397,12 +399,18 @@ def main():
     img = img + (hexc("#2a1838") / 255.0) * 22.0 * np.clip(1 - lum / 70.0, 0, 1)
 
     out = np.clip(img, 0, 255).astype(np.uint8)
-    cv2.imwrite(os.path.join(OUT, "arena.png"), out[..., ::-1])
+    tag = "" if (FW, FH) == (12, 6) else "_%dx%d" % (FW, FH)
+    cv2.imwrite(os.path.join(OUT, "arena%s.png" % tag), out[..., ::-1])
     import json
-    json.dump(meta, open(os.path.join(ROOT, "data/arena.json"), "w"))
+    json.dump(meta, open(os.path.join(ROOT, "data/arena%s.json" % tag), "w"))
     cv2.imwrite("/tmp/arena_preview.jpg", cv2.resize(out[..., ::-1], (1280, 720), interpolation=cv2.INTER_AREA))
     print("ok", meta["torches"], len(meta["eyes"]))
 
 
 if __name__ == "__main__":
+    import sys
+    # python3 tools/make_bg.py [W H]  (없으면 12×6). 맵별 전장 크기는 balance battle.fields
+    if len(sys.argv) >= 3:
+        FW, FH = int(sys.argv[1]), int(sys.argv[2])
+        ZS = min(1.0, 20.0 / (FW + FH))
     main()

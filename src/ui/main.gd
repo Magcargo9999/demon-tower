@@ -778,7 +778,7 @@ func _build_tags() -> void:
 	if not _tags.visible:
 		return
 	for e: Dictionary in run.enemies:
-		var head := Arena.to_screen(e["x"], e["y"]) - Vector2(0, float(Art.info(e["type"]).get("h", 80)) + 22.0)
+		var head := Arena.to_screen(e["x"], e["y"]) - Vector2(0, float(Art.info(e["type"]).get("h", 80)) * Arena.vs + 22.0)
 		var l := _label(_tags, Data.t("info.intel", {"n": e["intel"]}), T.FONT_BODY_BOLD, 12, T.BONE, head - Vector2(30, 0))
 		l.size = Vector2(60, 16)
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -2741,6 +2741,7 @@ const TERRAIN_TINT := {
 
 
 func _draw_terrain() -> void:
+	return  # 지형 칸 그림은 arena._draw_terrain(바닥, 유닛 아래)이 그린다. 아래는 그림이 없을 때 쓰던 임시 표시
 	if run == null or run.terrain.is_empty() or not (run.phase in ["deploy", "battle"]):
 		return
 	var live: Object = run.battle.terrain if run.phase == "battle" and run.battle != null else null
