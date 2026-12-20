@@ -216,6 +216,12 @@ var _merge_col: VBoxContainer
 var merge_a := -1
 var merge_b := -1
 var merge_keep := 0
+var merge_pick := ""
+var _yitems: Control  # 요트 화면 아이템 줄
+var _yitem := -1  # 쓰려고 고른 요트 아이템(run.items 번호)
+var _ydie := -1  # 고른 아이템이 쓸 주사위
+var _ylead := 1  # 납 주사위 방향(+1/−1)
+var btn_yitems: Array[Button] = []  # 승급 결과로 고른 변이(빈칸이면 일반)
 var btn_merge_ok: Button
 var btn_merge_cancel: Button
 var btn_merge_pips: Array[Button] = []
@@ -823,6 +829,16 @@ func _build_pop() -> void:
 	pic.size = frame.size
 	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	frame.add_child(pic)
+	if not enemy:  # ♦ 장비 3칸(그림 칸 오른쪽 아래)
+		var gear: Array = u.get("gear", [])
+		for gi in int(Data._load("gear")["slots"]):
+			var ch := Inventory.Chip.new()
+			ch.id = str(gear[gi]) if gi < gear.size() else ""
+			ch.empty = gi >= gear.size()
+			ch.position = Vector2(frame.size.x - 3 * 32 - 4 + gi * 32, frame.size.y - 34)
+			ch.size = Vector2(28, 28)
+			ch.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			frame.add_child(ch)
 	var nl := _label(_pop_body, Data.t("unit.%s.name" % type), T.FONT_TITLE, 20, T.BLOOD_BRIGHT if enemy else T.BONE, Vector2(14, 158))
 	if not enemy and not u["soul"]:
 		_chip(_pop_body, Data.t("soul.pact"), Vector2(22 + nl.get_minimum_size().x, 164), T.BLOOD, T.BONE)
@@ -852,6 +868,12 @@ func _build_pop() -> void:
 		var path := Data.t("detail.top")
 		if nxt != "" and Data.balance()["units"].has(nxt):
 			path = Data.t("detail.merge", {"a": Data.t("unit.%s.name" % type), "b": Data.t("unit.%s.name" % nxt), "tier": Data.t("tier.%d" % int(Data.balance()["units"][nxt]["tier"]))})
+		var gl: Array = u.get("gear", [])
+		if not gl.is_empty():
+			var gn: PackedStringArray = []
+			for g in gl:
+				gn.append(Data.t("gear.%s.name" % str(g)))
+			path = Data.t("pop.gear", {"list": ", ".join(gn)}) + "\n" + path
 		_card_text(path, T.BONE_DIM, 374, 34)
 	if not u["soul"]:
 		btn_contract.text = Data.t("soul.buy", {"n": run.contract_cost(selected)})
@@ -1444,6 +1466,9 @@ func _build_yacht() -> void:
 		die.size = Vector2(92, 92)
 		die.position = Vector2(330 + i * 108, 100)
 		die.toggled_die.connect(func() -> void:
+			if run.phase == "yacht" and _yitem >= 0:  # 아이템을 고른 상태: 이 주사위에 쓴다
+				_yacht_item_die(i)
+				return
 			if run.phase == "yacht" and run.yacht.toggle(i):
 				_sfx.play("hold")
 				_refresh())
@@ -1527,6 +1552,10 @@ func _build_yacht() -> void:
 	btn_table.pressed.connect(func() -> void:
 		_sfx.play("click")
 		_ytable.visible = true)
+	_yitems = Control.new()
+	_yitems.position = Vector2(890, 140)
+	_yitems.size = Vector2(358, 296)
+	_yl.add_child(_yitems)
 	_ynext = _label(_yl, "", T.FONT_BODY_BOLD, 13, T.GOLD_BRIGHT, Vector2(890, 84))
 	_ynext.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_ynext.custom_minimum_size = Vector2(358, 0)
@@ -1570,6 +1599,124 @@ func _build_yacht() -> void:
 		st.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		st.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		_rows.append({"kind": k, "panel": row, "state": st, "mult": mult})
+
+
+## 요트 아이템 줄: 가진 요트 아이템을 누르면 쓰거나(바로 쓰는 것) 쓸 주사위·눈·유닛을 고른다.
+func _build_yacht_items() -> void:
+	_clear(_yitems)
+	btn_yitems.clear()
+	if _yitem >= run.items.size():
+		_yitem = -1
+	var ids: Array = []
+	for i in run.items.size():
+		if str(Run.item_def(run.items[i]).get("kind", "")) == "yacht":
+			ids.append(i)
+	if ids.is_empty():
+		_yitem = -1
+		return
+	_label(_yitems, Data.t("yacht.items"), T.FONT_BODY_BOLD, 13, T.BONE, Vector2(0, 0))
+	var y := 22.0
+	for i: int in ids:
+		var id: String = run.items[i]
+		var b := _button(_yitems, "small", Vector2(0, y))
+		b.custom_minimum_size = Vector2(358, 40)
+		b.size = Vector2(358, 40)
+		b.focus_mode = Control.FOCUS_NONE
+		b.text = "%s · %s" % [Data.t("item.%s.name" % id), Data.t("item.%s.desc" % id)]
+		b.clip_text = true
+		b.disabled = not run.can_use_yacht_item(i)
+		if i == _yitem:
+			for st: String in ["normal", "hover", "pressed"]:
+				b.add_theme_stylebox_override(st, T.box(T.GOLD, T.GOLD_BRIGHT))
+			for fc: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
+				b.add_theme_color_override(fc, T.INK)
+		b.pressed.connect(func() -> void: _yacht_item_pick(i))
+		btn_yitems.append(b)
+		y += 46.0
+	if _yitem < 0:
+		return
+	var use := str(Run.item_def(run.items[_yitem]).get("use", ""))
+	var hint := Data.t("yacht.itemDie") if _ydie < 0 else ""
+	if use == "die" and run.items[_yitem] == "lead":  # 납 주사위: 방향
+		for k in 2:
+			var d := 1 if k == 0 else -1
+			var lb := _button(_yitems, "small", Vector2(k * 92, y))
+			lb.custom_minimum_size = Vector2(84, 34)
+			lb.text = "+1" if d > 0 else "−1"
+			lb.focus_mode = Control.FOCUS_NONE
+			if d == _ylead:
+				lb.add_theme_stylebox_override("normal", T.box(T.GOLD, T.GOLD_BRIGHT))
+				lb.add_theme_color_override("font_color", T.INK)
+			lb.pressed.connect(func() -> void:
+				_ylead = d
+				_sfx.play("click")
+				_refresh())
+			btn_yitems.append(lb)
+		y += 40.0
+	if use == "set" and _ydie >= 0:  # 마술사의 손: 눈 고르기
+		hint = Data.t("yacht.itemPip")
+		for v in range(1, 7):
+			var pb := _button(_yitems, "small", Vector2((v - 1) * 58, y))
+			pb.custom_minimum_size = Vector2(52, 34)
+			pb.text = str(v)
+			pb.focus_mode = Control.FOCUS_NONE
+			pb.pressed.connect(func() -> void: _yacht_item_apply(_ydie, v, -1))
+			btn_yitems.append(pb)
+		y += 40.0
+	if use == "brand" and _ydie >= 0:  # 낙인 인두: 유닛 고르기
+		hint = Data.t("yacht.itemUnit", {"p": run.yacht.dice[_ydie]})
+		var n := 0
+		for ui in run.roster.size():
+			if Run.is_named(run.roster[ui]["type"]) or n >= 6:
+				continue
+			var ub := _button(_yitems, "small", Vector2((n % 2) * 180, y + (n / 2) * 38))
+			ub.custom_minimum_size = Vector2(174, 32)
+			ub.text = "%s (%d)" % [Data.t("unit.%s.name" % run.roster[ui]["type"]), int(run.roster[ui]["pip"])]
+			ub.focus_mode = Control.FOCUS_NONE
+			ub.pressed.connect(func() -> void: _yacht_item_apply(_ydie, 0, ui))
+			btn_yitems.append(ub)
+			n += 1
+		y += ceilf(n / 2.0) * 38.0
+	if hint != "":
+		_label(_yitems, hint, T.FONT_BODY, 12, T.GOLD_BRIGHT, Vector2(0, y + 2))
+
+
+func _yacht_item_pick(i: int) -> void:
+	var use := str(Run.item_def(run.items[i]).get("use", ""))
+	if use in ["now", "passive"]:
+		var id: String = run.items[i]
+		if run.use_yacht_item(i):
+			_sfx.play("buff")
+			_arena._text(Vector2(640, 220), Data.t("item.%s.name" % id) + "!", T.GOLD_BRIGHT, 20, 1.0, true)
+		_yitem = -1
+	else:
+		_yitem = -1 if _yitem == i else i
+		_ydie = -1
+		_sfx.play("click")
+	_refresh()
+
+
+func _yacht_item_die(d: int) -> void:
+	var use := str(Run.item_def(run.items[_yitem]).get("use", ""))
+	if use == "die":
+		_yacht_item_apply(d, _ylead, -1)
+		return
+	_ydie = d
+	_sfx.play("hold")
+	_refresh()
+
+
+func _yacht_item_apply(d: int, val: int, unit: int) -> void:
+	var id: String = run.items[_yitem]
+	if run.use_yacht_item(_yitem, d, val, unit):
+		_sfx.play("buff")
+		_dice3d.sync(run.yacht.dice, run.yacht.held, true)
+		_arena._text(Vector2(640, 220), Data.t("item.%s.name" % id) + "!", T.GOLD_BRIGHT, 20, 1.0, true)
+	else:
+		_sfx.play("deny")
+	_yitem = -1
+	_ydie = -1
+	_refresh()
 
 
 func _bet(step: int) -> void:
@@ -1633,6 +1780,7 @@ func _refresh_yacht() -> void:
 		if k != "none" and y.rolled > 0 and y.can_roll() and not rolling and k != kind_now and Yacht.near(y.dice, k):
 			nears.append(Data.t("yacht.kind." + k))
 	_ynext.text = Data.t("yacht.next", {"kinds": ", ".join(nears)}) if not nears.is_empty() else ""
+	_build_yacht_items()
 	for r in _rows:
 		var k: String = r["kind"]
 		var done := y.rolled > 0 and kind_now == k and not rolling
@@ -1670,6 +1818,7 @@ func _open_merge(a: int, b: int) -> void:
 	_arena.hold_sparkle = true
 	merge_b = b
 	merge_keep = 0
+	merge_pick = ""
 	_sfx.play("click")
 	_refresh_merge()
 
@@ -1697,7 +1846,7 @@ func _refresh_merge() -> void:
 	btn_merge_pips.clear()
 	var ua := run.roster[merge_a]
 	var ub := run.roster[merge_b]
-	var p := run.merge_preview(merge_a, merge_b, merge_keep)
+	var p := run.merge_preview(merge_a, merge_b, merge_keep, merge_pick)
 	var units: Dictionary = Data.balance()["units"]
 	var name_a := Data.t("unit.%s.name" % ua["type"])
 	var title := _label(_merge_col, Data.t("merge.title", {"a": name_a, "b": Data.t("unit.%s.name" % p["type"])}), T.FONT_TITLE, 22, T.GOLD_BRIGHT)
@@ -1714,6 +1863,31 @@ func _refresh_merge() -> void:
 	arrow.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_slot_box(row, p)  # 눈을 아직 안 골랐으면 눈 없이 보인다
 
+	var opts: Array = p["options"]
+	if opts.size() > 1:  # 변이 조건을 채웠다: 일반 / 변이 중 고른다
+		_label(_merge_col, Data.t("merge.mutation"), T.FONT_BODY_BOLD, 15, T.GOLD_BRIGHT)
+		var mr := HBoxContainer.new()
+		mr.add_theme_constant_override("separation", 10)
+		_merge_col.add_child(mr)
+		for o: String in opts:
+			var b := _button(mr, "small")
+			b.custom_minimum_size = Vector2(230, 44)
+			var is_mut := bool(units[o].get("mutation", false))
+			b.text = ("%s · %s" % [Data.t("merge.mutTag"), Data.t("unit.%s.name" % o)]) if is_mut else Data.t("unit.%s.name" % o)
+			b.tooltip_text = Data.t("unit.%s.skillDesc" % o)
+			if o == str(p["type"]):
+				for st: String in ["normal", "hover", "pressed"]:
+					b.add_theme_stylebox_override(st, T.box(T.GOLD, T.GOLD_BRIGHT))
+				for fc: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
+					b.add_theme_color_override(fc, T.INK)
+			b.pressed.connect(func() -> void:
+				merge_pick = o
+				_sfx.play("click")
+				_refresh_merge())
+			btn_merge_pips.append(b)
+		_label(_merge_col, Data.t("unit.%s.skill" % p["type"]) + " · " + Data.t("unit.%s.skillDesc" % p["type"]), T.FONT_BODY, 13, T.BONE_DIM)
+	elif bool(units[p["type"]].get("mutation", false)):  # 조합식 변이(데블고블린)
+		_label(_merge_col, Data.t("merge.recipe", {"name": Data.t("unit.%s.name" % p["type"])}) + " · " + Data.t("unit.%s.skillDesc" % p["type"]), T.FONT_BODY, 13, T.GOLD_BRIGHT)
 	var slots: Array = Data.balance()["merge"]["pipSlots"]
 	var before_int := maxi(ua["intel"], ub["intel"])
 	var sub := Data.t("merge.slots", {"a": int(slots[int(units[ua["type"]]["tier"])]), "b": p["slots"]}) + " · " + Data.t("merge.intel", {"a": before_int, "b": "%d %s" % [p["intel"], Data.t("intel.%d" % Battle.band_of(p["intel"]))]})
@@ -1766,7 +1940,7 @@ func _refresh_merge() -> void:
 	btn_merge_ok.disabled = p["pip"] == 0
 	btn_merge_ok.pressed.connect(func() -> void:
 		var at := _arena.roster_screen_pos(merge_b)
-		if run.merge(merge_a, merge_b, merge_keep):
+		if run.merge(merge_a, merge_b, merge_keep, merge_pick):
 			_sfx.play("merge")
 			_arena.merge_burst(at)
 		selected = -1

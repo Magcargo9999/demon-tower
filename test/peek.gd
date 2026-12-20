@@ -111,6 +111,27 @@ func _play() -> void:
 				_main._inv.btn_reveal_close.pressed.emit()
 			await _frames(2)
 	_main._tabs.open(0)
+	if _want("gear"):  # 장비 가방 줄 → 유닛에 붙이기 → 정보 카드 장비 칸, 변이 승급 고르기
+		_main.run.gear_bag.assign(["m1", "m2", "m4"])
+		_main.run.attach_gear(0, 0)
+		_main.run.attach_gear(0, 0)
+		_main.selected = 0
+		_main._refresh()
+		await _frames(6)
+		await _shot("2-gear")
+		var n: int = _main.run.roster.size()
+		var g1: Dictionary = _main.run._unit("skeleton", 2, -1, -1)
+		var g2: Dictionary = _main.run._unit("skeleton", 3, -1, -1)
+		g1["saw"] = 3
+		_main.run.roster.append(g1)
+		_main.run.roster.append(g2)
+		_main._open_merge(n, n + 1)
+		await _frames(6)
+		await _shot("2-merge-mut")
+		_main.run.roster.resize(n)
+		_main._merge.visible = false
+		_main.selected = -1
+		_main._refresh()
 	if _want("deploy"):
 		await _shot("2-deploy-props")
 	_main.btn_fight.pressed.emit()
@@ -161,6 +182,10 @@ func _play() -> void:
 			await _frames(2)
 		_main.btn_result.pressed.emit()
 		await _frames(20)
+		if _main.run.phase == "yacht" and _want("yacht"):
+			_main.run.items.assign(["lead", "hand", "plus"])
+			_main._refresh()
+			await _frames(4)
 		if _want("yacht"):
 			await _shot("5-yacht-0")
 		if _main.run.phase == "yacht":
@@ -173,4 +198,8 @@ func _play() -> void:
 			await _frames(60)
 			if _want("yacht"):
 				await _shot("5-yacht-1")
+				if _main.btn_yitems.size() > 0:
+					_main.btn_yitems[0].pressed.emit()
+					await _frames(6)
+					await _shot("5-yacht-item")
 	quit()

@@ -873,5 +873,13 @@
   "shop.goldenChip": "황금 칩: 다음 팩은 에픽 확정",
   "shop.goldenHint": "요트 족보가 나오면 황금 칩(다음 팩 에픽 확정)",
   "shop.instNote": "설치물은 상점에서 팔지 않고 팩·전리품으로만 들어옵니다. 설치 {a}/{b}. 놓인 설치물은 배치 탭에서 눌러 옮기거나 팝니다.",
-  "shop.kinds": "카드 종류: ♠ 기물 35% · ♣ 설치물 30% · ♦ 장비·소모품 25% · ♥ 퍽 10%"
+  "shop.kinds": "카드 종류: ♠ 기물 35% · ♣ 설치물 30% · ♦ 장비·소모품 25% · ♥ 퍽 10%",
+  "pop.gear": "♦ {list}",
+  "merge.mutation": "변이 조건을 채웠습니다. 결과를 고르세요",
+  "merge.mutTag": "변이",
+  "merge.recipe": "조합식 변이: {name}",
+  "yacht.items": "요트 아이템(누르면 씀)",
+  "yacht.itemDie": "쓸 주사위를 누르세요",
+  "yacht.itemPip": "바꿀 눈을 고르세요",
+  "yacht.itemUnit": "눈 {p}을 낙인으로 받을 유닛"
 }

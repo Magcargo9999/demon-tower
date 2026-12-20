@@ -205,6 +205,21 @@ func _check_strings() -> String:
 	for k: String in ["wipe", "win", "lose", "over", "clear"]:
 		for f: String in ["title", "btn"]:
 			used["result.%s.%s" % [k, f]] = true
+	var gj: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/gear.json"))
+	for id: String in gj["materials"].keys() + gj["items"].keys():
+		used["gear.%s.name" % id] = true
+		used["gear.%s.desc" % id] = true
+	for id: String in gj["consumables"]:
+		for f: String in ["name", "when", "desc"]:
+			used["item.%s.%s" % [id, f]] = true
+	for k: String in ["spade", "club", "diamond", "heart"]:
+		used["card.suit." + k] = true
+	for n in 3:
+		used["card.rarity.%d" % n] = true
+	for k: String in ["start", "start_epic", "shop", "vault"]:
+		used["card.src." + k] = true
+	for k: String in ["card.material", "card.gearItem", "card.consumable"]:
+		used[k] = true
 	var strings := Data.strings()
 	var missing: PackedStringArray = []
 	for k: String in used:
