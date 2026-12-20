@@ -35,7 +35,7 @@ class Mark:
 		sb.shadow_size = 0
 		draw_style_box(sb, Rect2(Vector2.ZERO, size))
 		if Art.has(kind):
-			Art.draw_portrait(self, kind, Rect2(Vector2(-3, -5), size + Vector2(6, 8)), enemy)
+			Art.draw_portrait(self, kind, Rect2(Vector2(-3, -5), size + Vector2(6, 8)), enemy, Color.WHITE, enemy)
 		else:
 			var font := T.FONT_TITLE
 			var fs := 17 if size.x >= 38 else 15

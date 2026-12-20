@@ -57,7 +57,8 @@ func setup(unit_kind: String, unit_team: int) -> void:
 	facing = -1.0 if team == 1 else 1.0
 	_phase = fmod(float(hash(get_instance_id())) * 0.001, TAU)
 	_blink_t = 1.0 + fmod(_phase * 3.7, 3.5)
-	var t := Art.unit_tex(kind)
+	var poly := team == 1   # 적은 폴리곤 덩어리(사용자 지시 2026-12-20)
+	var t := Art.unit_tex(kind, poly)
 	var th: float = info["th"]
 	var pad: float = info["pad"]
 	_scale = height / (th - pad * 2.0)
@@ -81,7 +82,7 @@ func setup(unit_kind: String, unit_team: int) -> void:
 	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	mat = ShaderMaterial.new()
 	mat.shader = UNIT_SHADER
-	mat.set_shader_parameter("normal_tex", Art.unit_normal(kind))
+	mat.set_shader_parameter("normal_tex", Art.unit_normal(kind, poly))
 	mat.set_shader_parameter("aspect", float(info["w"]) / th)
 	mat.set_shader_parameter("phase", _phase)
 	mat.set_shader_parameter("breath_speed", 1.6 + 60.0 / height)

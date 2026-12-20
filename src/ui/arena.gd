@@ -734,13 +734,33 @@ func _draw_over(ci: CanvasItem) -> void:
 	if run == null:
 		return
 	if run.battle != null:
+		# 체력 막대가 겹치면 뒤(위)쪽 유닛의 막대를 위로 밀어 올린다
+		var bars: Array = []
 		for u in run.battle.units:
-			if not _drawn.has(u.id) or not _views.has("b%d" % u.id):
+			if u.alive and _drawn.has(u.id) and _views.has("b%d" % u.id):
+				var v: UnitView = _views["b%d" % u.id]
+				bars.append([v.position + Vector2(0, -v.top() - 12.0), u, v])
+		bars.sort_custom(func(a: Array, b: Array) -> bool: return (a[0] as Vector2).y > (b[0] as Vector2).y)
+		var placed: Array[Rect2] = []
+		for b: Array in bars:
+			var v: UnitView = b[2]
+			var w := clampf(30.0 + v.height * 0.2, 36.0, 60.0)
+			var at: Vector2 = b[0] - Vector2(w / 2.0, 0)
+			for k in 6:
+				var r := Rect2(at - Vector2(2, 2), Vector2(w + 18, 12))
+				var hit := false
+				for q in placed:
+					if q.intersects(r):
+						at.y = q.position.y - 12.0
+						hit = true
+				if not hit:
+					break
+			placed.append(Rect2(at - Vector2(2, 2), Vector2(w + 18, 12)))
+			_draw_bar(ci, v, b[1], _drawn[(b[1] as Battle.Unit).id], at)
+		for u in run.battle.units:
+			if not _drawn.has(u.id) or not _views.has("b%d" % u.id) or u.alive:
 				continue
-			var v: UnitView = _views["b%d" % u.id]
-			if u.alive:
-				_draw_bar(ci, v, u, _drawn[u.id])
-			elif not u.gone:
+			if not u.gone:
 				var foot := to_screen(Battle.respawn_x(u.team), u.home_y)
 				_text_center(ci, T.FONT_BODY_BOLD, foot - Vector2(0, 16), Data.t("battle.respawnShort", {"n": ceili(maxf(0.0, u.respawn))}), 14, T.GOLD_BRIGHT if u.team == 0 else T.BLOOD_BRIGHT, 4)
 	else:
@@ -760,10 +780,9 @@ func _draw_over(ci: CanvasItem) -> void:
 		_text_center(ci, T.FONT_TITLE if f["big"] else T.FONT_BODY_BOLD, at, f["text"], size, _a(f["color"], alpha), 6 if f["big"] else 4)
 
 
-func _draw_bar(ci: CanvasItem, v: UnitView, u: Battle.Unit, d: Dictionary) -> void:
+func _draw_bar(ci: CanvasItem, v: UnitView, u: Battle.Unit, d: Dictionary, at: Vector2) -> void:
 	var ally := u.team == 0
 	var w := clampf(30.0 + v.height * 0.2, 36.0, 60.0)
-	var at := v.position + Vector2(-w / 2.0, -v.top() - 12.0)
 	var hp := clampf(float(u.hp) / u.max_hp, 0.0, 1.0)
 	ci.draw_rect(Rect2(at - Vector2(2, 2), Vector2(w + 4, 10)), Color(T.INK, 0.92))
 	ci.draw_rect(Rect2(at - Vector2(2, 2), Vector2(w + 4, 10)), _a(T.GOLD if ally else T.BLOOD, 0.9), false, 1.0)

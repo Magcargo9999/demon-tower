@@ -50,12 +50,20 @@ static func has(kind: String) -> bool:
 	return not info(kind).is_empty()
 
 
-static func unit_tex(kind: String) -> Texture2D:
-	return tex("units/" + str(info(kind)["tex"]))
+## 적 유닛은 폴리곤 덩어리 그림(tools/make_poly.py)을 쓴다. 그림이 없으면 원화로 대신한다.
+static func _name(kind: String, poly: bool) -> String:
+	var base := "units/" + str(info(kind)["tex"])
+	if poly and ResourceLoader.exists(DIR + base + "_poly.png"):
+		return base + "_poly"
+	return base
 
 
-static func unit_normal(kind: String) -> Texture2D:
-	return tex("units/" + str(info(kind)["tex"]) + "_n")
+static func unit_tex(kind: String, poly: bool = false) -> Texture2D:
+	return tex(_name(kind, poly))
+
+
+static func unit_normal(kind: String, poly: bool = false) -> Texture2D:
+	return tex(_name(kind, poly) + "_n")
 
 
 static func fx(name: String) -> Dictionary:
@@ -73,10 +81,10 @@ static func arena_meta() -> Dictionary:
 
 
 ## 카드·표식에 쓰는 작은 초상: rect 안에 비율을 지켜 그린다.
-static func draw_portrait(ci: CanvasItem, kind: String, rect: Rect2, flip_h: bool = false, modulate: Color = Color.WHITE) -> void:
+static func draw_portrait(ci: CanvasItem, kind: String, rect: Rect2, flip_h: bool = false, modulate: Color = Color.WHITE, poly: bool = false) -> void:
 	if not has(kind):
 		return
-	var t := unit_tex(kind)
+	var t := unit_tex(kind, poly)
 	var s := t.get_size()
 	var k := minf(rect.size.x / s.x, rect.size.y / s.y)
 	var size := s * k

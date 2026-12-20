@@ -49,10 +49,12 @@ func _play() -> void:
 	if _want("deploy"):
 		await _shot("2-deploy-props")
 	_main.btn_fight.pressed.emit()
+	_main.debug_speed = 0.35   # 연출을 보려고 천천히
 	for i in 6:
-		await _frames(13)
+		await _frames(16)
 		if _want("battle"):
 			await _shot("3-battle-%d" % i)
+	_main.debug_speed = 1.0
 	_main.speed_idx = 2
 	var guard := 0
 	while _main.run.phase == "battle" and guard < 4000:

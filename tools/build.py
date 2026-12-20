@@ -79,10 +79,11 @@ def balance_table(balance, strings):
 
 def main():
     args = sys.argv[1:]
-    if args[:1] == ["--bump"]:
-        if len(args) < 2:
+    if "--bump" in args:  # 다른 옵션과 순서가 바뀌어도 된다
+        i = args.index("--bump")
+        if i + 1 >= len(args) or args[i + 1].startswith("--"):
             sys.exit('사용법: python tools/build.py --bump "바뀐 것 한 줄"')
-        bump(args[1])
+        bump(args[i + 1])
     src = Path("/mnt/project-files/balance/balance.json")
     if src.exists() and "--no-sync" not in args:  # 밸런스 담당의 최신 경제 값을 먼저 옮긴다(없는 환경에서는 건너뜀)
         run([sys.executable, "tools/sync_balance.py", str(src)])
