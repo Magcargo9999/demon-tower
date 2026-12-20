@@ -141,12 +141,13 @@ func attack(toward: Vector2, melee: bool, power: float = 1.0) -> void:
 		_glow = 1.0
 
 
-func hurt(from: Vector2, strong: bool) -> void:
+## melee_k: 근접에 맞으면 더 크게 밀리고 찌그러진다(1.5).
+func hurt(from: Vector2, strong: bool, melee_k: float = 1.0) -> void:
 	_flash = 1.0
 	_flash_col = Color.WHITE
 	var away := (position - from).normalized() if position.distance_to(from) > 0.01 else Vector2(-facing, 0)
-	_knock += away * (9.0 if strong else 4.5)
-	_qv += 9.0 if strong else 5.0
+	_knock += away * (9.0 if strong else 4.5) * melee_k
+	_qv += (9.0 if strong else 5.0) * melee_k
 
 
 func die(gone: bool) -> void:
@@ -217,21 +218,41 @@ func tick(delta: float, anim_time: float, lights_pos: PackedVector3Array, lights
 		_blink_t = 2.2 + fmod(anim_time * 1.37 + _phase, 3.2)
 	_blink = clampf(1.0 - absf(_blink_t - 0.09) / 0.09, 0.0, 1.0) if _blink_t < 0.18 else 0.0
 
-	# 공격 동작: 0~25% 뒤로 당김, 45%에 가장 멀리, 이후 돌아옴
+	# 공격 동작. 근접: 0~30% 크게 젖히며 웅크림 → 30~45% 튀어 나가며 늘어남 → 45~58% 끝까지 뻗은 채 멈춤 → 돌아옴.
+	# 원거리: 살짝 뒤로 젖혔다가 쏘는 반동.
 	var off := Vector2.ZERO
 	var atk_lean := 0.0
+	var atk_sq := 0.0
 	if _atk_t >= 0.0:
-		_atk_t += delta / (0.30 if _atk_melee else 0.26)
+		_atk_t += delta / (0.38 if _atk_melee else 0.26)
 		var k := 0.0
-		if _atk_t < 0.25:
-			k = -0.3 * sin(_atk_t / 0.25 * PI * 0.5)
-		elif _atk_t < 0.45:
-			k = lerpf(-0.3, 1.0, ease((_atk_t - 0.25) / 0.2, 0.35))
+		var t := _atk_t
+		if _atk_melee:
+			if t < 0.3:
+				k = -0.45 * sin(t / 0.3 * PI * 0.5)
+				atk_sq = 0.13 * sin(t / 0.3 * PI * 0.5)
+			elif t < 0.45:
+				var u := ease((t - 0.3) / 0.15, 0.3)
+				k = lerpf(-0.45, 1.0, u)
+				atk_sq = lerpf(0.13, -0.14, u)
+			elif t < 0.58:
+				k = 1.0
+				atk_sq = lerpf(-0.14, 0.06, (t - 0.45) / 0.13)
+			else:
+				k = 1.0 - ease(clampf((t - 0.58) / 0.42, 0.0, 1.0), -1.8)
+				atk_sq = 0.06 * (1.0 - clampf((t - 0.58) / 0.2, 0.0, 1.0))
+			var reach := 0.36 * height * minf(_atk_power, 1.6)
+			off = _atk_dir * k * reach + Vector2(0, -absf(sin(clampf((t - 0.3) / 0.28, 0.0, 1.0) * PI)) * height * 0.07)
+			atk_lean = k * 0.28 if k > 0.0 else k * 0.4
 		else:
-			k = 1.0 - ease(clampf((_atk_t - 0.45) / 0.55, 0.0, 1.0), -1.8)
-		var reach := (0.24 if _atk_melee else -0.09) * height * minf(_atk_power, 1.6)
-		off = _atk_dir * k * reach
-		atk_lean = k * (0.16 if _atk_melee else -0.1)
+			if t < 0.25:
+				k = -0.3 * sin(t / 0.25 * PI * 0.5)
+			elif t < 0.45:
+				k = lerpf(-0.3, 1.0, ease((t - 0.25) / 0.2, 0.35))
+			else:
+				k = 1.0 - ease(clampf((t - 0.45) / 0.55, 0.0, 1.0), -1.8)
+			off = _atk_dir * k * (-0.09 * height * minf(_atk_power, 1.6))
+			atk_lean = k * -0.1
 		if _atk_t >= 1.0:
 			_atk_t = -1.0
 			_qv += 3.0
@@ -246,7 +267,7 @@ func tick(delta: float, anim_time: float, lights_pos: PackedVector3Array, lights
 	mat.set_shader_parameter("anim_time", anim_time)
 	mat.set_shader_parameter("flip", flip)
 	mat.set_shader_parameter("lean", _lean)
-	mat.set_shader_parameter("squash", Vector2(1.0 + _q * 0.55, 1.0 - _q))
+	mat.set_shader_parameter("squash", Vector2(1.0 + (_q + atk_sq) * 0.55, 1.0 - (_q + atk_sq)))
 	mat.set_shader_parameter("flash", _flash)
 	mat.set_shader_parameter("flash_col", _flash_col)
 	mat.set_shader_parameter("dissolve", _dissolve)

@@ -6,6 +6,7 @@ const Battle := preload("res://src/logic/battle.gd")
 var _main: Control
 var _only: PackedStringArray = []
 var _out := "res://test/peek"
+var _burst := false    # --burst: 전투를 2프레임마다 60장(움짤용)
 var _lineup := false   # --lineup: 9종을 단계별로 세워 크기 비교
 var _floor := 0     # --floor=N: 그 층부터(보스 층 확인용)
 
@@ -14,6 +15,8 @@ func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--only="):
 			_only = a.get_slice("=", 1).split(",")
+		elif a == "--burst":
+			_burst = true
 		elif a == "--lineup":
 			_lineup = true
 		elif a.begins_with("--floor="):
@@ -73,6 +76,11 @@ func _play() -> void:
 		await _shot("2-deploy-props")
 	_main.btn_fight.pressed.emit()
 	_main.debug_speed = 0.35   # 연출을 보려고 천천히
+	if _burst:
+		await _frames(40)
+		for i in 72:
+			await _frames(2)
+			await _shot("b%03d" % i)
 	for i in 6:
 		await _frames(16)
 		if _want("battle"):

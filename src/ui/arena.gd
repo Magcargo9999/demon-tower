@@ -825,8 +825,12 @@ func add_hit(e: Dictionary, battle: Battle) -> void:
 	fv.attack(p2 - p1, role == "melee", 1.7 if skill else 1.0)
 	var wait := 0.12
 	if role == "melee":
-		var s := _spawn_fx("slash_" + side, m2 - dir.normalized() * 10.0, 4.0 if skill else 3.0, dir.angle(), 0.09)
+		# 뻗은 끝(공격 동작 45%)에 맞춘다: 베기 궤적 두 겹(큰 것 + 반대 방향 작은 것)
+		wait = 0.17
+		var s := _spawn_fx("slash_" + side, m2 - dir.normalized() * 8.0, 5.0 if skill else 4.0, dir.angle(), 0.15)
 		s.flip_v = dir.x < 0.0
+		var s2 := _spawn_fx("slash_" + side, m2 + Vector2(0, -6), 3.6 if skill else 2.6, dir.angle() + 0.9, 0.2)
+		s2.flip_v = dir.x >= 0.0
 	elif role == "mid":
 		var t := _spawn_fx("thrust_" + side, (m1 + m2) / 2.0, 3.0, dir.angle(), 0.08)
 		t.scale = Vector2(maxf(1.5, dir.length() / 58.0), 4.0 if skill else 3.0)
@@ -843,11 +847,17 @@ func add_hit(e: Dictionary, battle: Battle) -> void:
 		_text(m1 - Vector2(0, fv.height * 0.62), Data.t("unit.%s.skill" % from.type), col, 17, 0.9, true)
 	var dmg: int = e["dmg"]
 	var to_team := to.team
+	var melee := role == "melee"
 	_later(wait, func() -> void:
 		if not is_instance_valid(tv):
 			return
-		tv.hurt(p1, skill)
-		_spawn_fx(("boom_" if skill else "spark_") + side, m2, 3.0, randf() * TAU)
+		tv.hurt(p1, skill, 1.6 if melee else 1.0)
+		_spawn_fx(("boom_" if skill else "spark_") + side, m2, 3.6 if melee else 3.0, randf() * TAU)
+		if melee and not skill:
+			_spawn_fx("poof", p2 - Vector2(0, 6), 2.0)   # 발밑 먼지
+			_stop(0.035)
+			shake(0.18)
+			_light(m2, Color(1.0, 0.95, 0.85), 0.1, 120.0)
 		_light(m2, col, 0.22 if skill else 0.12, 260.0 if skill else 150.0)
 		_text(m2 - Vector2(0, tv.height * 0.45), str(dmg), T.BLOOD_BRIGHT if to_team == 0 else T.BONE, 26 if skill else 17, 0.75, skill)
 		if skill:
@@ -855,7 +865,7 @@ func add_hit(e: Dictionary, battle: Battle) -> void:
 			_zoom_v += 0.55
 			_aberration = 0.006
 			_stop(0.05)
-		else:
+		elif not melee:
 			shake(0.1))
 
 
