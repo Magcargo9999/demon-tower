@@ -506,5 +506,11 @@
   "fx.summon": "뼈 잡몹",
   "shop.rowPack": "카드팩",
   "shop.rowPackSub": "설치물·요트 아이템·퍽·에픽 기물을 뽑는 자리입니다. 하우스 카드팩이 들어오면 열립니다.",
-  "pin.line": "핑 {n}/3 · {name} {state}"
+  "pin.line": "핑 {n}/3 · {name} {state}",
+  "boss.1.name": "벨보이장",
+  "boss.2.name": "영혼 환전상",
+  "boss.3.name": "대금고지기",
+  "boss.4.name": "천장의 감시 눈",
+  "boss.5.name": "하우스 주인",
+  "boss.intro": "보스 · {name}"
 }

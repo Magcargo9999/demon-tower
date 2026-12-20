@@ -410,6 +410,24 @@ func _update_lights(_delta: float) -> void:
 	_ln = n
 
 
+## 그림 이름: 10층 보스면 하우스 간부 그림(boss1~5), 아니면 유닛 종류 그대로.
+static func art_kind(type: String, boss: int) -> String:
+	return "boss%d" % boss if boss > 0 else type
+
+
+## 보스 번호(1~5, 아니면 0). 보스 규칙은 battle.gd 담당 스레드가 Unit.boss로 넣는다. 아직 없으면 0.
+const BOSS_NAMES := ["boss.1.name", "boss.2.name", "boss.3.name", "boss.4.name", "boss.5.name"]
+
+
+static func boss_name(n: int) -> String:
+	return Data.t(BOSS_NAMES[clampi(n, 1, 5) - 1])
+
+
+static func boss_of(u: Object) -> int:
+	var b: Variant = u.get("boss")
+	return int(b) if b != null else 0
+
+
 func _view(key: String, kind: String, team: int) -> UnitView:
 	if _views.has(key):
 		return _views[key]
@@ -434,17 +452,24 @@ func _sync_views(dt: float) -> void:
 			var key := "b%d" % u.id
 			want[key] = true
 			var fresh := not _views.has(key)
-			var v := _view(key, u.type, u.team)
+			var v := _view(key, art_kind(u.type, boss_of(u)), u.team)
 			if fresh and intro > 0.0 and u.alive:
 				# 입장: 진영별로 차례로 소환진에서 솟아난다
 				v.visible = false
 				var wait := 0.12 + 0.11 * float(u.id % 6) + (0.0 if u.team == 0 else 0.18)
 				var vv := v
 				var tm := u.team
+				var big := boss_of(u) > 0
+				if big:
+					wait += 0.35
 				_later(wait, func() -> void:
 					if not is_instance_valid(vv):
 						return
 					vv.spawn()
+					if big:   # 보스 등장: 소환진을 크게, 붉은 빛, 흔들림
+						_spawn_fx("summon_enemy", vv.position - Vector2(0, 90), 3.4)
+						_light(vv.position - Vector2(0, 60), T.BLOOD_BRIGHT, 0.9, 340.0)
+						shake(0.6)
 					_spawn_fx("summon_ally" if tm == 0 else "summon_enemy", vv.position - Vector2(0, 62), 2.0)
 					_light(vv.position - Vector2(0, 30), T.GOLD_BRIGHT if tm == 0 else T.BLOOD_BRIGHT, 0.3, 200.0))
 			if not _drawn.has(u.id):
@@ -498,9 +523,10 @@ func _sync_views(dt: float) -> void:
 			v.facing = 1.0
 		for i in run.enemies.size():
 			var e: Dictionary = run.enemies[i]
-			var key := "e%d:%s" % [i, e["type"]]
+			var kind := art_kind(e["type"], int(e.get("boss", 0)))
+			var key := "e%d:%s" % [i, kind]
 			want[key] = true
-			var v := _view(key, e["type"], 1)
+			var v := _view(key, kind, 1)
 			v.position = to_screen(e["x"], e["y"])
 			v.facing = -1.0
 			v.set_alpha(0.92)
@@ -618,11 +644,35 @@ func _draw_top(ci: CanvasItem) -> void:
 		ci.draw_rect(Rect2(p - Vector2(s, 1), Vector2(s * 2.0, 2)), _a(c, al))
 		ci.draw_rect(Rect2(p - Vector2(1, s), Vector2(2, s * 2.0)), _a(c, al))
 		ci.draw_rect(Rect2(p - Vector2(2, 2), Vector2(4, 4)), _a(Color(1, 1, 1), al))
+	_draw_boss_bar(ci)
 	if _banner > 0.0:
 		var k := 1.0 - _banner / 1.1
 		var size := int(round(lerpf(70.0, 46.0, ease(minf(1.0, k / 0.2), 0.4))))
 		var at := _banner_at + Vector2(0, -60.0 - 26.0 * k)
 		_text_center(ci, T.FONT_TITLE, at, _banner_text, size, _a(T.GOLD_BRIGHT, 1.0 - pow(k, 3.0)), 8)
+
+
+## 보스 층: 점수판 아래에 보스 이름과 긴 체력 막대(쓰러져 부활을 기다리는 동안은 비어 있다).
+func _draw_boss_bar(ci: CanvasItem) -> void:
+	if run == null or run.battle == null or run.phase != "battle" or intro > 0.0:
+		return
+	for u in run.battle.units:
+		var bn := boss_of(u)
+		if bn <= 0:
+			continue
+		var r := Rect2(430, 174, 420, 12)
+		var k := float(u.hp) / maxf(1.0, u.max_hp) if u.alive else 0.0
+		var lag: float = _drawn[u.id]["lag"] if _drawn.has(u.id) and u.alive else 0.0
+		_text_center(ci, T.FONT_TITLE, Vector2(640, 158), boss_name(bn), 18, T.BONE, 5)
+		ci.draw_rect(r.grow(3), Color(0.06, 0.04, 0.05, 0.85))
+		ci.draw_rect(Rect2(r.position, Vector2(r.size.x * lag, r.size.y)), _a(T.BONE, 0.55))
+		ci.draw_rect(Rect2(r.position, Vector2(r.size.x * k, r.size.y)), T.BLOOD_BRIGHT)
+		ci.draw_rect(Rect2(r.position, Vector2(r.size.x * k, 3)), _a(Color(1, 0.75, 0.6), 0.5))
+		for i in range(1, 4):
+			var x := r.position.x + r.size.x * i / 4.0
+			ci.draw_line(Vector2(x, r.position.y), Vector2(x, r.end.y), Color(0.06, 0.04, 0.05, 0.9), 2.0)
+		ci.draw_rect(r.grow(3), T.GOLD, false, 1.5)
+		return
 
 
 ## 같은 자리에 몰린 유닛을 화면에서만 조금씩 비켜 세운다(누가 누군지 읽히게). 규칙 좌표는 건드리지 않는다.
@@ -660,6 +710,9 @@ func _begin_intro() -> void:
 	var in_map := (run.floor_no - 1) % per + 1
 	_intro_title = Data.t("map.title", {"n": run.map_no() + 1}) + " " + Data.t("hud.floor", {"n": in_map})
 	_intro_sub = Data.t("hud.bossFloor") if run.is_boss_floor() else Data.t("info.title")
+	for u in run.battle.units:
+		if boss_of(u) > 0:
+			_intro_sub = Data.t("boss.intro", {"name": boss_name(boss_of(u))})
 	_intro_len = 1.5 / clampf(time_scale, 1.0, 4.0)
 	intro = _intro_len
 	_sep.clear()
@@ -825,6 +878,15 @@ func _on_death(u: Battle.Unit, v: UnitView) -> void:
 		_flash = 0.5
 		_flash_col = Color(0.55, 0.04, 0.04)
 		_slow = maxf(_slow, 0.35)
+	elif u.team == 1 and boss_of(u) > 0:
+		# 보스가 쓰러짐: 덩어리가 깨져 흩어지고 금빛 섬광
+		_text(p - Vector2(0, v.height + 10.0), Data.t("battle.killPop"), T.GOLD_BRIGHT, 30, 1.2, true)
+		_spawn_fx("shards", p - Vector2(0, v.height * 0.45), 4.2)
+		_light(p - Vector2(0, 40), T.GOLD_BRIGHT, 0.7, 380.0)
+		shake(0.75)
+		_flash = 0.35
+		_flash_col = Color(1.0, 0.8, 0.45)
+		_slow = maxf(_slow, 0.3)
 	elif u.team == 1:
 		_text(p - Vector2(0, v.height + 10.0), Data.t("battle.killPop"), T.GOLD_BRIGHT, 20, 0.8, true)
 
