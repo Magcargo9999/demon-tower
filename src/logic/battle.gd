@@ -20,6 +20,7 @@ extends RefCounted
 const Rng := preload("res://src/logic/rng.gd")
 const Data := preload("res://src/data.gd")
 const Pips := preload("res://src/logic/pips.gd")
+const Terrain := preload("res://src/logic/terrain.gd")
 const Gear := preload("res://src/logic/gear.gd")
 
 
@@ -119,6 +120,11 @@ class Unit:
 	var tile := false  # 바닥 함정(룰렛 바닥): 노릴 수도 밀 수도 없음
 	var elite := false  # 정예(금빛 테)
 	var haz_t := 0.0  # 함정 주기 남은 초
+	var float_t := 0.0  # 부유칸에 떠 있는 남은 초(무적·정지)
+	var elev_t := 0.0  # 엘리베이터 칸에 선 시간
+	var elev_cd := 0.0  # 엘리베이터 다시 타기까지
+	var spike_acc := 0.0  # 가시 바닥 피해 누적
+	var last_hit_tick := -100000  # 마지막으로 공격한 틱(어둠 칸 은신이 풀리는 데 쓴다)
 
 	func has_role(r: String) -> bool:
 		return roles.has(r)
@@ -158,6 +164,10 @@ var zones: Array[Dictionary] = []  # 화염 장판 {x, y, r, t, dps, src, team}
 var lineage := {}  # 시너지 키(혈통·역할군) → 켜진 단계(2·3·4). 시너지가 꺼져 있으면 비어 있다
 var crown_id := -1  # 왕관 쓴 아군(버퍼 3)
 var boss_no := 0  # 이 판의 보스 번호(0이면 보스 층 아님)
+var fw := 12  # 전장 가로(칸)
+var fh := 6  # 전장 세로
+var dc := 4  # 아군 배치 열
+var terrain: Terrain  # 지형(명세 9절)
 var puzzle := true  # 퍼즐식 전투(명세 8절): 양쪽 다 부활 없음, 승리·패배만
 var _haz_warns: Array[Dictionary] = []  # 함정 예고 {t, id, kind, cells}
 var boss_id := -1
@@ -186,13 +196,17 @@ static func roll_enemies(floor_seed: int, floor_no: int) -> Array[Dictionary]:
 		var cm: Array = r["enemyCountByMap"][mini(map_no, r["enemyCountByMap"].size() - 1)]
 		count = int(cm[0]) + roundi(float(int(cm[1]) - int(cm[0])) * float(mini(in_map, per - 1) - 1) / float(maxi(1, per - 2)))
 	var scale: float = float(r["enemyStartScale"]) + float(r["enemyScalePerFloor"]) * (eff - 1)
-	var fw := int(b["fieldW"])
-	var fh := int(b["fieldH"])
-	var dc := int(b["deployCols"])
+	var fd := field_of(floor_no)
+	var fw: int = fd.x
+	var fh: int = fd.y
+	var dc: int = fd.z
+	var ter := terrain_of(floor_seed, floor_no)
+	var blocked := Terrain.blocked_cells(ter)
 	var cells: Array[Vector2i] = []
 	for c in range(fw - dc, fw):
 		for row in fh:
-			cells.append(Vector2i(c, row))
+			if not blocked.has(Vector2i(c, row)):
+				cells.append(Vector2i(c, row))
 	var elites := 0
 	if puzzle:
 		var el: Dictionary = r["elite"]
@@ -224,13 +238,29 @@ static func roll_enemies(floor_seed: int, floor_no: int) -> Array[Dictionary]:
 		for p: Array in bd.get("bells", []):
 			out.append({"type": "bell", "x": float(p[0]), "y": float(p[1]), "scale": scale, "intel": 1})
 	elif puzzle:
-		out.append_array(_roll_hazards(roll, map_no, in_map, fw, fh, dc))
+		out.append_array(_roll_hazards(roll, map_no, in_map, fw, fh, dc, ter))
 	return out
+
+
+## 층의 지형 칸 목록(시드로 정해짐). 보스·벨 자리는 비운다.
+static func terrain_of(floor_seed: int, floor_no: int) -> Array:
+	var fd := field_of(floor_no)
+	var avoid: Array = []
+	var bn := boss_of_floor(floor_no)
+	if bn > 0:
+		var bd: Dictionary = Data.balance()["bosses"][str(bn)]
+		var spots: Array = [bd["at"]]
+		spots.append_array(bd.get("bells", []))
+		for p: Array in spots:
+			for dx in range(-1, 2):
+				for dy in range(-1, 2):
+					avoid.append(Vector2i(int(floorf(float(p[0]))) + dx, int(floorf(float(p[1]))) + dy))
+	return Terrain.roll(floor_seed, floor_no, fd.x, fd.y, fd.z, avoid)
 
 
 ## 하우스 함정 배치: 맵마다 하나씩 새로 나오고(1맵 칩 지뢰 → 5맵 독촉 종), 층이 깊을수록 많이(최대 hazardMax).
 ## 가운데 열(양쪽 배치 구역 사이)에 놓는다. 체력은 층 배율을 따르지 않는다.
-static func _roll_hazards(roll: Rng, map_no: int, in_map: int, fw: int, fh: int, dc: int) -> Array[Dictionary]:
+static func _roll_hazards(roll: Rng, map_no: int, in_map: int, fw: int, fh: int, dc: int, ter: Array = []) -> Array[Dictionary]:
 	var r: Dictionary = Data.balance()["run"]
 	var kinds: Array = []
 	var by_map: Array = r["hazardsByMap"]
@@ -240,10 +270,14 @@ static func _roll_hazards(roll: Rng, map_no: int, in_map: int, fw: int, fh: int,
 	if in_map < from or kinds.is_empty():
 		return []
 	var n := clampi(1 + (in_map - from) / 3 + map_no / 2, 1, int(r["hazardMax"]))
+	var busy := {}
+	for e: Dictionary in ter:
+		busy[Vector2i(int(e["c"]), int(e["r"]))] = true
 	var cells: Array[Vector2i] = []
 	for c in range(dc, fw - dc):
 		for row in range(1, fh - 1):
-			cells.append(Vector2i(c, row))
+			if not busy.has(Vector2i(c, row)):
+				cells.append(Vector2i(c, row))
 	var out: Array[Dictionary] = []
 	var newest: String = kinds[-1]
 	for i in n:
@@ -289,10 +323,16 @@ static func types_of_tier(tier: int) -> Array:
 	return out
 
 
-func _init(battle_seed: int, allies: Array, enemies: Array, inst: Array = [], straight_len: int = 0) -> void:
+## floor_no: 전장 크기를 정하는 층. terrain_list: 지형 칸 목록(Terrain.roll / Battle.terrain_of).
+func _init(battle_seed: int, allies: Array, enemies: Array, inst: Array = [], straight_len: int = 0, floor_no: int = 1, terrain_list: Array = []) -> void:
 	seed_value = battle_seed & Rng.MASK
 	rng = Rng.new(seed_value)
 	puzzle = bool(Data.balance()["battle"].get("puzzle", false))
+	var fd := field_of(floor_no)
+	fw = fd.x
+	fh = fd.y
+	dc = fd.z
+	terrain = Terrain.new(self, terrain_list)
 	for i: Dictionary in inst:
 		installs.append({"type": i["type"], "c": int(i["c"]), "r": int(i["r"]), "used": false, "count": 0})
 	var pips: Array = []
@@ -510,7 +550,7 @@ func _start_synergy() -> void:
 			u.stealth = hide
 			if back != null:
 				u.x = back.x - 0.9
-				u.y = clampf(back.y + (0.5 if u.id % 2 == 0 else -0.5), 0.3, float(Data.balance()["battle"]["fieldH"]) - 0.3)
+				u.y = clampf(back.y + (0.5 if u.id % 2 == 0 else -0.5), 0.3, float(fh) - 0.3)
 				events.append({"type": "dash", "id": u.id, "fx": float(u.start.x) + 0.5, "fy": float(u.start.y) + 0.5})
 
 
@@ -537,9 +577,9 @@ func _near_allies(u: Unit, radius: float) -> int:
 	return n
 
 
-## 부활하는 자리: 자기 진영 끝 줄, 처음 섰던 세로 위치.
-static func respawn_x(team: int) -> float:
-	return 0.5 if team == 0 else float(Data.balance()["battle"]["fieldW"]) - 0.5
+## 부활하는 자리: 자기 진영 끝 줄, 처음 섰던 세로 위치. w를 안 주면 1맵 크기.
+static func respawn_x(team: int, w: int = 0) -> float:
+	return 0.5 if team == 0 else float(w if w > 0 else field_of(1).x) - 0.5
 
 
 func time_limit_ticks() -> int:
@@ -585,8 +625,8 @@ func _range(u: Unit) -> float:
 	if u.team == 0:
 		for i in installs:
 			if i["type"] == "tower" and int(floorf(u.x)) == i["c"] and int(floorf(u.y)) == i["r"]:
-				return u.attack_range + float(Data.balance()["installs"]["types"]["tower"]["rangeAdd"]) + _scope(u)
-	return u.attack_range + _scope(u)
+				return u.attack_range + float(Data.balance()["installs"]["types"]["tower"]["rangeAdd"]) + _scope(u) + terrain.range_add(u)
+	return u.attack_range + _scope(u) + terrain.range_add(u)
 
 
 ## 망원 렌즈: 설치물 2칸 안이면 사거리 더.
@@ -737,10 +777,9 @@ func _bellboy(dt: float, bd: Dictionary) -> void:
 				var cells: Array = []
 				var bc := int(floorf(bell.x))
 				var br := int(floorf(bell.y))
-				var b: Dictionary = Data.balance()["battle"]
-				for c in int(b["fieldW"]):
+				for c in fw:
 					cells.append([c, br])
-				for r in int(b["fieldH"]):
+				for r in fh:
 					if r != br:
 						cells.append([bc, r])
 				_warns.append({"t": float(bd["warnSec"]), "kind": "cross", "bell": bell.id, "cells": cells})
@@ -792,7 +831,6 @@ func _dodge(cells: Array, sec: float) -> void:
 	for c: Array in cells:
 		bad[Vector2i(int(c[0]), int(c[1]))] = true
 	var chance: Array = Data.balance()["ai"].get("dodgeByBand", [0.0, 0.5, 1.0])
-	var b: Dictionary = Data.balance()["battle"]
 	for a in units:
 		if not a.alive or a.team != 0 or a.structure or not bad.has(Vector2i(int(floorf(a.x)), int(floorf(a.y)))):
 			continue
@@ -800,9 +838,9 @@ func _dodge(cells: Array, sec: float) -> void:
 			continue
 		var best := Vector2(a.x, a.y)
 		var best_d := INF
-		for c in int(b["fieldW"]):
-			for r in int(b["fieldH"]):
-				if bad.has(Vector2i(c, r)):
+		for c in fw:
+			for r in fh:
+				if bad.has(Vector2i(c, r)) or blocked(c, r):
 					continue
 				var p := Vector2(c + 0.5, r + 0.5)
 				var d := p.distance_to(Vector2(a.x, a.y))
@@ -821,8 +859,7 @@ func _guests(bell: Unit, n: int, bd: Dictionary) -> void:
 	for u in units:
 		if u.alive and u.type == str(bd["guestType"]):
 			alive += 1
-	var b: Dictionary = Data.balance()["battle"]
-	var centre := Vector2(float(b["fieldW"]) * 0.5, float(b["fieldH"]) * 0.5)
+	var centre := Vector2(float(fw) * 0.5, float(fh) * 0.5)
 	var dir := (centre - Vector2(bell.x, bell.y)).normalized()
 	for k in n:
 		if alive >= int(bd["guestMax"]):
@@ -910,10 +947,10 @@ func _hazard_taken(src: Unit, t: Unit, kind: String) -> float:
 
 func _mine_blast(m: Unit) -> void:
 	var d: Dictionary = Data.balance()["hazards"]["chipmine"]
-	events.append({"type": "blast", "id": m.id, "r": float(d["radius"])})
+	events.append({"type": "blast", "id": m.id, "x": m.x, "y": m.y, "r": float(d["radius"])})
 	for a in units:
 		if a.alive and a.team != m.team and not a.structure and _dist(a, m) <= float(d["radius"]):
-			_deal(m, a, a.max_hp * float(d["dmgMaxHp"]), true, "trap")
+			_deal(m, a, a.max_hp * float(d["dmgMaxHp"]), true, "splash")
 
 
 func _hazard_step(dt: float) -> void:
@@ -936,7 +973,7 @@ func _hazard_step(dt: float) -> void:
 			events.append({"type": "blast", "id": h.id, "r": 0.5, "x": float(cell[0]) + 0.5, "y": float(cell[1]) + 0.5})
 			for a in units:
 				if a.alive and a.team != h.team and not a.structure and int(floorf(a.x)) == int(cell[0]) and int(floorf(a.y)) == int(cell[1]):
-					_deal(h, a, a.max_hp * float(hz["roulette"]["dmgMaxHp"]), true, "trap")
+					_deal(h, a, a.max_hp * float(hz["roulette"]["dmgMaxHp"]), true, "splash")
 	_haz_warns = _haz_warns.filter(func(w: Dictionary) -> bool: return float(w["t"]) > 0.0)
 	for h in units:
 		if not h.alive or not h.hazard:
@@ -975,13 +1012,25 @@ func _hazard_step(dt: float) -> void:
 				events.append({"type": "warn", "kind": h.type, "id": h.id, "cells": cells, "sec": float(d["warnSec"])})
 
 
-## 전장 크기(칸). 지금은 balance battle 값, 맵별 크기가 들어오면 여기서 바꾼다.
+## 이 판의 전장 크기(칸)와 아군 배치 열.
 func field_w() -> int:
-	return int(Data.balance()["battle"]["fieldW"])
+	return fw
 
 
 func field_h() -> int:
-	return int(Data.balance()["battle"]["fieldH"])
+	return fh
+
+
+func deploy_cols() -> int:
+	return dc
+
+
+## 층의 전장 크기(명세 9절): Vector3i(가로, 세로, 배치 열). 맵 안에서는 같다.
+static func field_of(floor_no: int) -> Vector3i:
+	var per := int(Data.balance()["run"]["floorsPerMap"])
+	var fs: Array = Data.balance()["battle"]["fields"]
+	var f: Dictionary = fs[clampi((maxi(1, floor_no) - 1) / per, 0, fs.size() - 1)]
+	return Vector3i(int(f["w"]), int(f["h"]), int(f["deploy"]))
 
 
 # ---------------------------------------------------------------- 역할군별 움직임
@@ -1103,7 +1152,7 @@ func _role_goal(u: Unit, t: Unit, dist: float, reach: float) -> Vector2:
 			var side := signf(u.y - t.y)
 			if side == 0.0:
 				side = 1.0 if u.id % 2 == 0 else -1.0
-			return Vector2(t.x + bd * behind, clampf(t.y + side * float(rm["flankY"]), 0.3, float(Data.balance()["battle"]["fieldH"]) - 0.3))
+			return Vector2(t.x + bd * behind, clampf(t.y + side * float(rm["flankY"]), 0.3, float(fh) - 0.3))
 		"mage":
 			return here if dist <= reach else NO_GOAL
 		"tank":
@@ -1181,20 +1230,37 @@ func _role_goal(u: Unit, t: Unit, dist: float, reach: float) -> Vector2:
 
 
 func _move_to(u: Unit, goal: Vector2, move: float, dt: float) -> void:
+	goal = terrain.route(u, goal)
 	var d := goal - Vector2(u.x, u.y)
 	if d.length() < 0.1:
 		return
-	var go := minf(d.length(), move * dt)
-	u.x += d.x / d.length() * go
-	u.y += d.y / d.length() * go
-	_clamp_to_field(u)
+	_advance(u, d / d.length(), minf(d.length(), move * dt))
 	_traps(u)
 
 
+## 방향 dir로 go만큼 간다. 막힌 칸(엄폐·무너진 바닥)이 앞이면 옆으로 비켜 돈다.
+func _advance(u: Unit, dir: Vector2, go: float) -> void:
+	if not terrain.is_empty():
+		var side := 1.0 if u.id % 2 == 0 else -1.0
+		for ang: float in [0.0, 0.7, -0.7, 1.4, -1.4]:
+			var v := dir.rotated(ang * side)
+			if not blocked(int(floorf(u.x + v.x * 0.45)), int(floorf(u.y + v.y * 0.45))):
+				dir = v
+				break
+	u.x += dir.x * go
+	u.y += dir.y * go
+	_clamp_to_field(u)
+
+
+func blocked(c: int, r: int) -> bool:
+	return terrain.blocked(c, r)
+
+
 func _clamp_to_field(u: Unit) -> void:
-	var b: Dictionary = Data.balance()["battle"]
-	u.x = minf(float(b["fieldW"]) - 0.2, maxf(0.2, u.x))
-	u.y = minf(float(b["fieldH"]) - 0.2, maxf(0.2, u.y))
+	u.x = minf(float(fw) - 0.2, maxf(0.2, u.x))
+	u.y = minf(float(fh) - 0.2, maxf(0.2, u.y))
+	if not u.tile and not u.structure:
+		terrain.push_out(u)
 
 
 func _kill(t: Unit, by: Unit) -> void:
@@ -1239,13 +1305,14 @@ func _kill(t: Unit, by: Unit) -> void:
 		t.respawn = INF
 	if t.type == "chipmine":
 		_mine_blast(t)
-	by.kills += 1
-	if _has(by, "assassin", 4):  # 암살자 4: 처치하면 다시 은신
-		by.stealth = _role("assassin", 4, "killStealth", 0.0)
-	if not t.minion:  # 잡몹은 킬 점수 0
-		score[by.team] += 1
+	if by != t:  # 지형(가시·무너짐)으로 쓰러지면 누구의 처치도 아니다
+		by.kills += 1
+		if _has(by, "assassin", 4):  # 암살자 4: 처치하면 다시 은신
+			by.stealth = _role("assassin", 4, "killStealth", 0.0)
+		if not t.minion:  # 잡몹은 킬 점수 0
+			score[by.team] += 1
 	events.append({"type": "death", "id": t.id, "by": by.id, "gone": t.gone})
-	if by.team == 0 and by.line == "goblin":  # 혈통 고블린 4: 고블린이 처치하면 다른 고블린 회복
+	if by != t and by.team == 0 and by.line == "goblin":  # 혈통 고블린 4: 고블린이 처치하면 다른 고블린 회복
 		var heal := _lin("goblin", 4, "killHeal", 0.0)
 		if heal > 0.0:
 			for a in units:
@@ -1283,12 +1350,14 @@ func _death_blast(t: Unit) -> void:
 ## 피해를 준다. 방어(물리)·저항(마법), 받는 쪽 눈 1(선봉)·방패·시너지를 반영하고, 준 피해·받은 피해를 센다.
 ## kind: hit(평타·스킬 주 대상), splash(곁가지), burn(화상, 마법)
 func _deal(src: Unit, t: Unit, raw: float, skill: bool, kind: String = "hit") -> int:
-	if not t.alive or t.spawn_safe > 0.0 or t.tile:
+	if not t.alive or t.spawn_safe > 0.0 or t.tile or t.float_t > 0.0:
 		return 0
 	var b: Dictionary = Data.balance()["battle"]
 	var lg: Dictionary = Data.balance()["lineage"]
 	var taken := 1.0
-	taken += _hazard_taken(src, t, kind)
+	taken += _hazard_taken(src, t, kind) + terrain.taken_add(src, t, kind)
+	if kind != "burn" and src != t:
+		src.last_hit_tick = tick
 	var rm: Dictionary = Data.balance()["ai"]["roleMove"]
 	if kind != "burn" and src.prole() == "assassin" and _behind(src, t):  # 암살자: 뒤에서 치면 더 아프다
 		taken += float(rm["backstab"])
@@ -1377,7 +1446,7 @@ func _burn(src: Unit, t: Unit, sec: float, dps: float) -> void:
 func _stun(t: Unit, sec: float, src: Unit = null) -> void:
 	if src != null and _has(src, "control", 2):  # 통제 2: 묶는 시간 +50%
 		sec *= _role("control", 2, "ccMult", 1.0)
-	if t.alive and sec > 0.0:
+	if t.alive and sec > 0.0 and t.float_t <= 0.0:
 		t.stun = maxf(t.stun, sec)
 		events.append({"type": "stun", "id": t.id, "sec": sec})
 
@@ -1787,7 +1856,7 @@ func step() -> void:
 			u.cd = 0.0
 			u.skill_t = u.skill_cd * float(Data.balance()["ai"]["skillStartRatio"])
 			u.hold = 0.0
-			u.x = respawn_x(u.team)
+			u.x = respawn_x(u.team, fw)
 			u.y = u.home_y
 			u.spawn_safe = float(Data.balance()["battle"]["respawnSafeSec"])
 			u.stealth = maxf(u.stealth, u.spawn_safe)
@@ -1804,6 +1873,7 @@ func step() -> void:
 	if boss_no > 0:
 		_boss_step(dt)
 	_hazard_step(dt)
+	terrain.step(dt)
 
 	for u in units:
 		if not u.alive:
@@ -1873,16 +1943,13 @@ func step() -> void:
 		if u.stun > 0.0:
 			u.stun -= dt
 			continue
-		if u.structure:
+		if u.structure or u.float_t > 0.0:  # 부유칸에 뜬 동안은 아무것도 못 한다
 			continue
 		if u.dodge_t > 0.0:  # 예고 타일 밖으로 비켜 가는 중
 			u.dodge_t -= dt
 			var dv := u.dodge_to - Vector2(u.x, u.y)
 			if dv.length() > 0.05:
-				var go := minf(dv.length(), u.move * dt)
-				u.x += dv.x / dv.length() * go
-				u.y += dv.y / dv.length() * go
-				_clamp_to_field(u)
+				_advance(u, dv / dv.length(), minf(dv.length(), u.move * terrain.move_mul(u) * dt))
 				continue
 			u.dodge_t = 0.0
 		_try_ult(u)
@@ -1897,7 +1964,7 @@ func step() -> void:
 		var dy := t.y - u.y
 		var dist := sqrt(dx * dx + dy * dy)
 		var reach := _range(u)
-		var move := u.move * (u.slow_mul if u.slow > 0.0 else 1.0)
+		var move := u.move * (u.slow_mul if u.slow > 0.0 else 1.0) * terrain.move_mul(u)
 		var goal := _role_goal(u, t, dist, reach) if _follows_role(u) else NO_GOAL
 		if u.team == 0 and float(tick) / float(b["tickRate"]) < _lin("piper", 4, "rushSec", 0.0):  # 백파이프 4: 시작 돌격
 			move *= 1.0 + _lin("piper", 4, "rush", 0.0)
@@ -1914,17 +1981,15 @@ func step() -> void:
 		if dist > reach:
 			if _hold_back(u):
 				# 자기 진영 쪽으로 물러난다(배치 구역 끝까지).
-				var home := respawn_x(u.team)
-				var edge := float(Data.balance()["battle"]["deployCols"])
-				var limit := edge if u.team == 0 else float(Data.balance()["battle"]["fieldW"]) - edge
+				var home := respawn_x(u.team, fw)
+				var edge := float(dc)
+				var limit := edge if u.team == 0 else float(fw) - edge
 				if (u.team == 0 and u.x > limit) or (u.team == 1 and u.x < limit):
 					u.x += signf(home - u.x) * move * dt
 					_clamp_to_field(u)
 				continue
 			var step_len := minf(move * dt, dist - reach * 0.95)
-			u.x += dx / dist * step_len
-			u.y += dy / dist * step_len
-			_clamp_to_field(u)
+			_advance(u, Vector2(dx, dy) / dist, step_len)
 			_traps(u)
 		elif u.cd <= 0.0:
 			var speed := 1.0 + (u.haste_add if u.haste > 0.0 else 0.0) + _buff_sum(u, "haste")

@@ -26,6 +26,7 @@ var choices: Array[Dictionary] = []  # 이번 층을 마치고 고를 수 있는
 var phase := "deploy"
 var battle: Battle = null
 var enemies: Array[Dictionary] = []
+var terrain: Array = []  # 이번 층 지형 칸 목록(층 시드로 정해짐, 저장하지 않음)
 var roster: Array[Dictionary] = []  # {type, pip, boost, pip2, boost2, intel, soul(혼 계약), c, r}  pip2는 상급의 둘째 눈(없으면 0)
 var installs: Array[Dictionary] = []  # 놓은 설치물 {type, c, r, paid}. 맵 안에서 층이 바뀌어도 남는다
 var shop: Array[String] = []  # 이번 층 상점에 진열된 설치물 종류
@@ -71,13 +72,55 @@ func _init(run_seed: int, run_setup: Dictionary = {}) -> void:
 		roster.append(_unit(r["startUnits"][i], 1 + roll.int_below(6), int(cell[0]), int(cell[1])))
 		roster[-1]["soul"] = true  # 시작 3마리는 계약을 맺은 채 온다
 	_apply_setup(run_setup)
-	enemies = Battle.roll_enemies(_floor_seed(), floor_no)
+	_roll_floor()
 	_roll_shop()
 	# 시작 팩(무료, 그중 하나는 에픽 보장). 첫 정비 화면이 깐다(open_pending).
 	var st: Dictionary = Data.balance()["packs"]["start"]
 	for k in int(st["count"]):
 		pending_packs.append("start_epic" if k < int(st["epic"]) else "start")
 	_save_layout()
+
+
+## 층의 적과 지형을 뽑고, 막힌 칸에 선 유닛·설치물을 비킨다.
+func _roll_floor() -> void:
+	enemies = Battle.roll_enemies(_floor_seed(), floor_no)
+	terrain = Battle.terrain_of(_floor_seed(), floor_no)
+	var blocked := Battle.Terrain.blocked_cells(terrain)
+	for u in roster:
+		if int(u["c"]) >= 0 and blocked.has(Vector2i(int(u["c"]), int(u["r"]))):
+			u["c"] = -1
+			u["r"] = -1
+			var at := _free_unit_cell()
+			if at.x >= 0:
+				u["c"] = at.x
+				u["r"] = at.y
+	for it in installs:
+		if blocked.has(Vector2i(int(it["c"]), int(it["r"]))):
+			var at := _free_install_cell()
+			it["c"] = at.x
+			it["r"] = at.y
+
+
+## 유닛을 세울 빈 칸(배치 구역 앞줄부터).
+func _free_unit_cell() -> Vector2i:
+	for c in range(deploy_cols() - 1, -1, -1):
+		for r in field_h():
+			if can_place(c, r) and unit_at(c, r) < 0:
+				return Vector2i(c, r)
+	return Vector2i(-1, -1)
+
+
+## 이 층의 전장 크기와 아군 배치 열(맵마다 넓어진다).
+func field_w() -> int:
+	return Battle.field_of(floor_no).x
+
+
+func field_h() -> int:
+	return Battle.field_of(floor_no).y
+
+
+func deploy_cols() -> int:
+	return Battle.field_of(floor_no).z
 
 
 static func _unit(type: String, pip: int, c: int, r: int) -> Dictionary:
@@ -93,9 +136,14 @@ func _floor_seed() -> int:
 	return Rng.mix(seed_value, floor_no)
 
 
-static func can_place(c: int, r: int) -> bool:
-	var b: Dictionary = Data.balance()["battle"]
-	return c >= 0 and c < int(b["deployCols"]) and r >= 0 and r < int(b["fieldH"])
+## 아군 배치 구역 안이고 막힌 칸(엄폐)이 아닌가.
+func can_place(c: int, r: int) -> bool:
+	if c < 0 or c >= deploy_cols() or r < 0 or r >= field_h():
+		return false
+	for e: Dictionary in terrain:
+		if int(e["c"]) == c and int(e["r"]) == r and Battle.Terrain.BLOCKING.has(e["k"]):
+			return false
+	return true
 
 
 func deploy_slots() -> int:
@@ -161,7 +209,7 @@ func start_battle() -> bool:
 				"gear": u.get("gear", []), "chips": int(u.get("chips", 0))})
 		else:
 			battle_ids.append(-1)
-	battle = Battle.new(_floor_seed(), allies, enemies, installs, int(Data.balance()["perks"]["straight3Len"]) if has_perk("straight3") else 0)
+	battle = Battle.new(_floor_seed(), allies, enemies, installs, int(Data.balance()["perks"]["straight3Len"]) if has_perk("straight3") else 0, floor_no, terrain)
 	if not armed.is_empty():  # 골라 둔 전투 소모품을 쓴다
 		battle.use_items(armed)
 		for id in armed:
@@ -561,7 +609,7 @@ func next_floor() -> bool:
 	floor_no += 1
 	packs_bought = 0
 	battle = null
-	enemies = Battle.roll_enemies(_floor_seed(), floor_no)
+	_roll_floor()
 	_roll_shop()
 	_save_layout()
 	phase = "deploy"
@@ -895,11 +943,10 @@ func install_at(c: int, r: int) -> int:
 
 ## 설치물을 놓을 빈 칸: 유닛도 설치물도 없는 칸을 먼저, 없으면 설치물만 없는 칸.
 func _free_install_cell() -> Vector2i:
-	var b: Dictionary = Data.balance()["battle"]
 	var fallback := Vector2i(-1, -1)
-	for c in int(b["deployCols"]):
-		for r in int(b["fieldH"]):
-			if install_at(c, r) >= 0:
+	for c in deploy_cols():
+		for r in field_h():
+			if install_at(c, r) >= 0 or not can_place(c, r):
 				continue
 			if unit_at(c, r) < 0:
 				return Vector2i(c, r)
@@ -1144,7 +1191,7 @@ static func from_save(d: Dictionary) -> RefCounted:
 		run.meta_pins.append(g)
 	run.setup = d.get("setup", {})
 	run.opened.clear()
-	run.enemies = Battle.roll_enemies(run._floor_seed(), run.floor_no)
+	run._roll_floor()
 	run._roll_shop()
 	run._save_layout()
 	run.phase = "deploy"

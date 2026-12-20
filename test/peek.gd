@@ -79,7 +79,7 @@ func _play() -> void:
 		_main._refresh()
 	if _floor > 0:
 		_main.run.floor_no = _floor
-		_main.run.enemies = Battle.roll_enemies(_main.run._floor_seed(), _floor)
+		_main.run._roll_floor()
 		_main._refresh()
 	await _frames(30)
 	if _want("deploy"):

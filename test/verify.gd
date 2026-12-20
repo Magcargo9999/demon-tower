@@ -47,6 +47,7 @@ func _initialize() -> void:
 	_check("유닛 상점·출전 칸·72악마 교환", _check_shop_demons)
 	_check("역할군별 움직임: 배후 잡기·길목 막기·힐러 곁·스킬 원딜 자리 지키기", _check_role_move)
 	_check("하우스 함정: 칩 지뢰·압류 철창·룰렛 바닥·감시 등·독촉 종, 전멸 판정에 안 셈", _check_hazards)
+	_check("맵 크기와 지형 11종: 맵마다 넓어짐, 층 배치 원칙, 칸마다 규칙", _check_terrain)
 	_check("10층 보스 벨보이장: 벨 기절·손님·마감 벨·보스 판정", _check_bellboy)
 	_check("시너지: 혈통 7·역할군 10, 같은 유닛 한 번, 왕관·도발·회복·은신·방어/저항", _check_synergy)
 	_check("72악마 엔진·변이·에픽·♦ 장비", _check_engines_gear)
@@ -124,9 +125,10 @@ func _check_numbers() -> String:
 		_expect(u["role"] in ["melee", "mid", "ranged"], k + ".role이 잘못됨")
 	var r: Dictionary = bal["run"]
 	var cells := {}
+	var run := Run.new(1)
 	for cell: Array in r["startCells"]:
 		cells[str(cell)] = true
-		_expect(Run.can_place(int(cell[0]), int(cell[1])), "시작 칸 %s이 배치 구역 밖" % str(cell))
+		_expect(run.can_place(int(cell[0]), int(cell[1])), "시작 칸 %s이 배치 구역 밖" % str(cell))
 	_expect(cells.size() == r["startUnits"].size(), "시작 칸이 겹치거나 수가 맞지 않음")
 	return "%d개" % count[0]
 
@@ -174,6 +176,12 @@ func _check_strings() -> String:
 		used["cls." + r] = true
 		for n: String in Data.balance()["lineage"]["roles"][r]:
 			used["rl.%s.%s" % [r, n]] = true
+	for ks: Array in Data.balance()["terrain"]["byMap"]:
+		for k: String in ks:
+			for f: String in ["name", "mark", "desc"]:
+				used["terrain.%s.%s" % [k, f]] = true
+	for k: String in ["float", "scale", "wind", "rotate", "crumble"]:
+		used["fx.terrain." + k] = true
 	for k: String in ["dmg.phys", "dmg.magic", "syn.axis.line", "syn.axis.role"]:
 		used[k] = true
 	for n in 4:
@@ -271,7 +279,7 @@ func _check_deploy() -> String:
 	var run := Run.new(1)
 	var a := run.roster[0]
 	var b := run.roster[1]
-	var cols := int(Data.balance()["battle"]["deployCols"])
+	var cols := run.deploy_cols()
 	_expect(not run.move_unit(0, cols, 0), "배치 구역 밖으로 옮겨짐")
 	_expect(not run.move_unit(0, 0, -1), "전장 밖으로 옮겨짐")
 	var before := Vector2i(a["c"], a["r"])
@@ -506,12 +514,12 @@ func _check_installs() -> String:
 	var first := run.shop[0]
 	_expect(run.buy(0) and run.installs.size() == 1 and run.gold == 100 - int(types[first]["cost"]), "설치물을 산 값이나 개수가 틀림")
 	var i0: Dictionary = run.installs[0]
-	_expect(Run.can_place(i0["c"], i0["r"]), "설치물이 내 진영 밖에 놓임")
+	_expect(run.can_place(i0["c"], i0["r"]), "설치물이 내 진영 밖에 놓임")
 	_expect(run.buy(0) and run.installs.size() == run.install_limit(), "두 번째 설치물을 살 수 없음")
 	run.shop.append("tower")
 	_expect(not run.buy(0), "설치 한도를 넘어 삼")
 	_expect(not run.move_install(0, run.installs[1]["c"], run.installs[1]["r"]), "다른 설치물 칸으로 옮겨짐")
-	_expect(not run.move_install(0, int(Data.balance()["battle"]["deployCols"]), 0), "내 진영 밖으로 옮겨짐")
+	_expect(not run.move_install(0, run.deploy_cols(), 0), "내 진영 밖으로 옮겨짐")
 	var g := run.gold
 	var paid: int = run.installs[0]["paid"]
 	_expect(run.sell(0) and run.gold == g + int(paid * float(Data.balance()["installs"]["sellRatio"])), "판매 값이 산 값의 절반이 아님")
@@ -872,6 +880,137 @@ func _check_hazards() -> String:
 	var k11 := f11.map(func(e: Dictionary) -> String: return str(e["type"]))
 	_expect(k2.has("chipmine") and not k2.has("cage"), "1맵 2층 함정이 칩 지뢰가 아님: %s" % str(k2))
 	_expect(k11.has("cage"), "2맵 첫 층에 압류 철창이 없음: %s" % str(k11))
+	return ""
+
+
+func _check_terrain() -> String:
+	var Battle := preload("res://src/logic/battle.gd")
+	var Terrain := preload("res://src/logic/terrain.gd")
+	var tr := int(Data.balance()["battle"]["tickRate"])
+	# 크기: 맵마다 넓어지고 배치 열이 는다
+	_expect(Battle.field_of(1) == Vector3i(12, 6, 4) and Battle.field_of(10) == Vector3i(12, 6, 4), "1맵 크기가 12×6·4열이 아님")
+	_expect(Battle.field_of(11) == Vector3i(13, 7, 4) and Battle.field_of(41) == Vector3i(16, 9, 5), "2맵·5맵 크기가 명세와 다름")
+	var run := Run.new(5)
+	run.floor_no = 21
+	_expect(run.deploy_cols() == 5 and run.field_h() == 8 and run.can_place(4, 7) and not run.can_place(5, 0), "3맵 배치 구역이 5열×8줄이 아님")
+	var big := Battle.new(1, [_u("ogre", 0.5, 0.5)], [_u("goblin", 15.5, 8.5)], [], 0, 41)
+	_expect(big.fw == 16 and big.fh == 9 and big.units[1].x == 15.5, "5맵 전투가 16×9가 아님")
+	# 층 배치: 1~3층 하나씩, 보스방 고정, 한 층 최대 3종, 칸은 전장 안·겹치지 않음, 적은 막힌 칸에 안 섬
+	_expect(Terrain.kinds_of(9, 1) == ["high"] and Terrain.kinds_of(9, 2) == ["spikes"] and Terrain.kinds_of(9, 3) == ["cover"], "1맵 1~3층이 높은 단·가시·엄폐 하나씩이 아님")
+	_expect(Terrain.kinds_of(9, 10) == ["high", "spikes"] and Terrain.kinds_of(9, 50) == ["rotor", "crumble"], "보스방 지형이 고정이 아님")
+	var seen := {}
+	for f in range(1, 51):
+		for sd in [3, 77]:
+			var fd := Battle.field_of(f)
+			var list := Battle.terrain_of(sd, f)
+			var ks := Terrain.kinds_in(list)
+			_expect(ks.size() <= 3, "%d층 지형이 3종 넘음: %s" % [f, str(ks)])
+			if f % 10 != 0 and f % 10 <= 3:
+				_expect(ks.size() >= 1, "%d층에 지형이 없음" % f)
+			var at := {}
+			for e: Dictionary in list:
+				seen[e["k"]] = true
+				var v := Vector2i(int(e["c"]), int(e["r"]))
+				_expect(v.x >= 0 and v.y >= 0 and v.x < fd.x and v.y < fd.y and not at.has(v), "%d층 지형 칸이 전장 밖이거나 겹침: %s" % [f, str(e)])
+				at[v] = true
+			var blocked := Terrain.blocked_cells(list)
+			for e: Dictionary in Battle.roll_enemies(sd, f):
+				_expect(not blocked.has(Vector2i(int(floorf(e["x"])), int(floorf(e["y"])))), "%d층 적이 막힌 칸에 섬" % f)
+	_expect(seen.size() == 11, "50층 동안 나온 지형이 11종이 아님: %s" % str(seen.keys()))
+	# 높은 단: 원거리 사거리 +1(근접은 그대로)
+	var bh := Battle.new(41, [_u("skeleton", 1.5, 2.5), _u("ogre", 2.5, 2.5)], [_u("goblin", 11.5, 0.5)], [], 0, 1, [{"k": "high", "c": 1, "r": 2}, {"k": "high", "c": 2, "r": 2}])
+	_expect(is_equal_approx(bh._range(bh.units[0]), bh.units[0].attack_range + 1.0) and is_equal_approx(bh._range(bh.units[1]), bh.units[1].attack_range), "높은 단 사거리가 틀림")
+	# 가시 바닥: 초당 최대 체력 3%
+	var bs := Battle.new(42, [_u("ogre", 3.5, 2.5)], [_u("goblin", 11.5, 0.5)], [], 0, 1, [{"k": "spikes", "c": 3, "r": 2}])
+	bs.units[0].rooted = 99.0
+	bs.units[1].rooted = 99.0
+	for i in tr * 2:
+		bs.step()
+	var lost := bs.units[0].max_hp - bs.units[0].hp
+	_expect(lost >= int(bs.units[0].max_hp * 0.05) and lost <= int(bs.units[0].max_hp * 0.07) + 1, "가시 바닥 2초 피해가 최대 체력 6%% 근처가 아님(%d/%d)" % [lost, bs.units[0].max_hp])
+	# 엄폐: 뒤에 선 유닛 원거리 피해 감소, 막힌 칸엔 못 들어감
+	var bc := Battle.new(43, [_u("devil", 1.5, 2.5)], [_u("goblin", 8.5, 2.5)], [], 0, 1, [{"k": "cover", "c": 7, "r": 2}])
+	var bn := Battle.new(43, [_u("devil", 1.5, 2.5)], [_u("goblin", 8.5, 2.5)])
+	var hid := bc._deal(bc.units[0], bc.units[1], 100.0, false)
+	var bare := bn._deal(bn.units[0], bn.units[1], 100.0, false)
+	_expect(hid < bare, "엄폐 뒤인데 원거리 피해가 줄지 않음(%d, %d)" % [hid, bare])
+	bc.units[1].x = 7.4
+	bc._clamp_to_field(bc.units[1])
+	_expect(int(floorf(bc.units[1].x)) != 7, "엄폐 칸 안에 들어감")
+	_expect(not run.can_place(-1, 0), "전장 밖에 놓임")
+	# 부유칸: 떠오르면 무적·기절 무시·행동 정지
+	var bf := Battle.new(44, [_u("ogre", 1.5, 1.5)], [_u("goblin", 11.5, 0.5)], [], 0, 11, [{"k": "float", "c": 1, "r": 1}])
+	bf.units[0].rooted = 99.0
+	bf.units[1].rooted = 99.0
+	var fwarn := false
+	var up := false
+	for i in tr * 6 + 2:
+		bf.step()
+		for e in bf.events:
+			fwarn = fwarn or (e["type"] == "warn" and e["kind"] == "float")
+			up = up or (e["type"] == "terrain" and e["kind"] == "float")
+	_expect(fwarn and up and bf.units[0].float_t > 0.0, "부유칸이 예고하고 떠오르지 않음")
+	_expect(bf._deal(bf.units[1], bf.units[0], 500.0, true) == 0, "떠 있는 유닛이 피해를 받음")
+	bf._stun(bf.units[0], 2.0)
+	_expect(bf.units[0].stun <= 0.0, "떠 있는 유닛이 기절함")
+	# 술 웅덩이: 이동 −40%, 화상 꺼짐
+	var bp := Battle.new(45, [_u("ogre", 4.5, 2.5)], [_u("goblin", 11.5, 0.5)], [], 0, 11, [{"k": "pool", "c": 4, "r": 2}])
+	_expect(is_equal_approx(bp.terrain.move_mul(bp.units[0]), 0.6), "술 웅덩이 이동 감소가 40%가 아님")
+	bp.units[0].burn = 3.0
+	bp.units[0].burn_dps = 10.0
+	bp.step()
+	_expect(bp.units[0].burn <= 0.0, "술 웅덩이에서 화상이 꺼지지 않음")
+	# 저울 발판: 무거운 쪽 기절
+	var bw := Battle.new(46, [_u("ogre", 3.5, 1.5), _u("hobgoblin", 3.5, 2.5)], [_u("goblin", 11.5, 5.5)], [], 0, 11,
+		[{"k": "scale", "c": 3, "r": 1, "side": 0}, {"k": "scale", "c": 3, "r": 2, "side": 0}, {"k": "scale", "c": 9, "r": 1, "side": 1}, {"k": "scale", "c": 9, "r": 2, "side": 1}])
+	for u in bw.units:
+		u.rooted = 99.0
+	var tipped := false
+	for i in tr * 6 + 2:
+		bw.step()
+		for e in bw.events:
+			tipped = tipped or (e["type"] == "terrain" and e["kind"] == "scale" and int(e["tip"]) == 0)
+	_expect(tipped and bw.units[0].stun > 0.0 and bw.units[1].stun > 0.0, "저울이 무거운 쪽(아군 2)을 기절시키지 않음")
+	# 엘리베이터: 1초 뒤 짝 칸으로
+	var be := Battle.new(47, [_u("ogre", 0.5, 0.5)], [_u("goblin", 13.5, 0.5)], [], 0, 21, [{"k": "elevator", "c": 0, "r": 0, "to": [12, 7]}, {"k": "elevator", "c": 12, "r": 7, "to": [0, 0]}])
+	be.units[0].rooted = 99.0
+	be.units[1].rooted = 99.0
+	for i in int(tr * 1.2):
+		be.step()
+	_expect(int(floorf(be.units[0].x)) == 12 and int(floorf(be.units[0].y)) == 7, "엘리베이터가 짝 칸으로 보내지 않음(%.1f, %.1f)" % [be.units[0].x, be.units[0].y])
+	# 환풍구 바람: 줄 위 유닛이 한 칸 밀림, 견고(눈 4)는 안 밀림
+	var bv := Battle.new(48, [_u("ogre", 3.5, 3.5), _u("hobgoblin", 3.5, 5.5, -1, 4)], [_u("goblin", 14.5, 0.5)], [], 0, 31, [{"k": "vent", "c": 0, "r": 3, "dx": 1, "dy": 0}, {"k": "vent", "c": 0, "r": 5, "dx": 1, "dy": 0}])
+	for u in bv.units:
+		u.rooted = 99.0
+	for i in tr * 11 + 2:
+		bv.step()
+	_expect(bv.units[0].x > 4.3 and bv.units[0].x < 4.7, "바람에 한 칸 밀리지 않음(%.2f)" % bv.units[0].x)
+	_expect(is_equal_approx(bv.units[1].x, 3.5), "견고(눈 4)가 바람에 밀림")
+	# 어둠: 서 있으면 은신, 공격하면 풀림
+	var bd := Battle.new(49, [_u("ogre", 3.5, 3.5)], [_u("goblin", 14.5, 0.5)], [], 0, 31, [{"k": "dark", "c": 3, "r": 3}])
+	bd.units[0].rooted = 99.0
+	bd.units[1].rooted = 99.0
+	bd.step()
+	_expect(bd.units[0].stealth > 0.0, "어둠 칸에서 은신하지 않음")
+	# 회전 판: 10초마다 시계 방향 90도
+	var rot: Array = []
+	for dx in range(-1, 2):
+		for dy in range(-1, 2):
+			rot.append({"k": "rotor", "c": 7 + dx, "r": 4 + dy, "cc": 7, "cr": 4})
+	var br := Battle.new(50, [_u("ogre", 6.5, 4.5)], [_u("goblin", 15.5, 0.5)], [], 0, 41, rot)
+	br.units[0].rooted = 99.0
+	br.units[1].rooted = 99.0
+	_sturdy(br)
+	for i in tr * 10 + 2:
+		br.step()
+	_expect(int(floorf(br.units[0].x)) == 7 and int(floorf(br.units[0].y)) == 3, "회전 판이 돌리지 않음(%.1f, %.1f)" % [br.units[0].x, br.units[0].y])
+	# 무너지는 바닥: 시간이 되면 막힌 칸, 위 유닛은 옆으로
+	var bk := Battle.new(51, [_u("ogre", 5.5, 4.5)], [_u("goblin", 15.5, 0.5)], [], 0, 41, [{"k": "crumble", "c": 5, "r": 4, "sec": 2}])
+	bk.units[0].rooted = 99.0
+	bk.units[1].rooted = 99.0
+	for i in tr * 2 + 2:
+		bk.step()
+	_expect(bk.blocked(5, 4) and not (int(floorf(bk.units[0].x)) == 5 and int(floorf(bk.units[0].y)) == 4), "무너진 바닥이 막히지 않거나 위 유닛이 남음")
 	return ""
 
 

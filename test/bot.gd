@@ -11,8 +11,6 @@ const Gear := preload("res://src/logic/gear.gd")
 
 static func play_run(run_seed: int) -> Dictionary:
 	var b: Dictionary = Data.balance()["battle"]
-	var cols := int(b["deployCols"])
-	var rows := int(b["fieldH"])
 	var tick_cap := (maxi(int(b["timeLimitSec"]), int(Data.balance()["bosses"]["timeSec"])) + int(b["overtimeSec"])) * int(b["tickRate"]) + 5
 	var rng := Rng.new(Rng.mix(run_seed, 0xb07))
 	var run := Run.new(run_seed)
@@ -58,7 +56,7 @@ static func play_run(run_seed: int) -> Dictionary:
 			if rng.int_below(5) == 0:
 				run.move_unit(i, -1, rng.int_below(Run.bench_slots()))
 			else:
-				run.move_unit(i, rng.int_below(cols), rng.int_below(rows))
+				run.move_unit(i, rng.int_below(run.deploy_cols()), rng.int_below(run.field_h()))
 		# 카드팩: 받아 둔 무료 팩을 까고, 돈이 넉넉하면 상점 팩을 산다. ♦ 장비는 아무 유닛에나 붙이고, 전투 소모품은 가끔 골라 둔다.
 		while not run.pending_packs.is_empty():
 			if run.open_pending().is_empty():
@@ -114,7 +112,7 @@ static func play_run(run_seed: int) -> Dictionary:
 				out["problems"].append("%d층: 설치 한도를 넘음" % run.floor_no)
 		for k in run.installs.size():
 			if rng.int_below(3) == 0:
-				run.move_install(k, rng.int_below(cols), rng.int_below(rows))
+				run.move_install(k, rng.int_below(run.deploy_cols()), rng.int_below(run.field_h()))
 		if not run.installs.is_empty() and rng.int_below(8) == 0:
 			run.sell(rng.int_below(run.installs.size()))
 		var spots := {}
@@ -148,7 +146,7 @@ static func play_run(run_seed: int) -> Dictionary:
 				if not (is_finite(u.x) and is_finite(u.y)):
 					out["problems"].append("%d층 %d틱: 유닛 %d의 좌표가 숫자가 아님" % [run.floor_no, ticks, u.id])
 					broken = true
-				elif u.x < 0.0 or u.x > float(b["fieldW"]) or u.y < 0.0 or u.y > float(b["fieldH"]):
+				elif u.x < 0.0 or u.x > float(run.battle.fw) or u.y < 0.0 or u.y > float(run.battle.fh):
 					out["problems"].append("%d층 %d틱: 유닛 %d가 전장 밖으로 나감" % [run.floor_no, ticks, u.id])
 					broken = true
 		if broken:

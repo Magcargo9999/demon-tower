@@ -1956,7 +1956,7 @@ func _target_at(pos: Vector2) -> Vector2i:
 		if bench_rect(s).has_point(pos):
 			return Vector2i(-1, s)
 	var cell := Arena.cell_at(pos)
-	return cell if Run.can_place(cell.x, cell.y) else Vector2i(-2, -2)
+	return cell if run.can_place(cell.x, cell.y) else Vector2i(-2, -2)
 
 
 ## 화면 좌표의 칸에 서 있는 적 번호(없으면 -1).
@@ -2009,6 +2009,8 @@ func _on_arena_input(event: InputEvent) -> void:
 			_ghost.queue_redraw()
 			_arena.queue_redraw()
 			_update_drag_tip(event.position)
+		else:
+			_terrain_tip(event.position)
 		if changed:
 			_build_strip()
 			if _dragging:
@@ -2154,6 +2156,8 @@ func _process(delta: float) -> void:
 				_acc = minf(_acc, tick_len)
 				break
 		_update_battle_hud()
+		if not run.terrain.is_empty():
+			_drag_layer.queue_redraw()
 		if not _warns.is_empty():
 			var k: float = minf(delta, 0.1) * SPEEDS[speed_idx] * debug_speed
 			for w in _warns:
@@ -2570,10 +2574,9 @@ func _drag_info() -> Dictionary:
 		tower = true
 	var reach := float(info["range"]) + (float(Data.balance()["installs"]["types"]["tower"]["rangeAdd"]) if tower else 0.0)
 	var me := Vector2(cell.x + 0.5, cell.y + 0.5)
-	var b: Dictionary = Data.balance()["battle"]
 	var tiles: Array[Vector2i] = []
-	for c in int(b["fieldW"]):
-		for r in int(b["fieldH"]):
+	for c in run.field_w():
+		for r in run.field_h():
 			if Vector2(c + 0.5, r + 0.5).distance_to(me) <= reach + 0.01 and Vector2i(c, r) != cell:
 				tiles.append(Vector2i(c, r))
 	var foes: Array[int] = []
@@ -2589,7 +2592,7 @@ func _drag_info() -> Dictionary:
 			near = i
 	# 스킬 칸: 가장 가까운 적 쪽으로(적이 없으면 앞쪽으로)
 	var sk: Dictionary = info["skill"]
-	var aim := Vector2i(mini(cell.x + maxi(1, roundi(reach)), int(b["fieldW"]) - 1), cell.y)
+	var aim := Vector2i(mini(cell.x + maxi(1, roundi(reach)), run.field_w() - 1), cell.y)
 	if near >= 0:
 		aim = Vector2i(int(floor(float(run.enemies[near]["x"]))), int(floor(float(run.enemies[near]["y"]))))
 	var skill: Array[Vector2i] = []
@@ -2608,14 +2611,15 @@ func _drag_info() -> Dictionary:
 				skill.append(Vector2i(aim.x, aim.y + 1))
 				skill.append(Vector2i(aim.x + 1, aim.y + 1))
 			if sk.has("row"):
-				for c in range(cell.x + 1, int(b["fieldW"])):
+				for c in range(cell.x + 1, run.field_w()):
 					if not skill.has(Vector2i(c, aim.y)):
 						skill.append(Vector2i(c, aim.y))
-	skill = skill.filter(func(v: Vector2i) -> bool: return v.x >= 0 and v.y >= 0 and v.x < int(b["fieldW"]) and v.y < int(b["fieldH"]))
+	skill = skill.filter(func(v: Vector2i) -> bool: return v.x >= 0 and v.y >= 0 and v.x < run.field_w() and v.y < run.field_h())
 	return {"tiles": tiles, "skill": skill, "foes": foes, "tower": tower}
 
 
 func _draw_drag() -> void:
+	_draw_terrain()
 	_draw_warns()
 	_draw_syn_marks()
 	var d := _drag_info()
@@ -2672,26 +2676,61 @@ func _place_drop_ghost(on: bool) -> void:
 	_drop_ghost.position = Arena.to_screen(cell.x + 0.5, cell.y + 0.5) - Vector2(float(info["footX"]), th - pad) * k
 
 
+## 지형 칸 임시 표시(그림이 들어오기 전): 종류별 색 칸 + 글자 한 자. 무너지는 바닥은 남은 초.
+const TERRAIN_TINT := {
+	"high": Color("ecd08f"), "spikes": Color("d9604c"), "cover": Color("8a7d6a"), "float": Color("9fd8e8"),
+	"pool": Color("b0743c"), "scale": Color("c8a25a"), "elevator": Color("b48ce0"), "vent": Color("cfe6ee"),
+	"dark": Color("1a1420"), "rotor": Color("e08f4a"), "crumble": Color("7a6450"),
+}
+
+
+func _draw_terrain() -> void:
+	if run == null or run.terrain.is_empty() or not (run.phase in ["deploy", "battle"]):
+		return
+	var live: Object = run.battle.terrain if run.phase == "battle" and run.battle != null else null
+	var font := T.FONT_TITLE
+	for e: Dictionary in run.terrain:
+		var v := Vector2i(int(e["c"]), int(e["r"]))
+		var kind := str(e["k"])
+		var col: Color = TERRAIN_TINT.get(kind, T.BONE)
+		var poly := _tile_poly(v)
+		var fallen: bool = live != null and live.fallen.has(v)
+		var raised: bool = kind == "float" and live != null and live.float_left() > float(Data.balance()["terrain"]["float"]["everySec"]) - float(Data.balance()["terrain"]["float"]["upSec"])
+		var a := 0.55 if kind in ["dark", "cover"] or fallen else (0.42 if raised else 0.22)
+		_drag_layer.draw_colored_polygon(poly, Color(Color("0b0908") if fallen else col, a))
+		poly.append(poly[0])
+		_drag_layer.draw_polyline(poly, Color(col, 0.7), 1.5, true)
+		var mid := Arena.to_screen(v.x + 0.5, v.y + 0.5)
+		var glyph := Data.t("terrain.%s.mark" % kind)
+		if kind == "crumble" and not fallen:
+			var left: float = live.crumble_left(v) if live != null else float(e["sec"])
+			glyph = str(ceili(left))
+		elif kind == "vent":
+			glyph = "→" if int(e["dx"]) > 0 else ("←" if int(e["dx"]) < 0 else ("↓" if int(e["dy"]) > 0 else "↑"))
+		var w := font.get_string_size(glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+		_drag_layer.draw_string(font, mid + Vector2(-w * 0.5, 6), glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(T.BONE, 0.85))
+
+
 ## 보스 기믹 예고: 칠해질 칸이 붉게 깜빡이며 차오른다. 마감 벨은 전장 전체.
 func _draw_warns() -> void:
 	if run == null or run.phase != "battle":
 		_warns.clear()
 		return
-	var b: Dictionary = Data.balance()["battle"]
 	for w in _warns:
 		var k := 1.0 - float(w["t"]) / maxf(0.01, float(w["sec"]))
 		var a := 0.18 + 0.32 * k + 0.1 * sin(float(w["t"]) * 18.0)
 		var cells: Array = w["cells"]
 		if w["kind"] == "close":
 			cells = []
-			for c in int(b["fieldW"]):
-				for r in int(b["fieldH"]):
+			for c in run.field_w():
+				for r in run.field_h():
 					cells.append([c, r])
+		var wc: Color = TERRAIN_TINT.get(str(w["kind"]), T.BLOOD_BRIGHT) if str(w["kind"]) in ["float", "scale", "vent", "rotor", "crumble"] else T.BLOOD_BRIGHT
 		for cell: Array in cells:
 			var poly := _tile_poly(Vector2i(int(cell[0]), int(cell[1])))
-			_drag_layer.draw_colored_polygon(poly, Color(T.BLOOD_BRIGHT, a))
+			_drag_layer.draw_colored_polygon(poly, Color(wc, a))
 			poly.append(poly[0])
-			_drag_layer.draw_polyline(poly, Color(T.BLOOD_BRIGHT, 0.5 + 0.4 * k), 1.5, true)
+			_drag_layer.draw_polyline(poly, Color(wc, 0.5 + 0.4 * k), 1.5, true)
 
 
 func _tile_poly(v: Vector2i) -> PackedVector2Array:
@@ -2714,6 +2753,21 @@ func _update_drag_tip(at: Vector2) -> void:
 	if tower_left and not d["tower"] and float(Data.balance()["units"][type]["range"]) > 1.5:
 		txt += Data.t("drag.tower")
 	_drag_tip.text = " " + txt + " "
+	_drag_tip.size = _drag_tip.get_minimum_size()
+	_drag_tip.position = at + Vector2(28, 10)
+
+
+## 지형 칸 위에 커서: 이름과 하는 일 한 줄.
+func _terrain_tip(at: Vector2) -> void:
+	var cell := Arena.cell_at(at)
+	var hit := {}
+	for e: Dictionary in run.terrain:
+		if int(e["c"]) == cell.x and int(e["r"]) == cell.y:
+			hit = e
+	_drag_tip.visible = not hit.is_empty()
+	if hit.is_empty():
+		return
+	_drag_tip.text = " %s · %s " % [Data.t("terrain.%s.name" % hit["k"]), Data.t("terrain.%s.desc" % hit["k"])]
 	_drag_tip.size = _drag_tip.get_minimum_size()
 	_drag_tip.position = at + Vector2(28, 10)
 
@@ -2746,9 +2800,8 @@ func _build_clue(col: VBoxContainer) -> void:
 
 ## 4×6 작은 지도: 내 진영 칸마다 받은 피해(진할수록 많이), 가장 많이 맞은 칸은 테두리.
 func _draw_heat(grid: Control) -> void:
-	var b: Dictionary = Data.balance()["battle"]
-	var cols := int(b["deployCols"])
-	var rows := int(b["fieldH"])
+	var cols := run.deploy_cols()
+	var rows := run.field_h()
 	var top := 1
 	for k: String in _clue_heat:
 		top = maxi(top, int(_clue_heat[k]))
@@ -2835,6 +2888,27 @@ func _battle_fx(e: Dictionary) -> void:
 			_arena._text(_arena._unit_screen(bt.units[e["id"]]) - Vector2(0, 60), Data.t("fx.blast"), Color(1.0, 0.55, 0.2), 18, 0.9, true)
 			_arena.shake(0.2)
 			_sfx.play("blast")
+		"spike":
+			_arena._text(_arena._unit_screen(bt.units[e["id"]]) - Vector2(0, 46), str(e["dmg"]), T.BLOOD_BRIGHT, 12, 0.5)
+		"douse":
+			_arena._text(_arena._unit_screen(bt.units[e["id"]]) - Vector2(0, 80), Data.t("fx.douse"), Color("9fd8e8"), 13, 0.7)
+		"elevator":
+			_arena._text(_arena._unit_screen(bt.units[e["id"]]) - Vector2(0, 92), Data.t("fx.elevator"), Color("b48ce0"), 14, 0.8)
+			_sfx.play("dodge")
+		"terrain":
+			var tk := str(e["kind"])
+			var spot := Arena.PIVOT - Vector2(0, 110)
+			var cs: Array = e.get("cells", [])
+			if not cs.is_empty():
+				spot = Arena.to_screen(float(cs[0][0]) + 0.5, float(cs[0][1]) + 0.5) - Vector2(0, 40)
+			if tk == "rotate":
+				spot = Arena.to_screen(float(e["c"]) + 0.5, float(e["r"]) + 0.5) - Vector2(0, 40)
+			if tk == "scale" and int(e["tip"]) < 0:
+				return
+			_arena._text(spot, Data.t("fx.terrain.%s" % tk), TERRAIN_TINT.get({"wind": "vent", "rotate": "rotor"}.get(tk, tk), T.BONE), 16, 0.9, true)
+			_sfx.play("blast" if tk == "crumble" else ("stun" if tk == "scale" else "dodge"))
+			if tk == "crumble":
+				_arena.shake(0.2)
 		"dodge":
 			_arena._text(_arena._unit_screen(bt.units[e["id"]]) - Vector2(0, 92), Data.t("fx.dodge"), T.BONE_DIM, 12, 0.6)
 			_sfx.play("dodge")
