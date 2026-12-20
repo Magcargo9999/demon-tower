@@ -16,9 +16,9 @@ const FOG_SHADER := preload("res://src/ui/shaders/fog.gdshader")
 
 const TW := 80.0           # 타일 가로
 const TH := 40.0           # 타일 세로
-const ORIGIN := Vector2(472, 150)  # 전장 (0,0)의 화면 좌표. 왼쪽 버튼과 오른쪽 기둥 사이에 들어간다(와이어프레임 v0.3)
+const ORIGIN := Vector2(472, 174)  # 전장 (0,0)의 화면 좌표. 정비 탭 줄(y 80~118) 아래로 24px 내림(v.0.16)
 const BODY := 24.0         # 유닛 몸통 중심의 높이(끌어 놓기 판정용)
-const PIVOT := Vector2(592, 330)   # 전장 가운데(확대·흔들림의 중심)
+const PIVOT := Vector2(592, 354)   # 전장 가운데(확대·흔들림의 중심)
 const MAX_LIGHTS := 8
 const TORCH_COL := Vector3(1.0, 0.56, 0.24)
 

@@ -13,7 +13,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "assets/processed/bg")
 S = 2                      # 배율
 W, H = 1280 * S, 720 * S
-ORIGIN = np.array([472.0, 150.0])
+ORIGIN = np.array([472.0, 174.0])
 FW, FH = 12, 6
 rng = np.random.default_rng(72)
 
