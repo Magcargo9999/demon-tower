@@ -3,47 +3,192 @@
   "slots": 3,
   "eyeMatch": 1.5,
   "materials": {
-    "m1": {"pip": 1, "hp": 0.15},
-    "m2": {"pip": 2, "haste": 0.15},
-    "m3": {"pip": 3, "range": 0.5, "area": 0.10},
-    "m4": {"pip": 4, "def": 15, "res": 15},
-    "m5": {"pip": 5, "cdr": 0.10},
-    "m6": {"pip": 6, "atk": 0.15}
+    "m1": {
+      "pip": 1,
+      "hp": 0.15
+    },
+    "m2": {
+      "pip": 2,
+      "haste": 0.15
+    },
+    "m3": {
+      "pip": 3,
+      "range": 0.5,
+      "area": 0.1
+    },
+    "m4": {
+      "pip": 4,
+      "def": 15,
+      "res": 15
+    },
+    "m5": {
+      "pip": 5,
+      "cdr": 0.1
+    },
+    "m6": {
+      "pip": 6,
+      "atk": 0.15
+    }
   },
   "items": {
-    "c11": {"hp": 0.40, "tauntStart": 2.0},
-    "c22": {"extraEvery": 3},
-    "c33": {"range": 1.5, "rangeNearInstall": 1.0},
-    "c44": {"cut": 0.25, "adjShield": 0.10, "adjShieldEvery": 8.0},
-    "c55": {"cdr": 0.30},
-    "c66": {"execBelow": 0.30, "execMult": 2.0},
-    "c12": {"steal": 0.20},
-    "c13": {"auraHp": 0.15, "auraR": 2.0},
-    "c14": {"reflect": 0.15},
-    "c15": {"chargeStart": 2.0, "chargeStun": 1.0},
-    "c16": {"splash": 0.5, "splashR": 1.0},
-    "c23": {"mark": 0.10, "markSec": 4.0},
-    "c24": {"killGold": 1},
-    "c25": {"stealthStart": 3.0, "restealth": 1.5},
-    "c26": {"burnSec": 2.0, "burnMult": 0.25},
-    "c34": {"installHp": 0.5, "repair": 0.02},
-    "c35": {"buffMult": 0.20, "buffSec": 2.0},
-    "c36": {"resShred": 20, "resShredSec": 4.0},
-    "c45": {"summonAdd": 1},
-    "c46": {"deathEssence": 1, "deathAtk": 0.10},
-    "c56": {"skillDmg": 0.25, "wildPip": true}
+    "c11": {
+      "hp": 0.4,
+      "tauntStart": 2.0
+    },
+    "c22": {
+      "extraEvery": 3
+    },
+    "c33": {
+      "range": 1.5,
+      "rangeNearInstall": 1.0
+    },
+    "c44": {
+      "cut": 0.25,
+      "adjShield": 0.1,
+      "adjShieldEvery": 8.0
+    },
+    "c55": {
+      "cdr": 0.3
+    },
+    "c66": {
+      "execBelow": 0.3,
+      "execMult": 2.0
+    },
+    "c12": {
+      "steal": 0.2
+    },
+    "c13": {
+      "auraHp": 0.15,
+      "auraR": 2.0
+    },
+    "c14": {
+      "reflect": 0.15
+    },
+    "c15": {
+      "chargeStart": 2.0,
+      "chargeStun": 1.0
+    },
+    "c16": {
+      "splash": 0.5,
+      "splashR": 1.0
+    },
+    "c23": {
+      "mark": 0.1,
+      "markSec": 4.0
+    },
+    "c24": {
+      "killGold": 1
+    },
+    "c25": {
+      "stealthStart": 3.0,
+      "restealth": 1.5
+    },
+    "c26": {
+      "burnSec": 2.0,
+      "burnMult": 0.25
+    },
+    "c34": {
+      "installHp": 0.5,
+      "repair": 0.02
+    },
+    "c35": {
+      "buffMult": 0.2,
+      "buffSec": 2.0
+    },
+    "c36": {
+      "resShred": 20,
+      "resShredSec": 4.0
+    },
+    "c45": {
+      "summonAdd": 1
+    },
+    "c46": {
+      "deathEssence": 1,
+      "deathAtk": 0.1
+    },
+    "c56": {
+      "skillDmg": 0.25,
+      "wildPip": true
+    }
   },
   "consumables": {
-    "holy": {"kind": "battle", "revive": 1},
-    "smoke": {"kind": "battle", "stealthAll": 3.0},
-    "release": {"kind": "battle", "noSeize": true},
-    "chip": {"kind": "battle", "rollAdd": 1}
+    "holy": {
+      "kind": "battle",
+      "revive": 1,
+      "hpRatio": 0.5,
+      "rarity": 1
+    },
+    "smoke": {
+      "kind": "battle",
+      "stealthAll": 3.0,
+      "rarity": 0
+    },
+    "release": {
+      "kind": "battle",
+      "noSeize": true,
+      "rarity": 0
+    },
+    "chip": {
+      "kind": "battle",
+      "rollAdd": 1,
+      "rarity": 0
+    },
+    "lead": {
+      "kind": "yacht",
+      "rarity": 0,
+      "use": "die",
+      "nudge": 1
+    },
+    "plus": {
+      "kind": "yacht",
+      "rarity": 0,
+      "use": "now",
+      "rollAdd": 1
+    },
+    "mirror": {
+      "kind": "yacht",
+      "rarity": 0,
+      "use": "passive",
+      "refund": 0.5
+    },
+    "blood": {
+      "kind": "yacht",
+      "rarity": 0,
+      "use": "now",
+      "rollAdd": 1,
+      "sacrifice": true
+    },
+    "brand": {
+      "kind": "yacht",
+      "rarity": 1,
+      "use": "brand"
+    },
+    "twoface": {
+      "kind": "yacht",
+      "rarity": 1,
+      "use": "die",
+      "twoface": true
+    },
+    "hand": {
+      "kind": "yacht",
+      "rarity": 1,
+      "use": "set"
+    }
   },
   "carry": 3,
   "loot": {
     "_note": "층 보상(승리 때만 3장 중 1). 유닛 없음. ♣ 함정·설치물 / ♦ 장비·소모품 / ♥ 퍽.",
     "offer": 3,
-    "suits": {"club": 0.40, "diamond": 0.45, "heart": 0.15},
-    "diamond": {"material": 0.60, "consumable": 0.35, "item": 0.05}
-  }
+    "suits": {
+      "club": 0.4,
+      "diamond": 0.45,
+      "heart": 0.15
+    },
+    "diamond": {
+      "material": 0.6,
+      "consumable": 0.35,
+      "item": 0.05
+    }
+  },
+  "_consumableNote": "소모품 보유 3칸 공유. battle = 정비에서 골라 두면 다음 전투 시작 때 씀. yacht = 요트 화면에서 씀(밸런스 원본 '요트아이템' 6종 + 도박사의 손 안). rarity 0 일반, 1 희귀."
 }

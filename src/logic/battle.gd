@@ -52,6 +52,7 @@ class Unit:
 	var respawn := 0.0  # 부활까지 남은 초
 	var deaths := 0
 	var kills := 0
+	var saw := 0  # 2칸 안에서 본 아군 쓰러짐(무덤 해골 변이 조건)
 	var pip := 0  # 주사위 눈(적은 0)
 	var fx := {}  # 눈 → 효과 배율(편성 족보까지 반영)
 	var skill: Dictionary = {}  # 고유 스킬 정의(kind: charge, spear, fire)
@@ -143,7 +144,11 @@ var altar_essence := 0  # 피의 제단에서 나온 정수
 var gold_bonus := 0  # 처치 골드(칩 방패·칩 삼키는 고블린)
 var essence_bonus := 0  # 제물 단도
 var chip_gain := {}  # 아군 유닛 순번 → 이 판 처치(칩 삼키는 고블린 누적용)
-var _fallen: Array[Vector2] = []  # 쓰러진 자리(무덤 해골)
+var _fallen: Array[Vector2] = []
+var holy_left := 0  # 소모품 성수병: 판당 첫 쓰러짐 한 번 일으킴
+var no_seize := false  # 소모품 압류 해제 증서: 이 판 압류 구역 없음
+var roll_bonus := 0  # 소모품 하우스 칩: 이기면 요트 굴림 +1
+var _tar_cd := {}  # 타르 칸 번호 → 다시 불붙기까지 남은 초  # 쓰러진 자리(무덤 해골)
 var _trap_seen := {}  # 함정마다 적이 밟을지 한 번만 정한다
 var zones: Array[Dictionary] = []  # 화염 장판 {x, y, r, t, dps, src, team}
 var lineage := {}  # 시너지 키(혈통·역할군) → 켜진 단계(2·3·4). 시너지가 꺼져 있으면 비어 있다
@@ -243,6 +248,7 @@ func _init(battle_seed: int, allies: Array, enemies: Array, inst: Array = [], st
 		_spawn(0, u)
 	for u: Dictionary in enemies:
 		_spawn(1, u)
+	_spawn_blocks()
 	_start_synergy()
 	_start_gear()
 
@@ -1010,6 +1016,11 @@ func _clamp_to_field(u: Unit) -> void:
 
 func _kill(t: Unit, by: Unit) -> void:
 	var b: Dictionary = Data.balance()["battle"]
+	if holy_left > 0 and t.team == 0 and not t.minion and not t.structure:  # 성수병
+		holy_left -= 1
+		t.hp = maxi(1, roundi(t.max_hp * float(Gear.data()["consumables"]["holy"].get("hpRatio", 0.5))))
+		events.append({"type": "revive", "id": t.id})
+		return
 	if t.revive_left > 0:  # 혈통 해골 2: 첫 쓰러짐에 한 번 일어난다
 		t.revive_left -= 1
 		t.hp = maxi(1, roundi(t.max_hp * _lin("skeleton", 2, "revive", 0.2)))
@@ -1107,6 +1118,8 @@ func _deal(src: Unit, t: Unit, raw: float, skill: bool, kind: String = "hit") ->
 	if t.mark_t > 0.0:  # 사냥 표식
 		taken += t.mark_amp
 	taken -= float(t.gx.get("cut", 0.0))  # 성채 방패
+	if kind == "hit":
+		taken -= 1.0 - _cage_cut(t, src)  # 철창 방벽 옆
 	if kind != "burn" and src.gx.has("execBelow") and float(t.hp) < float(t.max_hp) * float(src.gx["execBelow"]):  # 처형 칼날
 		raw *= float(src.gx["execMult"])
 	if t.team == 1 and (t.stun > 0.0 or t.rooted > 0.0):  # 통제 4: 묶인 적은 더 아프다
@@ -1599,6 +1612,7 @@ func step() -> void:
 			if e.alive and e.team != int(z["team"]) and Vector2(e.x, e.y).distance_to(Vector2(z["x"], z["y"])) <= float(z["r"]):
 				_burn(units[int(z["src"])], e, 0.5, float(z["dps"]))
 	zones = zones.filter(func(z: Dictionary) -> bool: return float(z["t"]) > 0.0)
+	_tar_step(dt)
 	if boss_no > 0:
 		_boss_step(dt)
 
@@ -1970,6 +1984,10 @@ func _on_kill(t: Unit, by: Unit) -> void:
 		if by.skill.has("killHeal"):
 			by.hp = mini(by.max_hp, by.hp + roundi(by.max_hp * float(by.skill["killHeal"])))
 	if t.team == 0 and not t.minion:
+		var sr := float(Data.balance()["mutations"]["skeleton_grave"].get("sawRadius", 2))
+		for a in units:
+			if a != t and a.alive and a.team == 0 and not a.minion and _dist(a, t) <= sr:
+				a.saw += 1
 		if t.gx.has("deathEssence"):
 			essence_bonus += int(t.gx["deathEssence"])
 			for a in units:
@@ -2020,3 +2038,86 @@ func digest() -> String:
 	for u in units:
 		parts.append("%d,%.4f,%.4f" % [u.hp, u.x, u.y])
 	return "%d|%s|%d:%d|%s" % [tick, result, score[0], score[1], ";".join(parts)]
+
+
+# ---------------------------------------------------------------- 서커스 설치물·전투 소모품
+
+## 막기 설치물(돌벽·철창 방벽)은 아군 편 구조물 유닛으로 세운다. 적이 부술 수 있고, 말파스가 있으면 체력 2배.
+func _spawn_blocks() -> void:
+	var fort := 1.0
+	for u in units:
+		if u.team == 0 and u.engine.get("kind", "") == "fort":
+			fort = float(u.engine.get("installHp", 1.0))
+	for i in installs:
+		var d: Dictionary = Data.balance()["installs"]["types"].get(i["type"], {})
+		if str(d.get("kind", "")) != "block":
+			continue
+		var unit_type := str(d.get("unit", i["type"]))
+		_spawn(0, {"type": unit_type, "x": float(i["c"]) + 0.5, "y": float(i["r"]) + 0.5, "hpMul": fort})
+		units[-1].soul = true
+		i["unit"] = units[-1].id
+
+
+## 철창 방벽 옆(1칸)에 선 아군은 원거리 피해를 덜 받는다.
+func _cage_cut(t: Unit, src: Unit) -> float:
+	if t.team != 0 or src.attack_range < 1.5:
+		return 1.0
+	for i in installs:
+		if i["type"] != "cage" or not i.has("unit") or not units[int(i["unit"])].alive:
+			continue
+		if Vector2(t.x, t.y).distance_to(Vector2(float(i["c"]) + 0.5, float(i["r"]) + 0.5)) <= 1.3:
+			return 1.0 - float(Data.balance()["installs"]["types"]["cage"].get("rangedCut", 0.5))
+	return 1.0
+
+
+## 타르 웅덩이: 위의 적은 느려지고, 불붙은 적이 올라서면 불바다(아몬이 있으면 더 길고 세게).
+func _tar_step(dt: float) -> void:
+	var td: Dictionary = Data.balance()["installs"]["types"].get("tar", {})
+	if td.is_empty():
+		return
+	var amon := _alive_engine(0, "spread")
+	for k in installs.size():
+		var i := installs[k]
+		if i["type"] != "tar":
+			continue
+		_tar_cd[k] = maxf(0.0, float(_tar_cd.get(k, 0.0)) - dt)
+		var center := Vector2(float(i["c"]) + 0.5, float(i["r"]) + 0.5)
+		for e in units:
+			if not e.alive or e.team != 1 or e.structure or Vector2(e.x, e.y).distance_to(center) > 0.7:
+				continue
+			e.slow = maxf(e.slow, 0.3)
+			e.slow_mul = minf(e.slow_mul if e.slow > 0.3 else 1.0, 1.0 - float(td.get("slow", 0.4)))
+			if e.burn > 0.0 and float(_tar_cd[k]) <= 0.0:
+				var src: Unit = amon if amon != null else _first_ally()
+				if src == null:
+					continue
+				var sec := float(amon.engine["tarSec"]) if amon != null else float(td.get("fireSec", 2.0))
+				var dps := src.atk * float(amon.engine["tarDps"]) if amon != null else float(td.get("fireDps", 20.0))
+				zones.append({"x": center.x, "y": center.y, "r": float(td.get("fireR", 1.2)), "t": sec, "dps": dps, "src": src.id, "team": 0})
+				events.append({"type": "blast", "id": e.id, "x": center.x, "y": center.y, "r": float(td.get("fireR", 1.2))})
+				_tar_cd[k] = sec + float(td.get("relight", 4.0))
+
+
+func _first_ally() -> Unit:
+	for u in units:
+		if u.team == 0 and u.alive and not u.structure:
+			return u
+	return null
+
+
+## 전투 소모품을 이 판에 쓴다(정비에서 골라 둔 것). ids: ["holy", "smoke", "release", "chip"]
+func use_items(ids: Array) -> void:
+	var cd: Dictionary = Gear.data()["consumables"]
+	for id in ids:
+		var d: Dictionary = cd.get(str(id), {})
+		if d.has("revive"):
+			holy_left += int(d["revive"])
+		if d.has("stealthAll"):
+			for u in units:
+				if u.team == 0 and u.alive and not u.structure:
+					u.stealth = maxf(u.stealth, float(d["stealthAll"]))
+		if d.get("noSeize", false):
+			no_seize = true
+		if d.has("rollAdd"):
+			roll_bonus += int(d["rollAdd"])
+		events.append({"type": "item", "id": str(id)})

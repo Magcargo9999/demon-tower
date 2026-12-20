@@ -9,6 +9,8 @@ const Battle := preload("res://src/logic/battle.gd")
 const Data := preload("res://src/data.gd")
 const Pips := preload("res://src/logic/pips.gd")
 const Yacht := preload("res://src/logic/yacht.gd")
+const Gear := preload("res://src/logic/gear.gd")
+const Cards := preload("res://src/logic/cards.gd")
 
 var seed_value: int
 var floor_no := 1
@@ -44,9 +46,22 @@ var essence_bought := 0  # 이번 층 상점에서 산 정수 수
 var last_stats := {}  # 지난 전투의 배치 단서 {heat: {"c,r": 받은 피해}, hot: [c, r], hotTaken, top, topDealt, topKills}
 var last_demon := ""  # 마지막으로 부른 72악마(화면 연출용)
 var pins: Array[String] = []  # 핑 찍은 72악마(최대 3, HUD 핑 줄에 뜬다)
+var gear_bag: Array[String] = []  # 아직 붙이지 않은 ♦ 장비(재료 m1~m6, 완성 cAB)
+var items: Array[String] = []  # 소모품(전투·요트 공유 3칸)
+var armed: Array[String] = []  # 다음 전투에 쓰려고 골라 둔 전투 소모품(items 안의 것)
+var opened: Array[Dictionary] = []  # 막 깐 카드(화면이 보여 주고 비운다)
+var pending_packs: Array[String] = []  # 받았지만 아직 안 깐 무료 팩(시작 팩, 간부 금고 팩)
+var packs_bought := 0  # 이번 층에 산 상점 팩 수
+var pity := 0  # 에픽 없이 깐 팩 수(상점 + 금고)
+var golden_chip := false  # 요트 족보가 나오면 다음 팩 에픽 확정
+var bans: Array[String] = []  # 메인 화면에서 금지한 카드(이번 런 뽑기에서 뺌)
+var meta_pins: Array[String] = []  # 메인 화면에서 고정한 카드(1~10층 안 팩에 한 번씩 나옴)
+var setup := {}  # 메인 화면(VIP 테이블)에서 받은 런 설정 {perks, bans, pins}
+var yacht_used: Array[String] = []  # 이번 요트에서 쓴 아이템(같은 판 두 번 금지용 기록)
+var yacht_mirror := false  # 거울 동전: 잭팟이 0배면 건 돈 절반 환급
 
 
-func _init(run_seed: int) -> void:
+func _init(run_seed: int, run_setup: Dictionary = {}) -> void:
 	seed_value = run_seed & Rng.MASK
 	var r: Dictionary = Data.balance()["run"]
 	lives = int(r["lives"])
@@ -55,13 +70,23 @@ func _init(run_seed: int) -> void:
 		var cell: Array = r["startCells"][i]
 		roster.append(_unit(r["startUnits"][i], 1 + roll.int_below(6), int(cell[0]), int(cell[1])))
 		roster[-1]["soul"] = true  # 시작 3마리는 계약을 맺은 채 온다
+	_apply_setup(run_setup)
 	enemies = Battle.roll_enemies(_floor_seed(), floor_no)
 	_roll_shop()
+	# 시작 팩(무료, 그중 하나는 에픽 보장). 첫 정비 화면이 깐다(open_pending).
+	var st: Dictionary = Data.balance()["packs"]["start"]
+	for k in int(st["count"]):
+		pending_packs.append("start_epic" if k < int(st["epic"]) else "start")
 	_save_layout()
 
 
 static func _unit(type: String, pip: int, c: int, r: int) -> Dictionary:
-	return {"type": type, "pip": pip, "boost": 0, "pip2": 0, "boost2": 0, "soul": false, "intel": int(Data.balance()["units"][type]["int"]), "c": c, "r": r}
+	var u := {"type": type, "pip": pip, "boost": 0, "pip2": 0, "boost2": 0, "soul": false, "intel": int(Data.balance()["units"][type]["int"]), "c": c, "r": r, "gear": []}
+	var d: Dictionary = Data.balance()["units"][type]
+	if d.get("epic", false):  # 에픽: 낙인 눈은 정해져 있고 둘째 칸이 있다
+		u["pip"] = int(d.get("pip", pip))
+		u["pip2"] = pip if int(d.get("pip", 0)) != pip else (pip % 6) + 1
+	return u
 
 
 func _floor_seed() -> int:
@@ -132,10 +157,16 @@ func start_battle() -> bool:
 		var u := roster[i]
 		if u["c"] >= 0:
 			battle_ids.append(allies.size())
-			allies.append({"type": u["type"], "pip": u["pip"], "boost": u["boost"], "pip2": u["pip2"], "boost2": u["boost2"], "pip3": int(u.get("pip3", 0)), "intel": u["intel"], "soul": u["soul"], "x": u["c"] + 0.5, "y": u["r"] + 0.5, "crown": i == crown})
+			allies.append({"type": u["type"], "pip": u["pip"], "boost": u["boost"], "pip2": u["pip2"], "boost2": u["boost2"], "pip3": int(u.get("pip3", 0)), "intel": u["intel"], "soul": u["soul"], "x": u["c"] + 0.5, "y": u["r"] + 0.5, "crown": i == crown,
+				"gear": u.get("gear", []), "chips": int(u.get("chips", 0))})
 		else:
 			battle_ids.append(-1)
 	battle = Battle.new(_floor_seed(), allies, enemies, installs, int(Data.balance()["perks"]["straight3Len"]) if has_perk("straight3") else 0)
+	if not armed.is_empty():  # 골라 둔 전투 소모품을 쓴다
+		battle.use_items(armed)
+		for id in armed:
+			items.erase(id)
+		armed.clear()
 	map_intro = {}
 	phase = "battle"
 	return true
@@ -173,6 +204,9 @@ func tick() -> void:
 		if bid >= 0:
 			roster[i]["fights"] = int(roster[i].get("fights", 0)) + 1
 			roster[i]["kills"] = int(roster[i].get("kills", 0)) + battle.units[bid].kills
+			roster[i]["saw"] = int(roster[i].get("saw", 0)) + battle.units[bid].saw
+			if battle.chip_gain.has(bid):  # 칩 삼키는 고블린: 런 끝까지 공격력 누적
+				roster[i]["chips"] = int(roster[i].get("chips", 0)) + int(battle.chip_gain[bid])
 	# 쓰러진 결사 유닛은 런에서 사라진다.
 	last_lost.clear()
 	for i in range(roster.size() - 1, -1, -1):
@@ -190,16 +224,16 @@ func tick() -> void:
 			last_boss = int(r["bossGold"])
 			last_gold += last_boss
 			essence += int(r["bossEssence"])
+	last_gold += battle.gold_bonus  # 처치 골드(칩 방패·칩 삼키는 고블린)
 	gold += last_gold
-	last_altar = battle.altar_essence
+	last_altar = battle.altar_essence + battle.essence_bonus
 	essence += last_altar
-	# 층을 마치면 하급 유닛 3택 1(유닛이 3종뿐이라 지금은 같은 것이 겹쳐 나올 수 있다).
+	# 이기면 전리품 카드 3장 중 1(♣ 설치물 / ♦ 장비·소모품 / ♥ 퍽, 유닛 없음). 지면 없다.
 	choices.clear()
-	if lives > 0:
-		var types: Array = Battle.lesser_types()
+	if lives > 0 and win:
 		var roll := Rng.new(Rng.mix(_floor_seed(), 0x91f7))
-		for i in int(r["rewardChoices"]):
-			choices.append({"type": types[roll.int_below(types.size())], "pip": 1 + roll.int_below(6)})
+		for c: Dictionary in Cards.loot(roll, int(Gear.data()["loot"]["offer"]), perks, bans):
+			choices.append(c)
 	if lives <= 0:
 		phase = "over"
 	elif floor_no >= int(r["floors"]):
@@ -295,7 +329,7 @@ func yacht_rolls() -> int:
 	if battle == null or battle.result == "":
 		return 0
 	var key := "wipe" if battle.wipe else battle.result
-	return int(Data.balance()["yachtRolls"][key])
+	return int(Data.balance()["yachtRolls"][key]) + (battle.roll_bonus if battle.result == "win" else 0)
 
 
 # ---------------------------------------------------------------- 승급
@@ -304,21 +338,69 @@ func yacht_rolls() -> int:
 func can_merge(a: int, b: int) -> bool:
 	if phase != "deploy" or a == b or a < 0 or b < 0 or a >= roster.size() or b >= roster.size():
 		return false
-	var ta: String = roster[a]["type"]
-	return ta == roster[b]["type"] and Data.balance()["units"][ta].has("next")
+	return merge_result(str(roster[a]["type"]), str(roster[b]["type"])) != ""
+
+
+## 두 종류를 합치면 나오는 일반 결과(변이 선택지는 merge_options). 못 합치면 "".
+## 같은 종류 → next. 데블고블린 조합식(서로 다른 계통 중급). 변이 중급 + 같은 계통(같은 next) 일반 중급·변이 → 상급.
+static func merge_result(ta: String, tb: String) -> String:
+	var u: Dictionary = Data.balance()["units"]
+	var mu: Dictionary = Data.balance()["mutations"]
+	if ta == tb and u[ta].has("next") and not u[ta].get("epic", false):
+		return str(u[ta]["next"])
+	for m: String in mu:
+		if mu[m] is Dictionary and mu[m].has("recipe"):
+			var rc: Array = mu[m]["recipe"]
+			if (rc[0] == ta and rc[1] == tb) or (rc[0] == tb and rc[1] == ta):
+				return m
+	var up: Dictionary = mu.get("upgrade", {})
+	for pair in [[ta, tb], [tb, ta]]:
+		var m: String = pair[0]
+		var o: String = pair[1]
+		if up.has(m):
+			var target := str(up[m])
+			if o == m or str(u[o].get("next", "")) == target or str(up.get(o, "")) == target:
+				return target
+	return ""
+
+
+## 승급 때 고를 수 있는 결과: 첫째가 일반, 조건을 채운 변이가 뒤에 붙는다.
+func merge_options(a: int, b: int) -> Array:
+	var ta := str(roster[a]["type"])
+	var tb := str(roster[b]["type"])
+	var base := merge_result(ta, tb)
+	if base == "":
+		return []
+	var out: Array = [base]
+	if ta != tb:
+		return out
+	var mu: Dictionary = Data.balance()["mutations"]
+	for m: String in mu:
+		if not (mu[m] is Dictionary) or str(mu[m].get("from", "")) != ta:
+			continue
+		var ok := false
+		for x in [roster[a], roster[b]]:
+			if mu[m].has("killsAtLeast") and int(x.get("kills", 0)) >= int(mu[m]["killsAtLeast"]):
+				ok = true
+			if mu[m].has("sawFallAtLeast") and int(x.get("saw", 0)) >= int(mu[m]["sawFallAtLeast"]):
+				ok = true
+		if ok:
+			out.append(m)
+	return out
 
 
 ## 승급 결과를 미리 계산한다. keep: 중급에서 서로 다른 눈 중 남길 눈(0이면 아직 안 고름).
 ## {type, slots, pip, boost, pip2, boost2, intel(두 재료 중 높은 값 +1), choose: 고를 눈 목록(고를 것이 없으면 빈 배열), dropped: 사라지는 눈}
-func merge_preview(a: int, b: int, keep: int = 0) -> Dictionary:
+func merge_preview(a: int, b: int, keep: int = 0, pick: String = "") -> Dictionary:
 	var ua := roster[a]
 	var ub := roster[b]
-	var next: String = Data.balance()["units"][ua["type"]]["next"]
+	var opts := merge_options(a, b)
+	var next: String = pick if pick != "" and opts.has(pick) else str(opts[0])
 	var tier := int(Data.balance()["units"][next]["tier"])
 	var slots := int(Data.balance()["merge"]["pipSlots"][tier])
 	var mx := int(Data.balance()["merge"]["boostMax"])
 	var intel := mini(int(Data.balance()["merge"]["intMax"]), maxi(ua["intel"], ub["intel"]) + 1)
-	var out := {"type": next, "slots": slots, "pip": 0, "boost": 0, "pip2": 0, "boost2": 0, "intel": intel, "soul": ua["soul"] or ub["soul"], "choose": [], "dropped": 0}
+	var out := {"type": next, "options": opts, "slots": slots, "pip": 0, "boost": 0, "pip2": 0, "boost2": 0, "intel": intel, "soul": ua["soul"] or ub["soul"], "choose": [], "dropped": 0}
 	if ua["pip"] == ub["pip"]:
 		out["pip"] = ua["pip"]
 		out["boost"] = mini(mx, maxi(ua["boost"], ub["boost"]) + 1)
@@ -338,15 +420,18 @@ func merge_preview(a: int, b: int, keep: int = 0) -> Dictionary:
 
 
 ## a를 b에 겹쳐 승급한다. 결과는 b의 자리에 선다. 고를 눈이 있는데 keep이 틀리면 거절.
-func merge(a: int, b: int, keep: int = 0) -> bool:
+## pick: 변이를 고르면 그 키(merge_options 안). 결과는 b의 장비를 그대로 달고, a의 장비는 가방으로 돌아온다.
+func merge(a: int, b: int, keep: int = 0, pick: String = "") -> bool:
 	if not can_merge(a, b):
 		return false
-	var p := merge_preview(a, b, keep)
+	var p := merge_preview(a, b, keep, pick)
 	if p["pip"] == 0:
 		return false
 	var ub := roster[b]
+	_refund_gear(roster[a])
 	roster[b] = {"type": p["type"], "pip": p["pip"], "boost": p["boost"], "pip2": p["pip2"], "boost2": p["boost2"], "intel": p["intel"], "soul": p["soul"], "c": ub["c"], "r": ub["r"],
-		"fights": maxi(int(roster[a].get("fights", 0)), int(ub.get("fights", 0))), "kills": int(roster[a].get("kills", 0)) + int(ub.get("kills", 0))}
+		"fights": maxi(int(roster[a].get("fights", 0)), int(ub.get("fights", 0))), "kills": int(roster[a].get("kills", 0)) + int(ub.get("kills", 0)),
+		"saw": int(roster[a].get("saw", 0)) + int(ub.get("saw", 0)), "gear": ub.get("gear", []).duplicate()}
 	roster.remove_at(a)
 	return true
 
@@ -355,6 +440,8 @@ func merge(a: int, b: int, keep: int = 0) -> bool:
 func contract_cost(idx: int) -> int:
 	var tier := mini(2, int(Data.balance()["units"][roster[idx]["type"]]["tier"]))
 	var cost := int(Data.balance()["contract"]["cost"][tier])
+	if Data.balance()["units"][roster[idx]["type"]].get("epic", false):
+		cost = int(Data.balance()["epics"]["contractCost"])
 	return ceili(cost / 2.0) if has_perk("halfPact") else cost
 
 
@@ -371,14 +458,23 @@ func contract(idx: int) -> bool:
 
 
 func can_take() -> bool:
-	return not choices.is_empty() and _free_bench_slot() >= 0
+	return not choices.is_empty()
 
 
-## 3택 1에서 하나를 골라 대기석에 넣는다. 대기석이 가득 차면 받을 수 없다.
+## 전리품 3장 중 하나를 가진다. 둘 곳이 없으면 정수로 바뀐다(헛카드 없음).
 func pick_reward(i: int) -> bool:
-	if not phase in ["won", "lost"] or i < 0 or i >= choices.size() or not can_take():
+	if not phase in ["won", "lost"] or i < 0 or i >= choices.size():
 		return false
-	roster.append(_unit(choices[i]["type"], choices[i]["pip"], -1, _free_bench_slot()))
+	gain_card(choices[i])
+	choices.clear()
+	return true
+
+
+## 전리품을 안 고르고 넘기면 골드.
+func skip_reward() -> bool:
+	if not phase in ["won", "lost"] or choices.is_empty():
+		return false
+	gold += int(Cards.pk()["skipGold"])
 	choices.clear()
 	return true
 
@@ -443,6 +539,12 @@ func yacht_take() -> bool:
 		roster.append(_unit(types[roll.int_below(types.size())], p["pip"], -1, _free_bench_slot()))
 	essence += p["essence"]
 	gold += p["gold"] + p["payout"] + p["interest"]
+	if yacht_mirror and yacht.bet > 0 and p["payout"] == 0:  # 거울 동전
+		gold += int(yacht.bet * float(Gear.data()["consumables"]["mirror"]["refund"]))
+	yacht_mirror = false
+	yacht_used.clear()
+	if p["kind"] == str(Cards.pk()["goldenChip"]):
+		golden_chip = true
 	last_yacht = p
 	phase = "won"
 	if is_boss_floor() and floor_no < int(Data.balance()["run"]["floors"]):
@@ -457,6 +559,7 @@ func next_floor() -> bool:
 	choices.clear()
 	yacht = null
 	floor_no += 1
+	packs_bought = 0
 	battle = null
 	enemies = Battle.roll_enemies(_floor_seed(), floor_no)
 	_roll_shop()
@@ -618,7 +721,7 @@ static func melt_value(type: String) -> Dictionary:
 
 ## 정비 중 언제든. 72악마는 녹일 수 없고, 마지막 한 마리도 녹일 수 없다.
 func can_melt(idx: int) -> bool:
-	return phase == "deploy" and idx >= 0 and idx < roster.size() and not is_named(roster[idx]["type"]) and roster.size() > 1
+	return phase == "deploy" and idx >= 0 and idx < roster.size() and not is_named(roster[idx]["type"]) and not is_epic(roster[idx]["type"]) and roster.size() > 1
 
 
 func melt(idx: int) -> bool:
@@ -627,6 +730,7 @@ func melt(idx: int) -> bool:
 	var v := melt_value(roster[idx]["type"])
 	essence += int(v["essence"])
 	gold += int(v["gold"])
+	_refund_gear(roster[idx])
 	roster.remove_at(idx)
 	_save_layout()
 	return true
@@ -694,6 +798,8 @@ func exchange(id: String) -> bool:
 	u["pip3"] = 1 + roll.int_below(6)
 	u["soul"] = true  # 72악마는 항상 혼 계약
 	var idx: Array = [st["mats"][0]["idx"], st["mats"][1]["idx"]]
+	_refund_gear(a)
+	_refund_gear(b)
 	idx.sort()
 	roster.remove_at(idx[1])
 	roster.remove_at(idx[0])
@@ -757,6 +863,10 @@ func toggle_pin(id: String) -> bool:
 
 static func is_named(type: String) -> bool:
 	return bool(Data.balance()["units"][type].get("named", false))
+
+
+static func is_epic(type: String) -> bool:
+	return bool(Data.balance()["units"][type].get("epic", false))
 
 
 func map_no() -> int:
@@ -861,6 +971,11 @@ func _begin_ritual() -> void:
 	choices.clear()
 	yacht = null
 	phase = "ritual"
+	# 간부 금고 팩(보스 뒤 무료): 희귀 이상 보장
+	var v: Dictionary = Cards.pk()["vault"]
+	if (v["floors"] as Array).has(floor_no):
+		for k in int(v["countWipe"]) if boss_wipe else int(v["count"]):
+			pending_packs.append("vault")
 
 
 func kept(k: String, i: int) -> bool:
@@ -950,6 +1065,10 @@ func finish_ritual() -> bool:
 	var lo := leftover()
 	essence += lo["essence"]
 	gold += lo["gold"]
+	for i in roster.size():  # 남겨지는 유닛의 장비는 재료로 풀려 가방에
+		if not kept("u", i):
+			for g in Gear.unpack(roster[i].get("gear", [])):
+				gear_bag.append(str(g))
 	var names: Array = []
 	var new_roster: Array[Dictionary] = []
 	var new_inst: Array[Dictionary] = []
@@ -979,7 +1098,8 @@ func can_save() -> bool:
 
 func to_save() -> Dictionary:
 	return {"v": 1, "seed": seed_value, "floor": floor_no, "gold": gold, "lives": lives, "essence": essence, "slots": slots_bought, "pins": pins.duplicate(),
-		"roster": roster.duplicate(true), "installs": installs.duplicate(true), "perks": perks.duplicate(), "intro": map_intro.duplicate(true)}
+		"roster": roster.duplicate(true), "installs": installs.duplicate(true), "perks": perks.duplicate(), "intro": map_intro.duplicate(true),
+		"bag": gear_bag.duplicate(), "items": items.duplicate(), "pity": pity, "chip": golden_chip, "pending": pending_packs.duplicate(), "bans": bans.duplicate(), "metaPins": meta_pins.duplicate(), "setup": setup.duplicate(true)}
 
 
 ## 저장본으로 런을 되살린다. 적과 상점은 시드로 다시 만든다(같은 층이면 같은 결과).
@@ -996,7 +1116,7 @@ static func from_save(d: Dictionary) -> RefCounted:
 	for u: Dictionary in d["roster"]:
 		var x := {}
 		for k: String in u:
-			x[k] = u[k] if u[k] is bool else int(u[k]) if (u[k] is float or u[k] is int) else u[k]
+			x[k] = u[k] if u[k] is bool else int(u[k]) if (u[k] is float or u[k] is int) else (u[k].duplicate() if u[k] is Array else u[k])
 		run.roster.append(x)
 	run.installs.clear()
 	for it: Dictionary in d["installs"]:
@@ -1005,8 +1125,288 @@ static func from_save(d: Dictionary) -> RefCounted:
 	for p: String in d["perks"]:
 		run.perks.append(p)
 	run.map_intro = d.get("intro", {})
+	run.gear_bag.clear()
+	run.items.clear()
+	run.bans.clear()
+	run.meta_pins.clear()
+	for g: String in d.get("bag", []):
+		run.gear_bag.append(g)
+	for g: String in d.get("items", []):
+		run.items.append(g)
+	run.pity = int(d.get("pity", 0))
+	run.pending_packs.clear()
+	for g: String in d.get("pending", []):
+		run.pending_packs.append(g)
+	run.golden_chip = bool(d.get("chip", false))
+	for g: String in d.get("bans", []):
+		run.bans.append(g)
+	for g: String in d.get("metaPins", []):
+		run.meta_pins.append(g)
+	run.setup = d.get("setup", {})
+	run.opened.clear()
 	run.enemies = Battle.roll_enemies(run._floor_seed(), run.floor_no)
 	run._roll_shop()
 	run._save_layout()
 	run.phase = "deploy"
 	return run
+
+
+
+# ---------------------------------------------------------------- 메인 화면 런 설정
+
+## VIP 테이블에서 받은 설정 {perks, bans, pins}. 카드 키는 바인더 키라 런 키로 옮긴다.
+func _apply_setup(d: Dictionary) -> void:
+	setup = d.duplicate(true)
+	for k in d.get("bans", []):
+		var id := meta_key(str(k))
+		if id != "":
+			bans.append(id)
+	for k in d.get("pins", []):
+		var id := meta_key(str(k))
+		if id != "":
+			meta_pins.append(id)
+
+
+## 바인더 카드 키 → 런 카드 키(같은 키가 있으면 그대로, 없으면 그림 키로 유닛을 찾는다). 런에 없는 카드면 "".
+static func meta_key(k: String) -> String:
+	if Cards.kind_of(k) != "":
+		return k
+	var cards: Dictionary = Data._load("cards") if FileAccess.file_exists("res://data/cards.json") else {}
+	var art := str(cards.get(k, {}).get("a", ""))
+	if art == "":
+		return ""
+	var units: Dictionary = Data._load("art").get("units", {})
+	for id: String in units:
+		if str(units[id].get("art", "")) == art and Data.balance()["units"].has(id):
+			return id
+	return ""
+
+
+# ---------------------------------------------------------------- 카드: 전리품·카드팩
+
+## 카드 하나를 가진다. 둘 곳이 없거나 겹치면 정수로 바뀐다. 돌려주는 값: 실제로 얻은 것 {card..., essence(바뀐 정수)}
+func gain_card(c: Dictionary) -> Dictionary:
+	var out := c.duplicate()
+	out["essence"] = 0
+	var dup: Array = Cards.pk()["dupEssence"]
+	match str(c["kind"]):
+		"unit":
+			var slot := _free_bench_slot()
+			if slot < 0:
+				out["essence"] = int(dup[mini(int(c["rarity"]), dup.size() - 1)])
+			else:
+				roster.append(_unit(str(c["id"]), maxi(1, int(c.get("pip", 1))), -1, slot))
+				if int(c.get("pip", 0)) == 0:
+					roster[-1]["pip"] = int(Data.balance()["units"][c["id"]].get("pip", 1))
+				_layout.append([-1, slot])
+		"install":
+			var cell := _free_install_cell()
+			if installs.size() >= install_limit() or cell.x < 0:
+				out["essence"] = int(dup[mini(int(c["rarity"]), dup.size() - 1)])
+			else:
+				installs.append({"type": str(c["id"]), "c": cell.x, "r": cell.y, "paid": install_cost(str(c["id"]))})
+		"gear":
+			gear_bag.append(str(c["id"]))
+		"item":
+			if items.size() >= int(Gear.data()["carry"]):
+				out["essence"] = int(dup[mini(int(c["rarity"]), dup.size() - 1)])
+			else:
+				items.append(str(c["id"]))
+		"perk":
+			if perks.has(str(c["id"])):
+				out["essence"] = int(Cards.pk()["perkDupEssence"])
+			else:
+				perks.append(str(c["id"]))
+	essence += int(out["essence"])
+	return out
+
+
+## 팩 하나를 깐다. src: start / start_epic / shop / vault. 깐 카드는 opened에 쌓인다(화면이 보여 줌).
+func open_pack(src: String) -> Dictionary:
+	var pd: Dictionary = Cards.pk()
+	var roll := Rng.new(Rng.mix(Rng.mix(seed_value, 0xca7d), floor_no * 1000 + pity * 31 + opened.size() * 7 + packs_bought + (11 if src == "vault" else 0) + (500 if src.begins_with("start") else 0)))
+	var odds: Array = pd["vault"]["rarity"] if src == "vault" else pd["rarity"]
+	var rarity := Cards._rarity(roll, odds)
+	var counts := src == "shop" or src == "vault"
+	if src == "start_epic" or golden_chip and src == "shop" or counts and pity + 1 >= int(pd["pity"]):
+		rarity = 2
+		if src == "shop" and golden_chip:
+			golden_chip = false
+	var c: Dictionary
+	if floor_no <= 10 and not meta_pins.is_empty() and rarity < 2:  # 고정한 카드는 1~10층 안에 한 번
+		var id: String = meta_pins.pop_front()
+		var k := Cards.kind_of(id)
+		c = Cards.card(k, id, 1, 1 + roll.int_below(6)) if k != "" else Cards.pack_card(roll, rarity, perks, bans)
+	else:
+		c = Cards.pack_card(roll, rarity, perks, bans)
+	if counts:
+		pity = 0 if int(c["rarity"]) >= 2 else pity + 1
+	var got := gain_card(c)
+	got["src"] = src
+	opened.append(got)
+	return got
+
+
+## 받아 둔 무료 팩 하나를 깐다(시작 팩·간부 금고 팩). 없으면 빈 사전.
+func open_pending() -> Dictionary:
+	if pending_packs.is_empty():
+		return {}
+	return open_pack(pending_packs.pop_front())
+
+
+func pack_cost() -> int:
+	return int(Cards.pk()["cost"])
+
+
+func packs_left() -> int:
+	return maxi(0, int(Cards.pk()["perFloor"]) - packs_bought)
+
+
+func can_buy_pack() -> bool:
+	return phase == "deploy" and packs_left() > 0 and gold >= pack_cost()
+
+
+func buy_pack() -> Dictionary:
+	if not can_buy_pack():
+		return {}
+	gold -= pack_cost()
+	packs_bought += 1
+	return open_pack("shop")
+
+
+## 천장까지 남은 팩 수.
+func pity_left() -> int:
+	return maxi(0, int(Cards.pk()["pity"]) - pity)
+
+
+# ---------------------------------------------------------------- ♦ 장비
+
+## 녹이기·승급 재료·72악마 제물로 쓰는 유닛의 장비는 가방으로 돌아온다.
+func _refund_gear(u: Dictionary) -> void:
+	for g in Gear.refund(u.get("gear", [])):
+		gear_bag.append(str(g))
+	u["gear"] = []
+
+
+## 가방의 장비를 유닛에 붙일 수 있나(정비 단계, 칸이 남았거나 재료끼리 합쳐질 때). 72악마·에픽도 붙일 수 있다.
+func can_attach(bag_i: int, idx: int) -> bool:
+	if phase != "deploy" or bag_i < 0 or bag_i >= gear_bag.size() or idx < 0 or idx >= roster.size():
+		return false
+	return not Gear.attach(roster[idx].get("gear", []), gear_bag[bag_i]).is_empty()
+
+
+## 붙이면 고정. 재료가 이미 있으면 완성 장비로 합쳐진다. 붙인 뒤의 장비 배열을 돌려준다.
+func attach_gear(bag_i: int, idx: int) -> Array:
+	if not can_attach(bag_i, idx):
+		return []
+	var out := Gear.attach(roster[idx].get("gear", []), gear_bag[bag_i])
+	roster[idx]["gear"] = out
+	gear_bag.remove_at(bag_i)
+	return out
+
+
+# ---------------------------------------------------------------- 소모품
+
+static func item_def(id: String) -> Dictionary:
+	return Gear.data()["consumables"].get(id, {})
+
+
+static func is_battle_item(id: String) -> bool:
+	return str(item_def(id).get("kind", "")) == "battle"
+
+
+## 전투 소모품을 다음 전투에 쓰도록 골라 두거나 푼다(정비 단계).
+func toggle_arm(i: int) -> bool:
+	if phase != "deploy" or i < 0 or i >= items.size() or not is_battle_item(items[i]):
+		return false
+	var id := items[i]
+	if armed.count(id) >= items.count(id):
+		armed.erase(id)
+		return true
+	if armed.has(id) and armed.count(id) < items.count(id):
+		armed.append(id)
+		return true
+	if armed.has(id):
+		armed.erase(id)
+		return true
+	armed.append(id)
+	return true
+
+
+func is_armed(i: int) -> bool:
+	if i < 0 or i >= items.size():
+		return false
+	var id := items[i]
+	var nth := 0
+	for k in i:
+		if items[k] == id:
+			nth += 1
+	return armed.count(id) > nth
+
+
+## 요트 아이템을 쓸 수 있나. use: now(바로) / die(주사위 하나) / set(주사위 하나를 원하는 눈) / brand(주사위 눈을 유닛 낙인으로) / passive(거울 동전).
+func can_use_yacht_item(i: int) -> bool:
+	if phase != "yacht" or yacht == null or i < 0 or i >= items.size():
+		return false
+	var d := item_def(items[i])
+	if str(d.get("kind", "")) != "yacht":
+		return false
+	match str(d.get("use", "")):
+		"now":
+			if d.get("sacrifice", false):
+				return _blood_victim() >= 0
+			return true
+		"passive":
+			return not yacht_mirror
+		_:
+			return yacht.rolled > 0
+
+
+## 피 주사위로 바칠 대기석 결사 유닛(가장 낮은 등급 먼저). 없으면 -1.
+func _blood_victim() -> int:
+	var best := -1
+	var best_t := 99
+	for i in roster.size():
+		var u := roster[i]
+		if int(u["c"]) >= 0 or bool(u["soul"]) or is_named(u["type"]):
+			continue
+		var t := int(Data.balance()["units"][u["type"]]["tier"])
+		if t < best_t:
+			best_t = t
+			best = i
+	return best
+
+
+## 요트 아이템 쓰기. die: 주사위 번호, val: 바꿀 눈(lead는 +1/-1, hand는 1~6), unit: brand가 낙인을 바꿀 유닛 번호.
+func use_yacht_item(i: int, die: int = -1, val: int = 0, unit := -1) -> bool:
+	if not can_use_yacht_item(i):
+		return false
+	var id := items[i]
+	var d := item_def(id)
+	match str(d.get("use", "")):
+		"now":
+			if d.get("sacrifice", false):
+				var v := _blood_victim()
+				_refund_gear(roster[v])
+				roster.remove_at(v)
+			yacht.rolls_left += int(d.get("rollAdd", 1))
+		"passive":
+			yacht_mirror = true
+		"die":
+			if die < 0 or die >= yacht.dice.size():
+				return false
+			if d.get("twoface", false):
+				yacht.twoface = die
+			else:
+				yacht.dice[die] = clampi(yacht.dice[die] + (1 if val >= 0 else -1), 1, 6)
+		"set":
+			if die < 0 or die >= yacht.dice.size() or val < 1 or val > 6:
+				return false
+			yacht.dice[die] = val
+		"brand":
+			if die < 0 or die >= yacht.dice.size() or unit < 0 or unit >= roster.size() or is_named(roster[unit]["type"]):
+				return false
+			roster[unit]["pip"] = yacht.dice[die]
+	items.remove_at(i)
+	yacht_used.append(id)
+	return true
