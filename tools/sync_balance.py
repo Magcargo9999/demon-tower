@@ -31,6 +31,34 @@ def main():
     d["run"]["lives"] = src["런"]["목숨"]
     d["run"]["deploySlots"] = src["상점"]["출전칸"]["시작"]
     d["run"]["benchSlots"] = src["상점"]["대기석"]
+    # 맵과 계승 의식(2026-12-20 확정): 10층마다 맵 전환, 계승 칸 3(보스 전멸승 4), 남긴 유닛은 정수로
+    mp = src["맵"]
+    d["run"]["floorsPerMap"] = mp["층수"]
+    d["run"]["bossGold"] = inc.get("보스층_추가골드", 0)
+    d["run"]["bossEssence"] = inc.get("보스층_정수", 0)
+    d["ritual"] = {
+        "slots": mp["계승칸"], "slotsWipe": mp["계승칸_보스전멸승"],
+        "leftoverEssence": [mp["남은유닛_정수"]["하급"], mp["남은유닛_정수"]["중급"], mp["남은유닛_정수"]["상급"]],
+        "installRefund": mp["남은설치물_환급율"],
+        "bufferFloors": d.get("ritual", {}).get("bufferFloors", 3),
+        "bufferFromFloor": d.get("ritual", {}).get("bufferFromFloor", 5),
+    }
+    d["installs"]["limitByMap"] = src["설치물"]["맵별_설치한도"]
+    # 퍽: 이름은 원본(한글) → 게임 id. pool은 효과가 코드에 들어간 것만(나머지는 화면이 생기면 넣는다)
+    ids = {"도박사의 손": "gambler", "고리대금": "usury", "손끝 기술": "presight", "쌍둥이 낙인": "twin", "외길 숭배": "straight3",
+           "반값 계약": "halfPact", "피의 장부": "ledger", "건축가": "architect", "긴 여운": "echo", "넓은 대기석": "wideBench"}
+    pk = src["퍽"]
+    old = d.get("perks", {})
+    d["perks"] = {
+        "offer": pk["제시수"],
+        "pool": old.get("pool", ["gambler", "usury", "twin", "straight3", "halfPact", "ledger", "architect"]),
+        "types": {ids[k]: {"cost": v["가격"]} for k, v in pk["종류"].items()},
+        "gamblerJackpot": old.get("gamblerJackpot", {"yacht": 15, "four": 3}),
+        "usuryInterestMax": old.get("usuryInterestMax", 5),
+        "straight3Len": old.get("straight3Len", 3),
+        "architectAdd": old.get("architectAdd", 1),
+        "ledgerGold": old.get("ledgerGold", 1),
+    }
     res = src["전투결과"]
     base_rolls = src["요트"]["기본리롤"]
     # 원본은 '첫 굴림 뒤 다시 굴리는 횟수'로 적혀 있다. 게임은 첫 굴림까지 센 횟수를 쓴다.

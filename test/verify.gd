@@ -42,6 +42,7 @@ func _initialize() -> void:
 	_check("스킬 쿨타임과 지능 3구간 AI", _check_ai)
 	_check("결사와 혼 계약: 부활 없음, 런에서 사라짐, 아군 전멸 판정패", _check_soul)
 	_check("설치물: 상점·한도·옮기기·판매, 망루·가시 함정·피의 제단, 적 지능", _check_installs)
+	_check("맵 전환: 계승 의식 칸·정수 환산·퍽·완충 층·저장", _check_ritual)
 
 	var rep := {}
 	_check("봇 %d판: 막힘과 오류 없음" % runs, func() -> String:
@@ -141,6 +142,9 @@ func _check_strings() -> String:
 	for id: String in Data.balance()["units"]:
 		for f: String in ["name", "mark", "skill"]:
 			used["unit.%s.%s" % [id, f]] = true
+	for id: String in Data.balance()["perks"]["types"]:
+		used["perk.%s.name" % id] = true
+		used["perk.%s.desc" % id] = true
 	for id: String in Data.balance()["installs"]["types"]:
 		for f: String in ["name", "mark", "desc", "short"]:
 			used["inst.%s.%s" % [id, f]] = true
@@ -365,6 +369,75 @@ func _check_soul() -> String:
 	m.roster[0]["soul"] = true
 	_expect(m.merge(1, 0) and m.roster[0]["soul"], "계약 재료로 승급했는데 결과가 결사임")
 	return ""
+
+
+func _check_ritual() -> String:
+	var Battle := preload("res://src/logic/battle.gd")
+	var per := int(Data.balance()["run"]["floorsPerMap"])
+	var rt: Dictionary = Data.balance()["ritual"]
+	_expect(int(Data.balance()["run"]["floors"]) == 50 and per == 10, "런이 50층·맵 10층이 아님")
+	_expect(Battle.strength_floor(11) == int(rt["bufferFromFloor"]) and Battle.strength_floor(14) == 14 and Battle.strength_floor(5) == 5, "새 맵 처음 층의 완충 강도가 틀림")
+	var run := Run.new(5)
+	run.floor_no = per
+	run.gold = 200
+	run.installs.append({"type": "altar", "c": 0, "r": 0, "paid": 6})
+	run.roster.append(Run._unit("hobgoblin", 2, -1, 0))
+	run.roster.append(Run._unit("ogre", 3, -1, 1))
+	run.start_battle()
+	while run.phase == "battle":
+		run.tick()
+	var won := run.phase == "won"
+	run.to_yacht()
+	run.yacht_roll()
+	_expect(run.yacht_take() and run.phase == "ritual", "보스 층 요트 뒤에 계승 의식이 열리지 않음")
+	_expect(run.ritual_slots == (int(rt["slotsWipe"]) if won and run.battle.wipe else int(rt["slots"])), "계승 칸 수가 틀림")
+	_expect(run.perk_offer.size() == int(Data.balance()["perks"]["offer"]), "퍽이 3개 나오지 않음")
+	_expect(not run.can_finish_ritual() or run.roster.is_empty(), "유닛 없이 의식을 마칠 수 있음")
+	var ogre := -1
+	for i in run.roster.size():
+		if run.roster[i]["type"] == "ogre":
+			ogre = i
+	_expect(run.toggle_keep("u", ogre) and run.toggle_keep("i", 0), "계승 칸에 넣을 수 없음")
+	for i in run.roster.size():
+		if not run.kept("u", i):
+			run.toggle_keep("u", i)
+	_expect(run.keep.size() == run.ritual_slots, "계승 칸이 차지 않거나 넘침")
+	_expect(not run.toggle_keep("u", run.roster.size() - 1) or run.keep.size() <= run.ritual_slots, "칸이 다 찼는데 더 들어감")
+	var lo := run.leftover()
+	var expect_e := 0
+	for i in run.roster.size():
+		if not run.kept("u", i):
+			expect_e += Run.leftover_essence(run.roster[i]["type"])
+	_expect(lo["essence"] == expect_e and Run.leftover_essence("ogre") == 2 and Run.leftover_essence("hobgoblin") == 1 and Run.leftover_essence("goblin") == 0, "남긴 유닛의 정수 환산이 틀림")
+	var g0 := run.gold
+	var bought := run.buy_perk(0)
+	_expect(bought and run.gold == g0 - Run.perk_cost(run.perk_offer[0]) and not run.buy_perk(0), "퍽을 사거나 두 번 사지 못하게 하는 것이 틀림")
+	var e0 := run.essence
+	var g1 := run.gold
+	var kept_n := 0
+	for e in run.keep:
+		if e["k"] == "u":
+			kept_n += 1
+	_expect(run.finish_ritual() and run.phase == "deploy" and run.floor_no == per + 1, "의식을 마치고 다음 맵으로 가지 않음")
+	_expect(run.roster.size() == kept_n and run.installs.size() == 1 and run.essence == e0 + lo["essence"] and run.gold == g1 + lo["gold"], "계승 뒤 유닛·설치물·정수·금화가 틀림")
+	_expect(not run.map_intro.is_empty() and run.map_no() == 1, "새 맵 소개가 없음")
+	var back = Run.from_save(JSON.parse_string(JSON.stringify(run.to_save())))
+	_expect(back.floor_no == run.floor_no and back.gold == run.gold and back.roster == run.roster and back.perks == run.perks and back.enemies.size() == run.enemies.size(), "저장본으로 되살린 런이 다름")
+	# 퍽 효과
+	var pr := Run.new(6)
+	pr.perks.append("halfPact")
+	pr.perks.append("architect")
+	pr.perks.append("gambler")
+	pr.perks.append("usury")
+	pr.roster[0]["soul"] = false
+	_expect(pr.contract_cost(0) == ceili(int(Data.balance()["contract"]["cost"][0]) / 2.0), "반값 계약이 안 먹음")
+	_expect(pr.install_limit() == int(Data.balance()["installs"]["limitByMap"][0]) + 1, "건축가가 안 먹음")
+	_expect(pr.jackpot_mult("yacht") == 15.0 and pr.jackpot_mult("small") == float(Data.balance()["yacht"]["jackpot"]["small"]), "도박사의 손 배율이 틀림")
+	pr.gold = 999
+	_expect(pr.interest() == int(Data.balance()["perks"]["usuryInterestMax"]), "고리대금 이자 한도가 틀림")
+	var Pips := preload("res://src/logic/pips.gd")
+	_expect(Pips.combo([2, 3, 4])["kind"] != "straight" and Pips.combo([2, 3, 4], 3)["kind"] == "straight", "외길 숭배 스트레이트가 틀림")
+	return "칸 %d, 퍽 %s" % [run.ritual_slots, run.perks[0]]
 
 
 func _check_installs() -> String:

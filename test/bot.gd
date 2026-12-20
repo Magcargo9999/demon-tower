@@ -107,6 +107,38 @@ static func play_run(run_seed: int) -> Dictionary:
 				break
 			if run.gold < 0 or run.gold < g:
 				out["problems"].append("%d층: 요트 뒤 금화가 이상함 %d" % [run.floor_no, run.gold])
+			if run.phase == "ritual":
+				# 계승 의식: 유닛 1마리는 꼭, 나머지 칸은 무작위로. 가끔 퍽을 산다.
+				var units_before := run.roster.size()
+				if units_before > 0:
+					run.toggle_keep("u", rng.int_below(units_before))
+				for t in 12:
+					if rng.int_below(3) == 0 and not run.installs.is_empty():
+						run.toggle_keep("i", rng.int_below(run.installs.size()))
+					elif not run.roster.is_empty():
+						run.toggle_keep("u", rng.int_below(run.roster.size()))
+				if not run.can_finish_ritual():
+					run.keep.clear()
+					run.toggle_keep("u", 0)
+				if run.keep.size() > run.ritual_slots:
+					out["problems"].append("%d층: 계승 칸을 넘게 골랐음" % run.floor_no)
+				for i in run.perk_offer.size():
+					if rng.int_below(3) == 0:
+						run.buy_perk(i)
+				var lo := run.leftover()
+				var e0 := run.essence
+				var kept_units := 0
+				for e in run.keep:
+					if e["k"] == "u":
+						kept_units += 1
+				if not run.finish_ritual():
+					out["problems"].append("%d층: 계승 의식을 마칠 수 없음" % run.floor_no)
+					break
+				if run.roster.size() != kept_units or run.essence != e0 + lo["essence"] or run.phase != "deploy":
+					out["problems"].append("%d층: 계승 뒤 상태가 맞지 않음" % run.floor_no)
+				var round_trip = Run.from_save(run.to_save())
+				if round_trip.floor_no != run.floor_no or round_trip.roster.size() != run.roster.size() or round_trip.gold != run.gold or round_trip.enemies.size() != run.enemies.size():
+					out["problems"].append("%d층: 저장본으로 되살린 런이 다름" % run.floor_no)
 
 	out["floor"] = run.floor_no
 	out["phase"] = run.phase

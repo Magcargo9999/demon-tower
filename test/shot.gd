@@ -14,6 +14,9 @@ func _initialize() -> void:
 			_tag = a.get_slice("=", 1)
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://test/shots"))
 	_main = load("res://src/ui/main.tscn").instantiate()
+	_main.save_path = "user://shot_save.json"  # 실제 저장본을 건드리지 않는다
+	if FileAccess.file_exists(_main.save_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(_main.save_path))
 	root.add_child(_main)
 	_play()
 
@@ -202,7 +205,50 @@ func _yacht(first: bool) -> void:
 	if first:
 		await _shot("4d-요트-굴린뒤")
 	await _click_button(_main.btn_take)
+	if _main.state()["phase"] == "ritual":
+		await _ritual()
+		return
 	_expect(_main.state()["phase"] == "deploy", "받기 뒤 정비 화면으로 가지 않음")
+
+
+var _ritual_done := false
+
+## 계승 의식: 가진 것 둘을 칸에 올리고, 살 수 있는 퍽이 있으면 사고, 마친다. 그 뒤 새 맵 띠와 이어하기를 본다.
+func _ritual() -> void:
+	var rt = _main._ritual
+	_expect(rt.visible, "보스 요트 뒤에 계승 의식 화면이 안 뜸")
+	await _frames(3)
+	await _shot("6-계승의식")
+	var kept0: int = _main.run.keep.size()
+	await _click_button(rt.btn_items[0])
+	_expect(_main.run.keep.size() == kept0 + 1, "가진 것을 눌러도 계승 칸에 안 올라감")
+	if rt.btn_items.size() > 1:
+		await _click_button(rt.btn_items[1])
+	for b: Button in rt.btn_perks:
+		if not b.disabled:
+			var g: int = _main.run.gold
+			await _click_button(b)
+			_expect(_main.run.gold < g, "퍽 사기 버튼이 눌리지 않음")
+			break
+	await _shot("6b-계승-고름")
+	await _click_button(rt.btn_finish)
+	if _main.state()["phase"] == "ritual":  # 빈 칸이 있으면 한 번 묻는다
+		await _shot("6c-계승-빈칸확인")
+		await _click_button(rt.btn_finish)
+	_expect(_main.state()["phase"] == "deploy" and rt.banner.visible, "의식을 마쳐도 새 맵 정비와 소개 띠가 안 뜸")
+	_expect(FileAccess.file_exists(_main.save_path), "새 맵에서 저장되지 않음")
+	await _frames(3)
+	await _shot("7-새맵")
+	# 그만하기 → 타이틀의 이어하기 → 같은 층으로 돌아온다
+	var fl: int = _main.state()["floor"]
+	await _click_button(rt.btn_quit)
+	_expect(_main.btn_continue.visible, "저장본이 있는데 타이틀에 이어하기가 없음")
+	await _shot("1b-타이틀-이어하기")
+	await _click_button(_main.btn_continue)
+	_expect(_main.state()["phase"] == "deploy" and _main.state()["floor"] == fl, "이어하기가 저장한 층으로 돌아오지 않음")
+	await _click(Vector2(620, 300))
+	_expect(not rt.banner.visible, "소개 띠를 눌러도 접히지 않음")
+	_ritual_done = true
 
 
 ## 승급: 전장 첫 유닛과 같은 종류를 다른 눈으로 대기석에 넣고, 겹쳐서 눈을 골라 승급한다.
@@ -237,7 +283,7 @@ func _merge() -> void:
 
 
 func _finish(last_floor: int) -> void:
-	print("[%s] 끝난 층: %d" % [_tag, last_floor])
+	print("[%s] 끝난 층: %d, 계승 의식 %s" % [_tag, last_floor, "거침" if _ritual_done else "못 감"])
 	if _problems.is_empty():
 		print("[%s] 글자 넘침 0개, 버튼 동작 정상" % _tag)
 	else:

@@ -15,7 +15,7 @@
     "overtimeSec": 20
   },
   "run": {
-    "floors": 30,
+    "floors": 50,
     "enemyBase": 2,
     "enemyMax": 6,
     "enemyEveryFloors": 3,
@@ -43,13 +43,15 @@
     "lives": 3,
     "deploySlots": 3,
     "benchSlots": 4,
-    "incomeBase": 4,
-    "incomeEveryFloors": 5,
+    "incomeBase": 6,
+    "incomeEveryFloors": 10,
     "wipeBonusMult": 1.0,
     "killDiffPer": 5,
     "killDiffMaxGold": 3,
     "rewardChoices": 3,
-    "floorsPerMap": 10
+    "floorsPerMap": 10,
+    "bossGold": 10,
+    "bossEssence": 3
   },
   "units": {
     "goblin": {
@@ -286,7 +288,7 @@
     "boostMax": 2,
     "intMax": 10
   },
-  "_source": "경제 값은 /mnt/project-files/balance/balance.json v0.09에서 tools/sync_balance.py로 옮김",
+  "_source": "경제 값은 /mnt/project-files/balance/balance.json v0.14에서 tools/sync_balance.py로 옮김",
   "ai": {
     "_note": "지능별 AI(설계 문서 '지능별 AI가 60초 규칙에서 하는 일'). 지능 1~3 본능형, 4~7 전술형, 8~10 책략형. 수치는 초기값.",
     "bandTop": [
@@ -318,7 +320,9 @@
     "limitByMap": [
       2,
       3,
-      4
+      4,
+      4,
+      5
     ],
     "shopSlots": 2,
     "sellRatio": 0.5,
@@ -352,5 +356,69 @@
         "maxPerBattle": 2
       }
     }
+  },
+  "ritual": {
+    "slots": 3,
+    "slotsWipe": 4,
+    "leftoverEssence": [
+      0,
+      1,
+      2
+    ],
+    "installRefund": 0.5,
+    "bufferFloors": 3,
+    "bufferFromFloor": 5
+  },
+  "perks": {
+    "offer": 3,
+    "pool": [
+      "gambler",
+      "usury",
+      "twin",
+      "straight3",
+      "halfPact",
+      "ledger",
+      "architect"
+    ],
+    "types": {
+      "gambler": {
+        "cost": 40
+      },
+      "usury": {
+        "cost": 35
+      },
+      "presight": {
+        "cost": 10
+      },
+      "twin": {
+        "cost": 25
+      },
+      "straight3": {
+        "cost": 20
+      },
+      "halfPact": {
+        "cost": 20
+      },
+      "ledger": {
+        "cost": 20
+      },
+      "architect": {
+        "cost": 25
+      },
+      "echo": {
+        "cost": 30
+      },
+      "wideBench": {
+        "cost": 10
+      }
+    },
+    "gamblerJackpot": {
+      "yacht": 15,
+      "four": 3
+    },
+    "usuryInterestMax": 5,
+    "straight3Len": 3,
+    "architectAdd": 1,
+    "ledgerGold": 1
   }
 }

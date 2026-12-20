@@ -1,6 +1,7 @@
 extends RefCounted
 ## 탑 등반 한 판의 상태.
 ## 단계: deploy(정비·배치) → battle(전투) → won(승리) / lost(판정패, 목숨 1 감소) → yacht(요트) → deploy … / over(목숨 소진) / clear(완주)
+## 맵 끝(10층마다) 보스 층은 요트 뒤에 ritual(계승 의식)을 거쳐 다음 맵 첫 층 deploy로 간다.
 ## 편성(roster)의 유닛은 전장 칸(c, r)에 있거나 대기석에 있다. 대기석이면 c = -1, r = 대기석 번호.
 
 const Rng := preload("res://src/logic/rng.gd")
@@ -27,7 +28,14 @@ var roster: Array[Dictionary] = []  # {type, pip, boost, pip2, boost2, intel, so
 var installs: Array[Dictionary] = []  # 놓은 설치물 {type, c, r, paid}. 맵 안에서 층이 바뀌어도 남는다
 var shop: Array[String] = []  # 이번 층 상점에 진열된 설치물 종류
 var last_altar := 0  # 이번 판 피의 제단 정수
+var last_boss := 0  # 이번 판 보스 처치 추가 골드(정수는 bossEssence)
 var battle_ids: Array[int] = []  # 편성 순서 → 전투 유닛 id(출전하지 않았으면 -1)
+var perks: Array[String] = []  # 산 퍽 id(런 끝까지 유지)
+var perk_offer: Array[String] = []  # 이번 계승 의식에 나온 퍽 3개
+var keep: Array[Dictionary] = []  # 계승 칸에 넣은 것 {k: "u"(유닛) | "i"(설치물), i: 번호}
+var ritual_slots := 0
+var boss_wipe := false  # 이번 보스를 전멸 승리로 잡았는가(계승 칸 +1)
+var map_intro := {}  # 새 맵 첫 정비에 띄울 소개 {map, kept, essence, gold}. 비었으면 띄우지 않는다
 var _layout: Array = []  # 이번 층 정비를 시작할 때의 유닛 자리 [c, r] (배치 초기화용)
 
 
@@ -118,7 +126,8 @@ func start_battle() -> bool:
 			allies.append({"type": u["type"], "pip": u["pip"], "boost": u["boost"], "pip2": u["pip2"], "boost2": u["boost2"], "intel": u["intel"], "soul": u["soul"], "x": u["c"] + 0.5, "y": u["r"] + 0.5})
 		else:
 			battle_ids.append(-1)
-	battle = Battle.new(_floor_seed(), allies, enemies, installs)
+	battle = Battle.new(_floor_seed(), allies, enemies, installs, int(Data.balance()["perks"]["straight3Len"]) if has_perk("straight3") else 0)
+	map_intro = {}
 	phase = "battle"
 	return true
 
@@ -156,6 +165,15 @@ func tick() -> void:
 			last_lost.push_front(roster[i]["type"])
 			roster.remove_at(i)
 			battle_ids.remove_at(i)
+	if has_perk("ledger"):  # 퍽 "피의 장부": 쓰러진 결사 1마리당 골드
+		last_gold += last_lost.size() * int(Data.balance()["perks"]["ledgerGold"])
+	last_boss = 0
+	if is_boss_floor():
+		boss_wipe = win and battle.wipe
+		if win:  # 보스 처치 보너스(밸런스 제안값)
+			last_boss = int(r["bossGold"])
+			last_gold += last_boss
+			essence += int(r["bossEssence"])
 	gold += last_gold
 	last_altar = battle.altar_essence
 	essence += last_altar
@@ -215,7 +233,7 @@ func merge_preview(a: int, b: int, keep: int = 0) -> Dictionary:
 	if ua["pip"] == ub["pip"]:
 		out["pip"] = ua["pip"]
 		out["boost"] = mini(mx, maxi(ua["boost"], ub["boost"]) + 1)
-	elif slots >= 2:
+	elif slots >= 2 or has_perk("twin"):  # 퍽 "쌍둥이 낙인": 중급도 두 눈을 남긴다
 		out["pip"] = ub["pip"]
 		out["boost"] = ub["boost"]
 		out["pip2"] = ua["pip"]
@@ -246,7 +264,8 @@ func merge(a: int, b: int, keep: int = 0) -> bool:
 ## 혼 계약 값(골드). 등급마다 다르고 한 번 맺으면 영구다.
 func contract_cost(idx: int) -> int:
 	var tier := int(Data.balance()["units"][roster[idx]["type"]]["tier"])
-	return int(Data.balance()["contract"]["cost"][tier])
+	var cost := int(Data.balance()["contract"]["cost"][tier])
+	return ceili(cost / 2.0) if has_perk("halfPact") else cost
 
 
 func can_contract(idx: int) -> bool:
@@ -295,7 +314,16 @@ func yacht_roll() -> bool:
 
 func interest() -> int:
 	var y: Dictionary = Data.balance()["yacht"]
-	return mini(int(y["interestMax"]), gold / int(y["interestPer"]))
+	var mx := int(Data.balance()["perks"]["usuryInterestMax"]) if has_perk("usury") else int(y["interestMax"])
+	return mini(mx, gold / int(y["interestPer"]))
+
+
+## 잭팟 배율. 퍽 "도박사의 손"이 있으면 요트·포카드 배율이 오른다.
+func jackpot_mult(kind: String) -> float:
+	var g: Dictionary = Data.balance()["perks"]["gamblerJackpot"]
+	if has_perk("gambler") and g.has(kind):
+		return float(g[kind])
+	return float(Data.balance()["yacht"]["jackpot"].get(kind, 0))
 
 
 ## 지금 족보로 받을 것을 미리 계산한다(화면의 "지금 멈추면"과 받기가 같은 계산을 쓴다).
@@ -309,7 +337,7 @@ func yacht_preview() -> Dictionary:
 	for s in bench_slots():
 		if unit_at(-1, s) < 0:
 			free += 1
-	var payout := roundi(yacht.bet * float(y["jackpot"][kind])) if yacht.bet > 0 else 0
+	var payout := roundi(yacht.bet * jackpot_mult(kind)) if yacht.bet > 0 else 0
 	return {"kind": kind, "units": mini(units, free), "lost": maxi(0, units - free), "essence": int(rw.get("essence", 0)), "gold": int(rw.get("gold", 0)),
 		"payout": payout, "interest": interest() if yacht.bet == 0 else 0, "pip": Yacht.main_pip(yacht.dice), "tier": tier}
 
@@ -327,6 +355,9 @@ func yacht_take() -> bool:
 	gold += p["gold"] + p["payout"] + p["interest"]
 	last_yacht = p
 	phase = "won"
+	if is_boss_floor() and floor_no < int(Data.balance()["run"]["floors"]):
+		_begin_ritual()
+		return true
 	return next_floor()
 
 
@@ -387,7 +418,11 @@ func map_no() -> int:
 
 func install_limit() -> int:
 	var lim: Array = Data.balance()["installs"]["limitByMap"]
-	return int(lim[mini(map_no(), lim.size() - 1)])
+	return int(lim[mini(map_no(), lim.size() - 1)]) + (int(Data.balance()["perks"]["architectAdd"]) if has_perk("architect") else 0)
+
+
+func is_boss_floor() -> bool:
+	return floor_no % int(Data.balance()["run"]["floorsPerMap"]) == 0
 
 
 static func install_cost(type: String) -> int:
@@ -452,3 +487,167 @@ func sell(i: int) -> bool:
 	gold += sell_value(i)
 	installs.remove_at(i)
 	return true
+
+
+# ---------------------------------------------------------------- 맵 전환과 계승 의식
+
+func has_perk(id: String) -> bool:
+	return perks.has(id)
+
+
+static func perk_cost(id: String) -> int:
+	return int(Data.balance()["perks"]["types"][id]["cost"])
+
+
+func _begin_ritual() -> void:
+	var rt: Dictionary = Data.balance()["ritual"]
+	ritual_slots = int(rt["slotsWipe"]) if boss_wipe else int(rt["slots"])
+	keep.clear()
+	perk_offer.clear()
+	var pool: Array = []
+	for id: String in Data.balance()["perks"]["pool"]:
+		if not perks.has(id):
+			pool.append(id)
+	var roll := Rng.new(Rng.mix(_floor_seed(), 0x9e2c))
+	for i in mini(int(Data.balance()["perks"]["offer"]), pool.size()):
+		perk_offer.append(pool.pop_at(roll.int_below(pool.size())))
+	choices.clear()
+	yacht = null
+	phase = "ritual"
+
+
+func kept(k: String, i: int) -> bool:
+	for e in keep:
+		if e["k"] == k and e["i"] == i:
+			return true
+	return false
+
+
+## 계승 칸에 넣거나 뺀다. 칸이 다 찼으면 넣지 못한다.
+func toggle_keep(k: String, i: int) -> bool:
+	if phase != "ritual":
+		return false
+	for j in keep.size():
+		if keep[j]["k"] == k and keep[j]["i"] == i:
+			keep.remove_at(j)
+			return true
+	var n := roster.size() if k == "u" else installs.size()
+	if i < 0 or i >= n or keep.size() >= ritual_slots:
+		return false
+	keep.append({"k": k, "i": i})
+	return true
+
+
+## 유닛을 남기면 바뀌는 정수(하급 0, 중급 1, 상급 2).
+static func leftover_essence(type: String) -> int:
+	var t := int(Data.balance()["units"][type]["tier"])
+	var le: Array = Data.balance()["ritual"]["leftoverEssence"]
+	return int(le[mini(t, le.size() - 1)])
+
+
+func install_refund(i: int) -> int:
+	return int(installs[i]["paid"] * float(Data.balance()["ritual"]["installRefund"]))
+
+
+## 지금 고른 대로 의식을 마치면 남겨질 것.
+func leftover() -> Dictionary:
+	var out := {"units": 0, "essence": 0, "installs": 0, "gold": 0, "byTier": [0, 0, 0]}
+	for i in roster.size():
+		if not kept("u", i):
+			out["units"] += 1
+			out["essence"] += leftover_essence(roster[i]["type"])
+			var t := mini(2, int(Data.balance()["units"][roster[i]["type"]]["tier"]))
+			out["byTier"][t] += 1
+	for i in installs.size():
+		if not kept("i", i):
+			out["installs"] += 1
+			out["gold"] += install_refund(i)
+	return out
+
+
+func can_buy_perk(i: int) -> bool:
+	return phase == "ritual" and i >= 0 and i < perk_offer.size() and not perks.has(perk_offer[i]) and gold >= perk_cost(perk_offer[i])
+
+
+func buy_perk(i: int) -> bool:
+	if not can_buy_perk(i):
+		return false
+	gold -= perk_cost(perk_offer[i])
+	perks.append(perk_offer[i])
+	return true
+
+
+## 유닛을 하나도 안 데려가면 다음 맵을 시작할 수 없다.
+func can_finish_ritual() -> bool:
+	if phase != "ritual":
+		return false
+	for e in keep:
+		if e["k"] == "u":
+			return true
+	return roster.is_empty()
+
+
+## 의식을 마친다: 남긴 것은 정수·금화로 바꾸고, 고른 것만 들고 다음 맵 첫 층으로.
+func finish_ritual() -> bool:
+	if not can_finish_ritual():
+		return false
+	var lo := leftover()
+	essence += lo["essence"]
+	gold += lo["gold"]
+	var names: Array = []
+	var new_roster: Array[Dictionary] = []
+	var new_inst: Array[Dictionary] = []
+	for e in keep:
+		if e["k"] == "u":
+			new_roster.append(roster[e["i"]])
+			names.append(["u", roster[e["i"]]["type"]])
+		else:
+			new_inst.append(installs[e["i"]])
+			names.append(["i", installs[e["i"]]["type"]])
+	roster = new_roster
+	installs = new_inst
+	keep.clear()
+	perk_offer.clear()
+	boss_wipe = false
+	phase = "won"
+	next_floor()
+	map_intro = {"map": map_no(), "kept": names, "essence": lo["essence"], "gold": lo["gold"]}
+	return true
+
+
+# ---------------------------------------------------------------- 저장(맵 첫 층 정비에서만)
+
+func can_save() -> bool:
+	return phase == "deploy"
+
+
+func to_save() -> Dictionary:
+	return {"v": 1, "seed": seed_value, "floor": floor_no, "gold": gold, "lives": lives, "essence": essence,
+		"roster": roster.duplicate(true), "installs": installs.duplicate(true), "perks": perks.duplicate(), "intro": map_intro.duplicate(true)}
+
+
+## 저장본으로 런을 되살린다. 적과 상점은 시드로 다시 만든다(같은 층이면 같은 결과).
+static func from_save(d: Dictionary) -> RefCounted:
+	var run = (load("res://src/logic/run.gd") as GDScript).new(int(d["seed"]))
+	run.floor_no = int(d["floor"])
+	run.gold = int(d["gold"])
+	run.lives = int(d["lives"])
+	run.essence = int(d["essence"])
+	run.roster.clear()
+	for u: Dictionary in d["roster"]:
+		var x := {}
+		for k: String in u:
+			x[k] = u[k] if u[k] is bool else int(u[k]) if (u[k] is float or u[k] is int) else u[k]
+		run.roster.append(x)
+	run.installs.clear()
+	for it: Dictionary in d["installs"]:
+		run.installs.append({"type": it["type"], "c": int(it["c"]), "r": int(it["r"]), "paid": int(it["paid"])})
+	run.perks.clear()
+	for p: String in d["perks"]:
+		run.perks.append(p)
+	run.map_intro = d.get("intro", {})
+	run.enemies = Battle.roll_enemies(run._floor_seed(), run.floor_no)
+	run._roll_shop()
+	run._save_layout()
+	run.phase = "deploy"
+	return run
