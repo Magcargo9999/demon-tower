@@ -9,6 +9,8 @@ const Run := preload("res://src/logic/run.gd")
 const Data := preload("res://src/data.gd")
 const Bot := preload("res://test/bot.gd")
 const MeterRows := preload("res://src/ui/meter_rows.gd")
+const Power := preload("res://src/logic/power.gd")
+const Tok := preload("res://src/ui/tokens.gd")
 
 const Y_KINDS := ["none", "triple", "small", "fullhouse", "large", "four", "yacht"]
 var _failed := 0
@@ -59,6 +61,7 @@ func _initialize() -> void:
 	_check("해금 표: 기본 세트가 닫혀 있음·마도서 카드·잠긴 유닛이 팩·요트·교환에 안 샘", _check_unlocks)
 	_check("전투 개편(v.0.24): 필살기 기세·적 고유 기믹·편성·5층 중간 보스·유물·시작 공통팩", _check_overhaul)
 	_check("딜 순위: 준·받은 피해·회복 합계, 잡몹은 부른 유닛 몫, 1초 기록", _check_meter)
+	_check("역할 문장·위력: 모든 역할군에 그림, 승급·단련·계약이면 위력이 오름", _check_power)
 
 	var rep := {}
 	_check("봇 %d판: 막힘과 오류 없음" % runs, func() -> String:
@@ -1683,6 +1686,26 @@ func _check_meter() -> String:
 	var rows := MeterRows.ranked(b, "dealt")
 	_expect(int(rows[0]["dealt"]) >= int(rows[-1]["dealt"]), "딜 순위가 큰 순서가 아님")
 	return "%d초, 잡몹 %d, 준 피해 %d, 회복 %d" % [b.timeline.size(), minions, int(got["dealt"]), int(got["healed"])]
+
+
+func _check_power() -> String:
+	var used := {}
+	for type: String in Data.balance()["units"]:
+		for r in Data.balance()["units"][type].get("roles", []):
+			used[str(r)] = true
+	for r: String in used:
+		_expect(Tok.ROLE_ICON.has(r), "역할 문장 그림이 없음: " + r)
+	for line: Array in [["goblin", "hobgoblin", "ogre"], ["skeleton", "boneknight", "deathknight"], ["devil", "archdevil", "balrog"]]:
+		var a := Power.of_type(line[0])
+		var b := Power.of_type(line[1])
+		var c := Power.of_type(line[2])
+		_expect(a > 0 and a < b and b < c, "승급할수록 위력이 오르지 않음: %s %d·%d·%d" % [line[0], a, b, c])
+	_expect(Power.of_type("goblin", 2) > Power.of_type("goblin"), "단련해도 위력이 그대로")
+	_expect(Power.of_type("goblin", 0, false) > Power.of_type("goblin"), "필멸 계약 공격 보너스가 위력에 안 들어감")
+	var b := Battle.new(5, [_u("ogre", 2.0, 3.0, 5, 1)], [_u("e_thug", 9.0, 3.0, 5)])
+	var live := Power.of_unit(b.units[0])
+	_expect(absi(live - Power.of_type("ogre")) <= maxi(3, Power.of_type("ogre") / 20), "전장 위력과 카드 위력이 너무 다름(%d, %d)" % [live, Power.of_type("ogre")])
+	return "역할 %d종, 고블린 %d → 오우거 %d" % [used.size(), Power.of_type("goblin"), Power.of_type("ogre")]
 
 
 func _check_overhaul() -> String:

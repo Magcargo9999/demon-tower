@@ -20,6 +20,51 @@ const ROLE_SUPPORT := Color("a98be0")
 const CHART := [Color("ecd08f"), Color("e0874a"), Color("6f9fd8"), Color("a98be0"), Color("7fc4a4"), Color("d9604c"), Color("c8d0d8"), Color("b08a5a")]
 
 
+## 등급 색(시안 B): 하급 동, 중급 은, 상급 금, 72악마·보스 핏빛. 카드 테와 역할 문장 고리에 쓴다.
+const TIER := [Color("c9874a"), Color("c8d0d8"), Color("ecc45a"), Color("e0505a")]
+
+
+static func tier_color(tier: int) -> Color:
+	return TIER[clampi(tier, 0, TIER.size() - 1)]
+
+
+## 역할 문장(시안 A): 20×20 칸 안의 선(점 목록)과 원([중심 x, 중심 y, 반지름]).
+const ROLE_ICON := {
+	"tank": {"lines": [[10, 2.5, 16.5, 5, 16.5, 10, 15, 14, 10, 17.5, 5, 14, 3.5, 10, 3.5, 5, 10, 2.5]]},
+	"bruiser": {"lines": [[5, 15, 16, 4], [6.5, 10.5, 9.5, 13.5], [3.5, 16.5, 5, 15]]},
+	"assassin": {"lines": [[4, 16, 8, 4], [9, 16, 12, 4], [14, 16, 16.5, 6]]},
+	"marksman": {"lines": [[4, 16, 16, 4], [11, 4, 16, 4, 16, 9], [4, 12, 4, 16, 8, 16]]},
+	"mage": {"lines": [[10, 2.5, 12, 8, 17.5, 8, 13, 11.5, 14.8, 17, 10, 13.6, 5.2, 17, 7, 11.5, 2.5, 8, 8, 8, 10, 2.5]]},
+	"healer": {"lines": [[10, 3.5, 10, 16.5], [3.5, 10, 16.5, 10]]},
+	"buffer": {"lines": [[4, 11, 10, 5, 16, 11], [4, 16.5, 10, 10.5, 16, 16.5]]},
+	"control": {"circles": [[7, 10, 4], [13, 10, 4]]},
+	"summoner": {"circles": [[10, 10, 7], [10, 10, 2.5]], "lines": [[10, 3, 10, 7.5], [10, 12.5, 10, 17]]},
+	"engineer": {"circles": [[10, 10, 3.5]], "lines": [[10, 2.5, 10, 5.5], [10, 14.5, 10, 17.5], [2.5, 10, 5.5, 10], [14.5, 10, 17.5, 10], [4.7, 4.7, 6.8, 6.8], [13.2, 13.2, 15.3, 15.3], [4.7, 15.3, 6.8, 13.2], [13.2, 6.8, 15.3, 4.7]]},
+}
+
+
+## 역할 문장 하나를 그린다. center는 그림 가운데, px는 한 변 길이.
+static func draw_role(ci: CanvasItem, center: Vector2, px: float, role: String, color: Color, width: float = 1.6) -> void:
+	var ic: Dictionary = ROLE_ICON.get(role, {})
+	var k := px / 20.0
+	var o := center - Vector2(10, 10) * k
+	for ln: Array in ic.get("lines", []):
+		var pts := PackedVector2Array()
+		for i in range(0, ln.size(), 2):
+			pts.append(o + Vector2(float(ln[i]), float(ln[i + 1])) * k)
+		ci.draw_polyline(pts, color, width, true)
+	for c: Array in ic.get("circles", []):
+		ci.draw_arc(o + Vector2(float(c[0]), float(c[1])) * k, float(c[2]) * k, 0.0, TAU, 24, color, width, true)
+
+
+## 둥근 문장 패: 먹빛 바탕 + 등급 색 고리 + 역할 그림(역할 묶음 색). r은 반지름.
+static func draw_role_badge(ci: CanvasItem, center: Vector2, r: float, role: String, tier: int) -> void:
+	ci.draw_circle(center, r, Color(INK, 0.94))
+	ci.draw_arc(center, r - 0.8, 0.0, TAU, 28, tier_color(tier), 1.8, true)
+	if role != "":
+		draw_role(ci, center, r * 1.3, role, role_color([role]), maxf(1.2, r * 0.17))
+
+
 ## 역할군 목록의 첫 역할로 묶음 색을 고른다.
 static func role_color(roles: Array) -> Color:
 	var r := str(roles[0]) if not roles.is_empty() else ""

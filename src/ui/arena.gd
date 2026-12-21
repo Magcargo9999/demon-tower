@@ -1844,3 +1844,5 @@ func _draw_bar(ci: CanvasItem, v: UnitView, u: Battle.Unit, d: Dictionary, at: V
 		ci.draw_rect(Rect2(at + Vector2(0, 9), Vector2(w * minf(1.0, mr), 3)), _a(T.GOLD_BRIGHT, blink) if full else Color(0.72, 0.45, 1.0))
 	if u.pip > 0:
 		T.draw_pip(ci, at + Vector2(w + 12.0, 2.0), u.pip, 7.0)
+	if not (u.minion or u.hazard or u.structure or u.tile):  # 역할 문장(고리 = 등급 색): 체력 막대 왼쪽
+		T.draw_role_badge(ci, at + Vector2(-12.0, 3.0), 8.0, u.prole(), u.tier)

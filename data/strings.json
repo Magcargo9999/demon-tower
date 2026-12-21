@@ -59,6 +59,8 @@
   "meter.healed": "회복",
   "meter.kills": "처치",
   "meter.tabHint": "Tab 바꾸기",
+  "power.n": "위력 {n}",
+  "power.tip": "위력 = √(초당 피해 × 버티는 체력). 지원 역할은 회복·버프 몫을 더해 잰다",
   "record.btn": "판 기록 (R)",
   "record.title": "판 기록",
   "record.close": "닫기 (Esc)",

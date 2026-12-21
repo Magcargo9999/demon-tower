@@ -19,6 +19,8 @@ const UnitView := preload("res://src/ui/unit_view.gd")
 const Inventory := preload("res://src/ui/inventory.gd")
 const CardDraw := preload("res://src/ui/card_draw.gd")
 const Meter := preload("res://src/ui/meter.gd")
+const RoleBadge := preload("res://src/ui/role_badge.gd")
+const Power := preload("res://src/logic/power.gd")
 const VipTable := preload("res://src/meta/vip_table.tscn")
 const MetaSave := preload("res://src/meta/meta_save.gd")
 const CardBook := preload("res://src/meta/card3d.gd")
@@ -760,7 +762,8 @@ func _chip(parent: Node, text: String, pos: Vector2, bg: Color, fg: Color) -> vo
 ## 유닛 카드 한 장(대기석, 전투 중 상태 줄에서 같이 쓴다).
 func _unit_card(parent: Node, rect: Rect2, type: String, lit: bool, pip: int = 0, pip2: int = 0) -> Panel:
 	var card := Panel.new()
-	card.add_theme_stylebox_override("panel", T.box(T.INK_2, T.GOLD_BRIGHT if lit else T.STONE_2, 2 if lit else 1))
+	var tier := int(Data.balance()["units"].get(type, {}).get("tier", 0))
+	card.add_theme_stylebox_override("panel", T.box(T.INK_2, T.GOLD_BRIGHT if lit else Color(T.tier_color(tier), 0.8), 2))  # 테 = 등급 색(시안 B)
 	card.position = rect.position
 	card.size = rect.size
 	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -777,6 +780,14 @@ func _unit_card(parent: Node, rect: Rect2, type: String, lit: bool, pip: int = 0
 	mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(mark)
 	_label(card, Data.t("unit.%s.name" % type), T.FONT_TITLE, 15, T.BONE, Vector2(58, 10))
+	var roles: Array = Data.balance()["units"][type].get("roles", [])
+	var badges := Control.new()  # 역할 문장: 초상 아래(고리 = 등급 색)
+	badges.position = Vector2(4, rect.size.y - 18)
+	badges.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badges.draw.connect(func() -> void:
+		for i in roles.size():
+			T.draw_role_badge(badges, Vector2(8 + i * 17, 8), 7.5, str(roles[i]), tier))
+	card.add_child(badges)
 	return card
 
 
@@ -818,6 +829,22 @@ func _build_tags() -> void:
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		l.add_theme_color_override("font_outline_color", T.INK)
 		l.add_theme_constant_override("outline_size", 4)
+		if Data.balance()["units"].get(e["type"], {}).get("hazard", false):
+			continue
+		var et := RoleBadge.new()  # 역할 문장 + 위력(층 배율 포함)
+		et.of_type(e["type"], 0, true, false)
+		et.power = Power.of_enemy(e)
+		et.fit()
+		et.position = head - Vector2(et.size.x * 0.5, 22)
+		_tags.add_child(et)
+	for u: Dictionary in run.roster:  # 출전한 아군도 같은 줄(단련·계약 반영)
+		if int(u["c"]) < 0:
+			continue
+		var at := RoleBadge.new()
+		at.of_type(u["type"], int(u.get("lv", 0)), bool(u.get("soul", true)))
+		var top := Arena.to_screen(float(u["c"]) + 0.5, float(u["r"]) + 0.5) - Vector2(0, float(Art.info(u["type"]).get("h", 80)) * Arena.vs + 26.0)
+		at.position = top - Vector2(at.size.x * 0.5, 0)
+		_tags.add_child(at)
 
 
 ## 누른 것의 정보 카드(롤체처럼 오른쪽에 뜬다): 그림, 이름, 수치·스킬·지능·눈·승급 경로, 보조 버튼과 "상세".
@@ -879,6 +906,15 @@ func _build_pop() -> void:
 			ch.size = Vector2(28, 28)
 			ch.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			frame.add_child(ch)
+	var rt := RoleBadge.new()  # 그림 칸 왼쪽 위: 역할 문장 + 첫 역할 이름 + 위력
+	rt.of_type(type, 0 if enemy else int(u.get("lv", 0)), true if enemy else bool(u.get("soul", true)))
+	if enemy:
+		rt.power = Power.of_enemy(u)
+	rt.names = true
+	rt.fit()
+	rt.position = Vector2(6, 6)
+	rt.tooltip_text = Data.t("power.tip")
+	frame.add_child(rt)
 	var nl := _label(_pop_body, Data.t("unit.%s.name" % type), T.FONT_TITLE, 20, T.BLOOD_BRIGHT if enemy else T.BONE, Vector2(14, 158))
 	if not enemy and not u["soul"]:
 		_chip(_pop_body, Data.t("soul.pact"), Vector2(22 + nl.get_minimum_size().x, 164), T.BLOOD, T.BONE)
@@ -951,7 +987,8 @@ func _card_text(text: String, color: Color, y: float, h: float) -> Label:
 ## 대기석 칸 하나: 받침 위에 기물(원화 전신)을 세우고, 결사·눈·이름은 작은 표로만.
 func _bench_fig(rect: Rect2, u: Dictionary, lit: bool) -> Panel:
 	var plate := Panel.new()
-	plate.add_theme_stylebox_override("panel", T.box(Color(T.INK_2, 0.9), T.GOLD_BRIGHT if lit else T.STONE_2, 2 if lit else 1))
+	var tier := int(Data.balance()["units"].get(u["type"], {}).get("tier", 0))
+	plate.add_theme_stylebox_override("panel", T.box(Color(T.INK_2, 0.9), T.GOLD_BRIGHT if lit else Color(T.tier_color(tier), 0.8), 2))  # 테 = 등급 색(시안 B)
 	plate.position = rect.position
 	plate.size = rect.size
 	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -962,6 +999,11 @@ func _bench_fig(rect: Rect2, u: Dictionary, lit: bool) -> Panel:
 	fig.size = Vector2(80, 86)
 	fig.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	plate.add_child(fig)
+	var tag := Control.new()  # 역할 문장 + 위력(단련·계약 반영)
+	tag.position = Vector2(4, 6)
+	tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tag.draw.connect(func() -> void: CardDraw.draw_unit_tag(tag, u["type"], Vector2.ZERO, 7.0, int(u.get("lv", 0)), bool(u.get("soul", true))))
+	plate.add_child(tag)
 	if not u.get("soul", true):
 		_chip(plate, Data.t("soul.pact"), Vector2(4, -9), T.BLOOD, T.BONE)
 	var nl := _label(plate, Data.t("unit.%s.name" % u["type"]), T.FONT_BODY_BOLD, 11, T.BONE, Vector2(6, rect.size.y - 18))
@@ -2612,7 +2654,15 @@ func _syn_row(key: String, c: Dictionary, a: Dictionary, y: float, h: float) -> 
 		hexc.draw_string(T.FONT_BODY_BOLD, Vector2(0, 19), str(n), HORIZONTAL_ALIGNMENT_CENTER, 26, 13, T.INK if on else T.BONE))
 	row.add_child(hexc)
 	var nm := _label(row, syn_name(key), T.FONT_BODY_BOLD, 13, T.BONE if on else T.BONE_DIM, Vector2(42, 5 if on else 7))
-	_label(row, Data.t("syn.axis." + str(c["axis"])), T.FONT_BODY, 10, T.BONE_DIM, Vector2(46 + nm.get_minimum_size().x, 8 if on else 10))
+	var ax := 46.0 + nm.get_minimum_size().x
+	if T.ROLE_ICON.has(key):  # 역할군 줄: 이름 옆에 역할 문장(전장·카드와 같은 그림)
+		var ic := Control.new()
+		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ic.position = Vector2(ax, (5.0 if on else 7.0) + 1.0)
+		ic.draw.connect(func() -> void: T.draw_role(ic, Vector2(7, 8), 14.0, key, T.role_color([key]), 1.5))
+		row.add_child(ic)
+		ax += 18.0
+	_label(row, Data.t("syn.axis." + str(c["axis"])), T.FONT_BODY, 10, T.BONE_DIM, Vector2(ax, 8 if on else 10))
 	var steps: Array = c["steps"]
 	var right := ""
 	if on:
