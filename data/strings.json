@@ -277,7 +277,7 @@
   "tab.contract": "계약서",
   "tab.patron": "성좌",
   "tab.book": "족보",
-  "tab.keys": "1–6 탭 전환 · Esc 배치",
+  "tab.keys": "1–6 탭 전환 · Esc 배치 · Space 전투 시작",
   "pop.detail": "상세 →",
   "pop.kept": "혼 계약 · 전사 3초 후 부활",
   "deploy.comboOpen": "족보 보기 ›",
