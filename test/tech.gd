@@ -103,11 +103,23 @@ func _boss_floor() -> String:
 		return "보스 %d→%d, 벨 %d→%d" % [bosses, b2, bells, bl2]
 	if run.enemies.size() != 1 + bells + 1:
 		return "적 수 %d" % run.enemies.size()
-	return "(벨 %d)" % bells
+	# 맵 5층 중간 보스도 남는다
+	run.floor_no = 5
+	_set_floors({})
+	run._roll_floor()
+	var mids := run.enemies.filter(func(e: Dictionary) -> bool: return e.has("mid")).size()
+	_set_floors({"5": {"enemies": [{"type": "goblin", "c": run.field_w() - 1, "r": 0}]}})
+	run._roll_floor()
+	var mids2 := run.enemies.filter(func(e: Dictionary) -> bool: return e.has("mid")).size()
+	if mids != mids2 or run.enemies.size() != mids + 1:
+		return "중간 보스 %d→%d, 적 %d" % [mids, mids2, run.enemies.size()]
+	return "(벨 %d, 중간 보스 %d)" % [bells, mids]
 
 
 func _battle_runs() -> String:
 	var run := Run.new(31)
+	while not run.pending_packs.is_empty():  # 시작 공통팩: 유닛이 여기서 들어온다
+		run.open_pending()
 	var fw := run.field_w()
 	_set_floors({"1": {"enemies": [{"type": "skeleton", "c": fw - 1, "r": 1}, {"type": "skeleton", "c": fw - 1, "r": 4}], "terrain": [{"k": "high", "c": fw - 2, "r": 2}]}})
 	run._roll_floor()

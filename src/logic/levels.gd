@@ -108,7 +108,7 @@ static func make(t: String, c: int, r: int, base: Dictionary) -> Dictionary:
 
 ## 보스·벨·중간 보스처럼 편집기가 건드리지 않는 적.
 static func _special(e: Dictionary) -> bool:
-	return int(e.get("boss", 0)) > 0 or str(e.get("type", "")) == "bell" or bool(e.get("mid", false))
+	return int(e.get("boss", 0)) > 0 or str(e.get("type", "")) == "bell" or e.has("mid")
 
 
 ## 편집기 팔레트: 일반 적(하급) + 하우스 함정.
