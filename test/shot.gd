@@ -301,6 +301,13 @@ func _play() -> void:
 			_expect(_main.btn_result.disabled, "전리품을 고르기 전인데 다음 층 버튼이 켜져 있음")
 			await _click_button(_main.btn_choices[1])
 			await _shot("4-결과")
+			await _click_button(_main.btn_record)  # 판 기록: 순위표 + 누적 그래프
+			await _frames(3)
+			_expect(_main._record.visible, "판 기록 버튼을 눌러도 판 기록이 안 열림")
+			await _shot("4r-판기록")
+			await _click(_main._record.close_rect().get_center())
+			await _frames(3)
+			_expect(not _main._record.visible, "판 기록 닫기가 안 됨")
 			first_win = false
 		if not _main.btn_choices.is_empty():  # 전리품 카드(♣♦♥, 유닛 없음): 고르면 가방·설치물·퍽으로 들어간다
 			var before: int = _main.state()["roster"].size()

@@ -18,6 +18,7 @@ const PrepTabs := preload("res://src/ui/prep_tabs.gd")
 const UnitView := preload("res://src/ui/unit_view.gd")
 const Inventory := preload("res://src/ui/inventory.gd")
 const CardDraw := preload("res://src/ui/card_draw.gd")
+const Meter := preload("res://src/ui/meter.gd")
 const VipTable := preload("res://src/meta/vip_table.tscn")
 const MetaSave := preload("res://src/meta/meta_save.gd")
 const CardBook := preload("res://src/meta/card3d.gd")
@@ -163,6 +164,9 @@ var _debug: PanelContainer
 var _debug_state: Label
 var _strip: Control
 var _info: Panel
+var _meter: Meter.Live  # 전황 칸의 딜 순위(전투·결과 때)
+var _record: Meter.Board  # 결과 창의 판 기록(R)
+var _meter_metric := 0  # 딜 순위 지표(준 피해·받은 피해·회복). 판이 바뀌어도 고른 것을 유지
 var _score: Control
 var _score_ally: Label
 var _score_enemy: Label
@@ -216,6 +220,7 @@ var btn_bet_down: Button
 var _essence: Label
 var btn_sound: Button
 var btn_result: Button
+var btn_record: Button  # 결과 창 "판 기록"
 var _merge: ColorRect
 var _merge_col: VBoxContainer
 var merge_a := -1
@@ -655,6 +660,15 @@ func _build_game() -> void:
 	panel.size = Vector2(480, 460)
 	panel.pivot_offset = Vector2(240, 230)
 	_result.add_child(panel)
+	btn_record = _button(_result, "small", Vector2(1012, 648))  # 오른쪽 아래(전투 때 배속 버튼 자리): 결과 창 높이를 건드리지 않는다
+	btn_record.custom_minimum_size = Vector2(236, 44)
+	btn_record.text = Data.t("record.btn")
+	btn_record.focus_mode = Control.FOCUS_NONE
+	btn_record.pressed.connect(_toggle_record)
+	_record = Meter.Board.new()
+	_record.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_record.visible = false
+	_result.add_child(_record)
 	var col := VBoxContainer.new()
 	col.alignment = BoxContainer.ALIGNMENT_CENTER
 	col.add_theme_constant_override("separation", 12)
@@ -768,8 +782,20 @@ func _unit_card(parent: Node, rect: Rect2, type: String, lit: bool, pip: int = 0
 
 ## 오른쪽 위 중계 카드(전투·결과 때만).
 func _build_info() -> void:
+	if _meter != null and is_instance_valid(_meter):
+		_meter_metric = _meter.metric
 	_clear(_info)
+	_meter = null
 	_info.size = Vector2(280, 272)
+	if run != null and run.battle != null:  # 전투·결과: 위는 딜 순위, 아래는 최근 처치 두 줄
+		_meter = Meter.Live.new()
+		_meter.bt = run.battle
+		_meter.metric = _meter_metric
+		_meter.feed = _feed
+		_info.size.y = _meter.want_height()
+		_meter.size = _info.size
+		_info.add_child(_meter)
+		return
 	_label(_info, Data.t("feed.title"), T.FONT_TITLE, 17, T.BONE, Vector2(14, 10))
 	if _feed.is_empty():
 		_label(_info, Data.t("feed.empty"), T.FONT_BODY, 13, T.BONE_DIM, Vector2(14, 44))
@@ -1314,6 +1340,8 @@ func _refresh() -> void:
 	if run.phase in ["over", "clear"]:
 		_delete_save()
 	_result.visible = ended
+	if not ended:
+		_record.visible = false
 	if ended:
 		var kind := "clear"
 		if run.phase == "won":
@@ -1395,6 +1423,12 @@ func _update_battle_hud() -> void:
 				ehp += maxf(0.0, float(u.hp))
 				emax += float(u.max_hp)
 	_enemy_fill.visible = bt.puzzle
+	if _meter != null and is_instance_valid(_meter):
+		var hh := _meter.want_height()
+		if absf(hh - _info.size.y) > 0.5:  # 소환물이 새 줄을 만들면 칸을 늘린다
+			_info.size.y = hh
+			_meter.size = _info.size
+		_meter.queue_redraw()
 	if bt.puzzle and emax > 0.0:
 		_enemy_fill.size.x = 90.0 * ehp / emax
 	for pair: Array in [[_score_ally, shown[0]], [_score_enemy, shown[1]]]:
@@ -2232,6 +2266,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if k == KEY_F3:
 		debug_on = not debug_on
 		_debug.visible = debug_on and _game.visible
+	elif run != null and run.phase == "battle" and k == KEY_TAB and _meter != null:
+		_meter.cycle()  # 딜 순위 지표 바꾸기
+		_meter_metric = _meter.metric
+	elif run != null and _result.visible and (k == KEY_R or (k == KEY_ESCAPE and _record.visible)):
+		_toggle_record()
 	elif run != null and run.phase == "deploy" and not _merge.visible:
 		# 정비 탭: 1~6으로 바꾸고 Esc로 배치(전장)로 돌아온다
 		if k == KEY_ESCAPE and _tabs.confirm:
@@ -2938,6 +2977,19 @@ func _build_clue(col: VBoxContainer) -> void:
 	_clue_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_clue_text.custom_minimum_size = Vector2(330, 0)
 	_clue.set_meta("grid", grid)
+
+
+## 결과 창의 판 기록(순위표 + 누적 그래프)을 열고 닫는다. R 키·버튼·닫기 버튼·Esc.
+func _toggle_record() -> void:
+	if _record.visible or run == null or run.battle == null:
+		_record.visible = false
+		return
+	_sfx.play("click")
+	if _meter != null and is_instance_valid(_meter):
+		_meter_metric = _meter.metric
+	_record.metric = _meter_metric
+	var secs := roundi(float(run.battle.tick) / float(Data.balance()["battle"]["tickRate"]))
+	_record.open(run.battle, Data.t("record.title"), _result_title.text + " · " + Data.t("record.sec", {"n": secs}))
 
 
 ## 4×6 작은 지도: 내 진영 칸마다 받은 피해(진할수록 많이), 가장 많이 맞은 칸은 테두리.

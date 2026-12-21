@@ -77,6 +77,8 @@ class Unit:
 	var ult_used := false
 	var dealt := 0  # 이 판에 준 피해(결과 창 "가장 많이 때린 유닛")
 	var taken := 0  # 이 판에 받은 피해(결과 창 "가장 많이 맞은 자리")
+	var healed := 0  # 이 판에 실제로 채운 회복량(딜 순위 "회복")
+	var owner := -1  # 소환된 잡몹을 부른 유닛 번호(딜 순위에서 부른 유닛 몫으로 합친다)
 	var start := Vector2i.ZERO  # 처음 선 칸
 	var boss := 0  # 10층 보스 번호(1~5). 화면은 Arena.boss_of로 읽는다
 	var structure := false  # 움직이지도 치지도 않는 구조물(벨)
@@ -198,6 +200,7 @@ var phase := 0  # 보스 페이즈 1~3
 var bells: Array[int] = []  # 벨 유닛 번호
 var _ring_t := 0.0
 var _ring_next := 0
+var timeline: Array[Dictionary] = []  # 1초마다 아군 기록 {id: [준 피해, 받은 피해, 회복]} (결과 창 누적 그래프)
 var _warns: Array[Dictionary] = []  # 예고 중인 기믹 {t, kind, bell, cells}
 var _close_t := -1.0  # 마감 벨까지 남은 초(3페이즈)
 var _close_warned := false
@@ -1682,6 +1685,7 @@ func _heal(src: Unit, a: Unit, amount: float) -> void:
 	if _has(src, "healer", 2):
 		amount *= 1.0 + _role("healer", 2, "heal", 0.0)
 	var over := a.hp + roundi(amount) - a.max_hp
+	src.healed += mini(roundi(amount), a.max_hp - a.hp)
 	a.hp = mini(a.max_hp, a.hp + roundi(amount))
 	if over > 0:  # 부에르: 넘친 회복이 공격력으로
 		for bu in units:
@@ -1771,7 +1775,7 @@ func _cast(u: Unit, t: Unit) -> void:
 						n += int(_role("summoner", 2, "extra", 0.0))
 					n += int(u.gx.get("summonAdd", 0))  # 망자의 등불
 					for k in n:
-						_summon(u.team, str(sk["minion"]), at + Vector2(0.0, 0.3 * k), float(sk.get("minionSec", 5.0)))
+						_summon(u.team, str(sk["minion"]), at + Vector2(0.0, 0.3 * k), float(sk.get("minionSec", 5.0)), u)
 						if _has(u, "summoner", 2):
 							var m := units[-1]
 							m.max_hp = roundi(m.max_hp * (1.0 + _role("summoner", 2, "hp", 0.0)))
@@ -1837,7 +1841,7 @@ func _cast(u: Unit, t: Unit) -> void:
 		"turret":
 			# 데블고블린: 앞 칸에 화염 포탑(설치물 취급, minionSec초, 2칸 사거리 불창)
 			var side := 1.0 if u.team == 0 else -1.0
-			_summon(u.team, str(sk["minion"]), Vector2(u.x + side * 0.9, u.y), float(sk.get("minionSec", 10.0)))
+			_summon(u.team, str(sk["minion"]), Vector2(u.x + side * 0.9, u.y), float(sk.get("minionSec", 10.0)), u)
 			var m := units[-1]
 			m.atk = u.atk * 0.6
 		"grave":
@@ -1851,7 +1855,7 @@ func _cast(u: Unit, t: Unit) -> void:
 			while spots.size() < n:
 				spots.append(Vector2(u.x + (0.8 if u.team == 0 else -0.8), u.y + 0.4 * spots.size()))
 			for at in spots:
-				_summon(u.team, str(sk["minion"]), at, float(sk.get("minionSec", 6.0)))
+				_summon(u.team, str(sk["minion"]), at, float(sk.get("minionSec", 6.0)), u)
 			_deal(u, t, _skill_dmg(u), true)
 		"roulette":
 			# 룰렛 마녀: 피해 2배 / 아군 회복 / 적 기절
@@ -1951,10 +1955,43 @@ func _support(u: Unit) -> void:
 
 
 ## 잡몹을 부른다(뼈 잡몹). 킬 점수 0, 부활하지 않고 시간이 지나면 사라진다.
-func _summon(team: int, type: String, at: Vector2, sec: float) -> void:
+## 딜 순위 표: 아군 유닛별 {id, type, dealt, taken, healed, kills}(유닛 순서대로).
+## 잡몹은 부른 유닛 몫으로 합치고, 부른 이를 모르는 잡몹은 뺀다. 아군 설치물(포탑)은 한 줄로 남는다.
+func ally_sheet() -> Array[Dictionary]:
+	var by := {}
+	var order: Array[int] = []
+	for u in units:
+		if u.team != 0 or u.hazard:
+			continue
+		var key := u.owner if u.minion and u.owner >= 0 else u.id
+		if u.minion and u.owner < 0:
+			continue
+		if not by.has(key):
+			by[key] = {"id": key, "type": units[key].type, "dealt": 0, "taken": 0, "healed": 0, "kills": 0}
+			order.append(key)
+		var row: Dictionary = by[key]
+		row["dealt"] += u.dealt
+		row["taken"] += u.taken
+		row["healed"] += u.healed
+		row["kills"] += u.kills
+	var out: Array[Dictionary] = []
+	for k in order:
+		out.append(by[k])
+	return out
+
+
+func _sheet_sample() -> Dictionary:
+	var out := {}
+	for row in ally_sheet():
+		out[int(row["id"])] = [int(row["dealt"]), int(row["taken"]), int(row["healed"])]
+	return out
+
+
+func _summon(team: int, type: String, at: Vector2, sec: float, by: Unit = null) -> void:
 	_spawn(team, {"type": type, "x": at.x, "y": at.y, "soul": false, "scale": 1.0})
 	var m := units[-1]
 	m.minion = true
+	m.owner = by.id if by != null else -1
 	m.ttl = sec
 	m.skill_t = 999.0
 	_clamp_to_field(m)
@@ -2146,6 +2183,7 @@ func _start_relics() -> void:
 			_spawn(0, {"type": best.type, "x": best.x, "y": clampf(best.y + (0.8 if best.y < float(fh) * 0.5 else -0.8), 0.3, float(fh) - 0.3), "soul": true, "intel": best.intel})
 			var m := units[-1]
 			m.minion = true
+			m.owner = best.id  # 거울 분신의 활약은 본체 몫
 			m.max_hp = maxi(1, roundi(best.max_hp * k))
 			m.hp = m.max_hp
 			m.atk = best.atk * k
@@ -2276,6 +2314,8 @@ func step() -> void:
 	var cd_scale := 1.0 / (1.0 + float(b["frenzyAtkSpeed"])) if frenzy() else 1.0
 	events.clear()
 	tick += 1
+	if tick % int(b["tickRate"]) == 0:
+		timeline.append(_sheet_sample())
 
 	for u in units:
 		if u.alive or u.gone:

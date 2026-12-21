@@ -12,6 +12,25 @@ const GOLD_BRIGHT := Color("ecd08f")   # 올림 상태, 스킬
 const BLOOD := Color("a43a2c")         # 적
 const BLOOD_BRIGHT := Color("d9604c")  # 적 강조, 피해 숫자
 
+## 역할 묶음 색(딜 순위 막대·역할 표시): 앞줄(탱커·브루저) 파랑, 딜러(암살자·평타·스킬 원딜) 주황, 지원 보라.
+const ROLE_FRONT := Color("6f9fd8")
+const ROLE_DPS := Color("e0874a")
+const ROLE_SUPPORT := Color("a98be0")
+## 결과 창 누적 그래프 선 색(순위 순서). 옆 색끼리 밝기도 달라 겹쳐도 구분된다.
+const CHART := [Color("ecd08f"), Color("e0874a"), Color("6f9fd8"), Color("a98be0"), Color("7fc4a4"), Color("d9604c"), Color("c8d0d8"), Color("b08a5a")]
+
+
+## 역할군 목록의 첫 역할로 묶음 색을 고른다.
+static func role_color(roles: Array) -> Color:
+	var r := str(roles[0]) if not roles.is_empty() else ""
+	if r in ["tank", "bruiser"]:
+		return ROLE_FRONT
+	if r in ["assassin", "marksman", "mage"]:
+		return ROLE_DPS
+	if r == "":
+		return BONE_DIM
+	return ROLE_SUPPORT
+
 ## 글꼴(2026-12-21 사용자 선택: 시안 B + 블랙레터 카드). 라이선스는 assets/fonts/OFL-*.txt, 전부 SIL OFL 1.1.
 ## 제목 = 함렛(날 선 세리프), 본문 = 프리텐다드, 카드 영문 = Pirata One(블랙레터), 숫자·로마 숫자 = Cinzel.
 const FONT_TITLE: Font = preload("res://assets/fonts/Hahmlet-ExtraBold.ttf")
