@@ -1052,7 +1052,7 @@ func _build_debug() -> void:
 	var bal := Data.balance()
 	_debug_slider(col, "debug.speed", 0.25, 4.0, 0.25, 1.0, func(v: float) -> void: debug_speed = v)
 	_debug_slider(col, "debug.timeLimit", 10, 90, 5, bal["battle"]["timeLimitSec"], func(v: float) -> void: bal["battle"]["timeLimitSec"] = v)
-	_debug_slider(col, "debug.enemyScale", 0.0, 0.5, 0.01, bal["run"]["enemyScalePerFloor"], func(v: float) -> void: bal["run"]["enemyScalePerFloor"] = v)
+	_debug_slider(col, "debug.enemyScale", 0.3, 2.0, 0.05, bal["levelSheet"]["mul"], func(v: float) -> void: bal["levelSheet"]["mul"] = v)
 	_debug_slider(col, "debug.variance", 0.0, 0.5, 0.05, bal["battle"]["dmgVariance"], func(v: float) -> void: bal["battle"]["dmgVariance"] = v)
 	_debug_state = _label(col, "", T.FONT_BODY, 12, T.BONE_DIM)
 	var note := _label(col, Data.t("debug.note"), T.FONT_BODY, 12, T.BONE_DIM)

@@ -233,6 +233,9 @@ func _build_scout(run) -> void:
 		for id: String in enc:
 			names.append(Data.t("enc.%s.name" % id))
 		boss += " · " + Data.t("scout.encounter", {"name": " + ".join(names)})
+		var form := Battle.formation_of(run._floor_seed(), run.floor_no)
+		if form != "":
+			boss += " · " + Data.t("scout.form", {"name": Data.t("form.%s.name" % form)})
 	var rule: Label = host._label(_body, Data.t("info.rule", {"sec": int(Data.balance()["battle"]["timeLimitSec"])}) + " · " + boss, T.FONT_BODY, 13, T.BONE_DIM, Vector2(220, 18))
 	rule.size = Vector2(1028, 18)
 	rule.clip_text = true
