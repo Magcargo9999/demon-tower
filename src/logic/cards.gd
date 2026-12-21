@@ -1,5 +1,6 @@
 extends RefCounted
-## 런 안의 카드: 층 전리품(승리 때 3장 중 1)과 하우스 카드팩(한 팩 1장). 화면을 모르는 순수 로직.
+## 런 안의 카드: 층 전리품(승리 때 3장 중 1)과 하우스 팩(상점 대신, 맵마다 다른 시리즈). 화면을 모르는 순수 로직.
+## 팩 = 카드 여러 장(하우스 팩 3장 중 첫 장은 ♠ 기물, 시작 공통팩 5장은 칸마다 종류가 정해져 있음).
 ## 카드 = {suit: spade|club|diamond|heart, kind: unit|install|gear|item|perk, id, rarity: 0 일반 / 1 희귀 / 2 에픽, pip(유닛만)}
 ## 무늬: ♠ 기물, ♣ 함정·설치물, ♦ 장비·소모품, ♥ 퍽.
 
@@ -13,6 +14,27 @@ const SUIT := {"unit": "spade", "install": "club", "gear": "diamond", "item": "d
 
 static func pk() -> Dictionary:
 	return Data.balance()["packs"]
+
+
+## 시리즈 하나(balance packs.series[i]). 맵 번호가 넘치면 마지막 시리즈.
+static func series(i: int) -> Dictionary:
+	var all: Array = pk()["series"]
+	return all[clampi(i, 0, all.size() - 1)]
+
+
+## 이 층이 속한 맵의 시리즈 번호(0부터).
+static func series_of_floor(floor_no: int) -> int:
+	return clampi((floor_no - 1) / int(Data.balance()["run"]["floorsPerMap"]), 0, (pk()["series"] as Array).size() - 1)
+
+
+## 시리즈에 들어 있는 기물(tier 0 하급, 1 중급+변이). 시리즈가 비어 있으면 전체.
+static func series_units(ser: Dictionary, tier: int) -> Array:
+	var lines: Array = ser.get("lines", [])
+	var pool: Array = Battle.types_of_tier(tier) + (mutation_types() if tier == 1 else [])
+	if lines.is_empty():
+		return pool
+	var out: Array = pool.filter(func(t: String) -> bool: return lines.has(str(Data.balance()["units"][t].get("line", ""))))
+	return out if not out.is_empty() else pool
 
 
 static func card(kind: String, id: String, rarity: int, pip: int = 0) -> Dictionary:
@@ -111,24 +133,25 @@ static func consumable_pool(rarity: int) -> Array:
 	return out
 
 
-static func _unit_card(roll: Rng, rarity: int, banned: Array) -> Dictionary:
+static func _unit_card(roll: Rng, rarity: int, banned: Array, ser: Dictionary = {}) -> Dictionary:
 	if rarity >= 2:
-		var e := _pick(roll, epic_types(), banned)
+		var ep: Array = ser.get("epics", [])
+		var e := _pick(roll, ep if not ep.is_empty() else epic_types(), banned)
 		return card("unit", e, 2, int(Data.balance()["units"][e].get("pip", 0)))
-	var pool: Array = Battle.lesser_types() if rarity == 0 else Battle.types_of_tier(1) + mutation_types()
-	return card("unit", _pick(roll, pool, banned), rarity, 1 + roll.int_below(6))
+	return card("unit", _pick(roll, series_units(ser, mini(rarity, 1)), banned), rarity, 1 + roll.int_below(6))
 
 
-static func _install_card(roll: Rng, rarity: int, banned: Array) -> Dictionary:
-	var pools: Array = pk()["installs"]
+static func _install_card(roll: Rng, rarity: int, banned: Array, ser: Dictionary = {}) -> Dictionary:
+	var pools: Array = ser.get("installs", pk()["installs"])
 	return card("install", _pick(roll, pools[mini(rarity, pools.size() - 1)], banned), mini(rarity, 1))
 
 
 ## ♦: 재료·소모품·완성 장비. w = {material, consumable, item}
-static func _diamond_card(roll: Rng, rarity: int, w: Dictionary, banned: Array) -> Dictionary:
+static func _diamond_card(roll: Rng, rarity: int, w: Dictionary, banned: Array, ser: Dictionary = {}) -> Dictionary:
 	var k := _weighted(roll, w)
 	if k == "material":
-		return card("gear", _pick(roll, Gear.data()["materials"].keys(), banned), 0)
+		var mats: Array = ser.get("mats", [])
+		return card("gear", _pick(roll, mats if not mats.is_empty() else Gear.data()["materials"].keys(), banned), 0)
 	if k == "item":
 		return card("gear", _pick(roll, Gear.data()["items"].keys(), banned), 1)
 	var r := mini(rarity, 1)
@@ -147,23 +170,28 @@ static func _perk_card(roll: Rng, rarity: int, owned: Array, banned: Array) -> D
 	return card("perk", _pick(roll, pool, banned), r)
 
 
-## 카드팩 한 장. rarity를 미리 정해 넘긴다(천장·황금 칩·시작 팩 보장은 부르는 쪽이 정함).
-## 에픽은 언제나 에픽 기물이다.
-static func pack_card(roll: Rng, rarity: int, owned_perks: Array, banned: Array) -> Dictionary:
+## 카드팩 한 장. rarity를 미리 정해 넘긴다(천장·황금 칩 보장은 부르는 쪽이 정함).
+## kind = "" 이면 종류도 굴린다(unit/install/diamond/material/consumable/perk 고정 가능). 에픽은 언제나 에픽 기물이다.
+static func pack_card(roll: Rng, rarity: int, owned_perks: Array, banned: Array, ser: Dictionary = {}, kind: String = "") -> Dictionary:
 	if rarity >= 2:
-		return _unit_card(roll, 2, banned)
-	match _weighted(roll, pk()["kinds"]):
+		return _unit_card(roll, 2, banned, ser)
+	var k := kind if kind != "" else _weighted(roll, pk()["kinds"])
+	match k:
 		"unit":
-			return _unit_card(roll, rarity, banned)
+			return _unit_card(roll, rarity, banned, ser)
 		"install":
-			return _install_card(roll, rarity, banned)
+			return _install_card(roll, rarity, banned, ser)
 		"perk":
 			return _perk_card(roll, rarity, owned_perks, banned)
-	return _diamond_card(roll, rarity, {"material": 0.5, "consumable": 0.5} if rarity == 0 else {"consumable": 0.5, "item": 0.5}, banned)
+		"material":
+			return _diamond_card(roll, rarity, {"material": 1.0}, banned, ser)
+		"consumable":
+			return _diamond_card(roll, rarity, {"consumable": 1.0}, banned, ser)
+	return _diamond_card(roll, rarity, {"material": 0.5, "consumable": 0.5} if rarity == 0 else {"consumable": 0.5, "item": 0.5}, banned, ser)
 
 
 ## 층 전리품 n장(유닛 없음, 에픽 없음). 같은 키는 한 번만.
-static func loot(roll: Rng, n: int, owned_perks: Array, banned: Array) -> Array:
+static func loot(roll: Rng, n: int, owned_perks: Array, banned: Array, ser: Dictionary = {}) -> Array:
 	var lt: Dictionary = Gear.data()["loot"]
 	var out: Array = []
 	var seen := {}
@@ -174,11 +202,11 @@ static func loot(roll: Rng, n: int, owned_perks: Array, banned: Array) -> Array:
 		var c: Dictionary
 		match _weighted(roll, lt["suits"]):
 			"club":
-				c = _install_card(roll, rarity, banned)
+				c = _install_card(roll, rarity, banned, ser)
 			"heart":
 				c = _perk_card(roll, rarity, owned_perks, banned)
 			_:
-				c = _diamond_card(roll, rarity, lt["diamond"], banned)
+				c = _diamond_card(roll, rarity, lt["diamond"], banned, ser)
 		if c["id"] == "" or seen.has(c["id"]):
 			continue
 		seen[c["id"]] = true

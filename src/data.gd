@@ -20,7 +20,31 @@ static func meta() -> Dictionary:
 
 
 static func balance() -> Dictionary:
-	return _load("balance")
+	var first := not _cache.has("balance")
+	var b := _load("balance")
+	if first:
+		_grade_atk(b)
+	return b
+
+
+## 유닛 공격력은 데이터에 등급(1~6, 왕급 7, 구조물 0)으로 적는다. 읽을 때 실제 한 대 세기(battle.atkTable)로 바꾸고
+## 등급은 grade에 남긴다. 화면은 grade를 보여 준다.
+static func _grade_atk(b: Dictionary) -> void:
+	if not b.has("units") or not b.get("battle", {}).has("atkTable"):
+		return
+	var table: Array = b["battle"]["atkTable"]
+	for k: String in b["units"]:
+		var u: Dictionary = b["units"][k]
+		if u.has("grade"):
+			continue
+		var g := clampi(int(u.get("atk", 0)), 0, table.size() - 1)
+		u["grade"] = g
+		u["atk"] = float(table[g])
+
+
+## 공격력 등급(화면 표시용). 모르는 키는 0.
+static func grade(type: String) -> int:
+	return int(balance()["units"].get(type, {}).get("grade", 0))
 
 
 static func strings() -> Dictionary:

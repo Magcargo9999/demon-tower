@@ -8,7 +8,7 @@
 
 순서: 이름·버전 맞춤 → 임포트 → 규칙 검증과 봇 → 스크린샷 검증 → 수치표 → 웹·윈도우 내보내기
 만드는 것
-  dist/[게임 이름] v.0.NN.exe        윈도우 실행 파일 하나
+  dist/[게임 이름] v.0.NN 윈도우.zip  윈도우판(ContractTower.exe + .pck + console.exe, 압축 풀고 실행)
   dist/[게임 이름] v.0.NN 웹.zip      웹판 묶음(GitHub Pages 등에 올릴 때)
   dist/web/                         웹판 풀린 상태
   design/수치표.md                   balance.json에서 뽑은 수치 표(손으로 고치지 않는다)
@@ -109,14 +109,29 @@ def main():
     (dist / "web").mkdir(parents=True)
     (dist / ".gdignore").touch()
     run(["godot", "--headless", "--path", ".", "--export-release", "Web", "dist/web/index.html"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    run(["godot", "--headless", "--path", ".", "--export-release", "Windows", f"dist/{title}.exe"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    # 윈도우판은 실행 파일과 게임 데이터(.pck)를 나눠 폴더째 압축한다. 데이터를 exe에 붙이면 백신이 막는 일이 잦고,
+    # 영문 파일 이름이라야 압축 해제 프로그램·경로 문제를 피한다. console.exe는 안 열릴 때 오류를 보여 준다.
+    win = dist / "win"
+    shutil.rmtree(win, ignore_errors=True)
+    win.mkdir(parents=True)
+    run(["godot", "--headless", "--path", ".", "--export-release", "Windows", "dist/win/ContractTower.exe"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    (win / "실행 안내.txt").write_text(WIN_README.format(title=title), encoding="utf-8-sig")
+    shutil.make_archive(str(dist / f"{title} 윈도우"), "zip", win)
     shutil.make_archive(str(dist / f"{title} 웹"), "zip", dist / "web")
 
-    for f in [dist / f"{title}.exe", dist / f"{title} 웹.zip", dist / "web/index.html"]:
+    for f in [win / "ContractTower.exe", win / "ContractTower.pck", dist / f"{title} 윈도우.zip", dist / f"{title} 웹.zip", dist / "web/index.html"]:
         if not f.exists():
             sys.exit(f"내보내기 결과가 없음: {f.relative_to(ROOT)}")
         print(f"만듦: {f.relative_to(ROOT)} ({f.stat().st_size:,} 바이트)")
 
+
+WIN_README = """{title} 윈도우판
+
+1. 이 zip을 먼저 "압축 풀기" 하세요. zip 안에서 바로 누르면 게임 데이터(ContractTower.pck)를 못 찾아 열리지 않습니다.
+2. ContractTower.exe 를 두 번 누르세요. ContractTower.pck 는 같은 폴더에 있어야 합니다.
+3. "Windows의 PC 보호" 파란 창이 뜨면 "추가 정보" → "실행"을 누르세요(서명 안 된 시험판이라 뜹니다).
+4. 그래도 안 열리면 ContractTower.console.exe 를 실행해 검은 창에 뜬 글을 캡처해 보내 주세요.
+"""
 
 if __name__ == "__main__":
     main()

@@ -44,7 +44,7 @@ func _initialize() -> void:
 	_check("설치물: 상점·한도·옮기기·판매, 망루·가시 함정·피의 제단, 적 지능", _check_installs)
 	_check("맵 전환: 계승 의식 칸·정수 환산·퍽·완충 층·저장", _check_ritual)
 	_check("고유 스킬: 돌진·관통·화상·뼈 잡몹, 72악마 궁극기", _check_skills)
-	_check("유닛 상점·출전 칸·72악마 교환", _check_shop_demons)
+	_check("상점 없음·출전 칸·72악마 교환", _check_shop_demons)
 	_check("역할군별 움직임: 배후 잡기·길목 막기·힐러 곁·스킬 원딜 자리 지키기", _check_role_move)
 	_check("하우스 함정: 칩 지뢰·압류 철창·룰렛 바닥·감시 등·독촉 종, 전멸 판정에 안 셈", _check_hazards)
 	_check("맵 크기와 지형 11종: 맵마다 넓어짐, 층 배치 원칙, 칸마다 규칙", _check_terrain)
@@ -60,8 +60,8 @@ func _initialize() -> void:
 		var f := FileAccess.open("res://test/report.md", FileAccess.WRITE)
 		f.store_string(Bot.report_markdown(rep))
 		f.close()
-		if rep["demons"] == 0 or rep["refreshes"] == 0 or rep["bought"] == 0:
-			_error = "봇이 상점 구매(%d)·새로고침(%d)·72악마 교환(%d) 중 하나를 한 번도 못 함" % [rep["bought"], rep["refreshes"], rep["demons"]]
+		if rep["demons"] == 0 or rep["bought"] == 0:
+			_error = "봇이 하우스 팩 사기(%d)·72악마 교환(%d) 중 하나를 한 번도 못 함" % [rep["bought"], rep["demons"]]
 		if not rep["problems"].is_empty():
 			_error = "%d건. 첫 번째: 시드 %d, %s" % [rep["problems"].size(), rep["problems"][0]["seed"], rep["problems"][0]["what"]]
 		if rep["essenceBought"] == 0 or rep["melts"] == 0:
@@ -225,8 +225,11 @@ func _check_strings() -> String:
 		used["card.suit." + k] = true
 	for n in 3:
 		used["card.rarity.%d" % n] = true
-	for k: String in ["start", "start_epic", "shop", "vault"]:
+	for k: String in ["start", "house", "shop", "vault"]:
 		used["card.src." + k] = true
+	for sd: Dictionary in Data.balance()["packs"]["series"]:
+		used["series.%s.name" % sd["id"]] = true
+		used["series.%s.desc" % sd["id"]] = true
 	for n in 3:
 		used["fx.roulette.%d" % n] = true
 	for k: String in ["card.material", "card.gearItem", "card.consumable"]:
@@ -1115,23 +1118,8 @@ func _check_shop_demons() -> String:
 	var run := Run.new(9)
 	run.gold = 100
 	var sh: Dictionary = Data.balance()["shop"]
-	_expect(run.units_shop.size() == int(sh["unitSlots"]), "유닛 상점 진열 수가 틀림")
-	var first: Array = []
-	for it in run.units_shop:
-		first.append(it["type"] + str(it["pip"]))
+	_expect(not run.has_method("buy_unit") and not "units_shop" in run, "상점(유닛 진열)이 남아 있음")
 	var g := run.gold
-	_expect(run.buy_unit(0) and run.gold == g - int(run.units_shop[0]["cost"]) and run.roster[-1]["c"] == -1, "유닛을 사면 금화가 줄고 대기석에 들어가야 함")
-	_expect(not run.buy_unit(0), "산 칸을 또 살 수 있음")
-	g = run.gold
-	_expect(run.refresh_units() and run.gold == g - run.refresh_cost(), "새로고침 값이 틀림")
-	var same := true
-	for i in run.units_shop.size():
-		if run.units_shop[i]["type"] + str(run.units_shop[i]["pip"]) != first[i] or run.units_shop[i]["sold"]:
-			same = false
-	_expect(not same, "새로고침해도 진열이 그대로")
-	while run._free_bench_slot() >= 0:
-		run.roster.append(Run._unit("goblin", 1, -1, run._free_bench_slot()))
-	_expect(not run.can_buy_unit(1), "대기석이 가득한데 유닛을 살 수 있음")
 	var slots := run.deploy_slots()
 	var costs: Array = sh["deployCosts"]
 	g = run.gold
@@ -1176,7 +1164,7 @@ func _check_shop_demons() -> String:
 	r2.phase = "ritual"
 	r2.ritual_slots = 3
 	_expect(not r2.toggle_keep("u", r2.roster.size() - 1), "72악마를 계승 칸에 넣을 수 있음")
-	return "진열 %d, 출전 칸 %s" % [run.units_shop.size(), str(costs)]
+	return "출전 칸 %s" % str(costs)
 
 
 func _check_pips() -> String:
@@ -1260,26 +1248,77 @@ func _check_cards_items() -> String:
 	var Rng := preload("res://src/logic/rng.gd")
 	var run := Run.new(77)
 	var n0 := run.roster.size()
-	_expect(run.pending_packs.size() == int(Data.balance()["packs"]["start"]["count"]), "시작 팩 수가 틀림")
+	var pd: Dictionary = Data.balance()["packs"]
+	_expect(run.pending_packs == ["start"], "시작 공통팩이 하나가 아님: %s" % str(run.pending_packs))
 	var first := run.open_pending()
-	_expect(int(first["rarity"]) == 2 and first["kind"] == "unit" and Run.is_epic(first["id"]), "시작 팩 첫 장이 에픽 기물이 아님: %s" % str(first))
-	_expect(run.roster.size() == n0 + 1 and run.roster[-1]["c"] == -1, "에픽이 대기석에 안 들어감")
-	var ep := run.roster.size() - 1
-	_expect(run.contract_cost(ep) == int(Data.balance()["epics"]["contractCost"]) and not run.can_melt(ep), "에픽 혼 계약 값이나 녹이기 금지가 틀림")
-	# 천장과 황금 칩
+	var kinds0: Array = []
+	for c: Dictionary in first["cards"]:
+		kinds0.append(str(c["kind"]))
+	_expect(first["cards"].size() == (pd["start"]["cards"] as Array).size(), "시작 공통팩 장 수가 틀림: %d" % first["cards"].size())
+	_expect(kinds0.count("unit") == 2 and kinds0.has("install") and kinds0.has("gear") and kinds0.has("item"), "시작 공통팩이 유닛·함정·장비·소모품을 한 번에 주지 않음: %s" % str(kinds0))
+	for c: Dictionary in first["cards"]:
+		if c["kind"] == "unit":
+			_expect(int(c["rarity"]) == 0 and ["goblin", "skeleton", "devil"].has(c["id"]), "시작 공통팩 유닛이 1시리즈 하급이 아님: %s" % c["id"])
+	_expect(run.roster.size() == n0 + 2, "시작 공통팩 유닛이 대기석에 안 들어감")
+	# 시리즈: 맵마다 나오는 기물이 다르다(2맵 = 고블린·박쥐·양)
+	run.floor_no = 11
+	_expect(run.counter_series() == [1, 0], "2맵 카운터 시리즈가 틀림: %s" % str(run.counter_series()))
+	var rs := Rng.new(3)
+	for k in 200:
+		var c := Cards.pack_card(rs, 0, [], [], Cards.series(1), "unit")
+		_expect(["goblin", "bat", "sheep"].has(str(Data.balance()["units"][c["id"]]["line"])), "2시리즈에 다른 계통 %s" % c["id"])
+	run.floor_no = 1
+	# 하우스 팩: 3장, 첫 장 기물. 천장과 황금 칩은 팩 마지막 장을 에픽으로
 	run.gold = 999
-	run.pity = int(Data.balance()["packs"]["pity"]) - 1
-	_expect(int(run.buy_pack()["rarity"]) == 2 and run.pity == 0, "천장에서 에픽이 안 나옴")
+	var hp := run.buy_pack()
+	_expect(hp["cards"].size() == int(pd["house"]["cards"]) and hp["cards"][0]["kind"] == "unit", "하우스 팩 구성이 틀림: %s" % str(hp["cards"]))
+	_expect(not run.can_buy_pack(3), "카운터에 없는 시리즈를 살 수 있음")
+	run.pity = int(pd["pity"]) - 1
+	hp = run.buy_pack()
+	var has_ep := false
+	for c: Dictionary in hp["cards"]:
+		has_ep = has_ep or int(c["rarity"]) == 2
+	_expect(has_ep and run.pity < int(pd["pity"]), "천장에서 에픽이 안 나옴")
+	run.packs_bought = 0
 	run.golden_chip = true
-	_expect(int(run.buy_pack()["rarity"]) == 2 and not run.golden_chip, "황금 칩이 에픽을 확정하지 않음")
+	hp = run.buy_pack()
+	has_ep = false
+	for c: Dictionary in hp["cards"]:
+		has_ep = has_ep or int(c["rarity"]) == 2
+	_expect(has_ep and not run.golden_chip, "황금 칩이 에픽을 확정하지 않음")
 	run.buy_pack()
-	_expect(not run.can_buy_pack() and not run.buy_pack().is_empty() == false, "층당 팩 한도를 넘어 삼")
+	_expect(not run.can_buy_pack() and run.buy_pack().is_empty(), "층당 팩 한도를 넘어 삼")
+	# 중복 카드 단련: 이미 가진 에픽은 단련 +1
+	var tr := Run.new(81)
+	tr.roster.append(Run._unit("epic_chip", 1, -1, 0))
+	var n1 := tr.roster.size()
+	var tg := tr.gain_card(Cards.card("unit", "epic_chip", 2, 1))
+	_expect(tg["temper"] == "epic_chip" and tr.roster.size() == n1 and int(tr.roster[-1].get("lv", 0)) == 1, "겹친 에픽이 단련으로 안 바뀜: %s" % str(tg))
+	for k in 10:
+		tr.gain_card(Cards.card("unit", "epic_chip", 2, 1))
+	_expect(int(tr.roster[-1]["lv"]) == Run.temper_max(), "단련이 한도를 넘음")
+	var b0 := Battle.new(1, [{"type": "goblin", "x": 1.5, "y": 1.5, "pip": 1}], [{"type": "goblin", "x": 8.5, "y": 1.5}])
+	var b2 := Battle.new(1, [{"type": "goblin", "x": 1.5, "y": 1.5, "pip": 1, "lv": 2}], [{"type": "goblin", "x": 8.5, "y": 1.5}])
+	_expect(b2.units[0].max_hp > b0.units[0].max_hp and b2.units[0].atk > b0.units[0].atk, "단련이 전투 스탯을 안 올림")
+	# 공격력 등급: 1~6, 왕만 7
+	for k: String in Data.balance()["units"]:
+		var gd := Data.grade(k)
+		var king: bool = Data.balance()["demons"]["types"].has(k) and str(Data.balance()["demons"]["types"][k]["rank"]) == "king"
+		_expect(gd <= (7 if king else 6), "%s 공격 등급 %d가 한도를 넘음" % [k, gd])
+		if king:
+			_expect(gd == 7, "왕 %s가 공격 7이 아님" % k)
+	var ep := -1
+	for i in run.roster.size():
+		if Run.is_epic(run.roster[i]["type"]):
+			ep = i
+	if ep >= 0:
+		_expect(run.contract_cost(ep) == int(Data.balance()["epics"]["contractCost"]) and not run.can_melt(ep), "에픽 혼 계약 값이나 녹이기 금지가 틀림")
 	# 카드 통계: 상점 팩 2000장, 전리품 300번
 	var kinds := {}
 	var epics := 0
 	var roll := Rng.new(5)
 	for k in 2000:
-		var c := Cards.pack_card(roll, Cards._rarity(roll, Data.balance()["packs"]["rarity"]), [], [])
+		var c := Cards.pack_card(roll, Cards._rarity(roll, Data.balance()["packs"]["rarity"]), [], [], Cards.series(k % 5))
 		kinds[c["kind"]] = int(kinds.get(c["kind"], 0)) + 1
 		_expect(Cards.kind_of(c["id"]) != "", "모르는 카드 키 %s" % c["id"])
 		if int(c["rarity"]) == 2:
@@ -1377,11 +1416,9 @@ func _check_meta_setup() -> String:
 		_expect(run.bans.has(k), "금지·잠금 카드 %s가 런 금지 목록에 없음" % k)
 	_expect(run.meta_pins.has("spikes"), "고정 카드가 런에 안 넘어감")
 	_expect(Cards.gilded.has("goblin"), "금박 카드가 뽑기 무게에 안 넘어감")
-	for f in 6:
-		run.refreshes = f
-		run._roll_units()
-		for u: Dictionary in run.units_shop:
-			_expect(u["type"] != "batimp", "마도서에 없는 박쥐 악마가 상점에 나옴")
+	for i in 200:
+		var c: Dictionary = Cards.pack_card(preload("res://src/logic/rng.gd").new(500 + i), 0, [], run.bans, {}, "unit")
+		_expect(c["id"] != "batimp", "마도서에 없는 박쥐 악마가 팩에 나옴")
 	var Rng := preload("res://src/logic/rng.gd")
 	for i in 300:
 		var c: Dictionary = Cards.loot(Rng.new(1000 + i), 3, [], run.bans)[0]

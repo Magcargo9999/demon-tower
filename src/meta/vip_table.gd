@@ -876,7 +876,11 @@ func _check_all() -> void:
 				page = info["page"]
 		if page != "":
 			_banner_show("마도서 한 면 완성", "%s · 칩 +%d" % [_page_title(page), int(MetaSave.rules()["page_complete_chips"])])
-		set_tip(("파쇄·완성 칩 +%d · " % gain if gain > 0 else "") + "마도서에 꽂기 · 눌러서 계속")
+		var tempered := 0
+		for info: Dictionary in _card_info:
+			if info["result"] in ["copy", "gild"]:
+				tempered += 1
+		set_tip(("파쇄·완성 칩 +%d · " % gain if gain > 0 else "") + ("겹친 기물 %d장 = 런에서 단련 +1 · " % tempered if tempered > 0 else "") + "마도서에 꽂기 · 눌러서 계속")
 		if quick:
 			await get_tree().create_timer(0.8).timeout
 			to_binder()

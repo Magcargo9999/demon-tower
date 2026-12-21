@@ -850,7 +850,7 @@ func _build_pop() -> void:
 		_chip(_pop_body, Data.t("soul.pact"), Vector2(22 + nl.get_minimum_size().x, 164), T.BLOOD, T.BONE)
 	var sub := Data.t("card.enemy", {"role": Data.t("role." + info["role"])}) if enemy else Data.t("pop.unit", {"tier": Data.t("tier.%d" % int(info["tier"])), "role": Data.t("role." + info["role"])})
 	_label(_pop_body, sub + " · " + _syn_tags(type), T.FONT_BODY, 12, T.BONE_DIM, Vector2(14, 188))
-	_label(_pop_body, Data.t("detail.statLine", {"hp": roundi(float(info["hp"]) * k), "atk": roundi(float(info["atk"]) * k), "range": "%.1f" % float(info["range"])}) + " · " + Data.t("syn.armor", {"d": roundi(float(info.get("def", 0)) * k), "r": roundi(float(info.get("res", 0)) * k)}), T.FONT_BODY, 12, T.BONE, Vector2(14, 212))
+	_label(_pop_body, Data.t("detail.statLine", {"hp": roundi(float(info["hp"]) * k * (1.0 + Run.temper_step() * (0 if enemy else int(u.get("lv", 0))))), "atk": PrepTabs._atk_text({"grade": int(info.get("grade", 0)), "lv": 0 if enemy else int(u.get("lv", 0))}), "range": "%.1f" % float(info["range"])}) + " · " + Data.t("syn.armor", {"d": roundi(float(info.get("def", 0)) * k), "r": roundi(float(info.get("res", 0)) * k)}), T.FONT_BODY, 12, T.BONE, Vector2(14, 212))
 	# 고유 스킬 한 줄 + 설명(72악마는 궁극기)
 	var named := bool(info.get("named", false))
 	if named:
@@ -1127,6 +1127,13 @@ static func meta_setup(setup: Dictionary) -> Dictionary:
 			gilded.append(k)
 	out["locked"] = locked
 	out["gilded"] = gilded
+	# 마도서 사본이 2장 이상인 기물은 런에서 단련을 달고 나온다(사본 2장째부터 1단계, 중복 카드 = 근소한 스탯 상승)
+	var temper := {}
+	for k: String in CardBook.cards():
+		var id := Run.meta_key(k)
+		if id != "" and Data.balance()["units"].has(id) and MetaSave.copies(k) >= 2:
+			temper[id] = mini(Run.temper_max(), MetaSave.copies(k) - 1)
+	out["temper"] = temper
 	return out
 
 
@@ -2180,8 +2187,6 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			_tabs.open(k - KEY_1)
 		elif k == KEY_ESCAPE:
 			_tabs.open(PrepTabs.DEPLOY)
-		elif k == KEY_R and _tabs.tab == PrepTabs.SHOP and _tabs.covering() and _tabs.btn_refresh != null and not _tabs.btn_refresh.disabled:
-			_tabs.btn_refresh.pressed.emit()  # 상점 새로고침
 
 
 func _process(delta: float) -> void:
