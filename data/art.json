@@ -685,6 +685,24 @@
       "tier": 3,
       "sharpen": 0.7
     },
+    "andromalius": {
+      "tex": "named_andromalius",
+      "face": "right",
+      "body": "giant",
+      "pins": [],
+      "tier": 3,
+      "sharpen": 0.7,
+      "eyes": [
+        [
+          0.598,
+          0.347
+        ],
+        [
+          0.761,
+          0.328
+        ]
+      ]
+    },
     "vampbat": {
       "tex": "bat_vampire",
       "face": "right",
