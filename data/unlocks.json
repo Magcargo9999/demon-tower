@@ -18,6 +18,7 @@
   {"id": "barbatos", "kind": "demon", "cards": ["barbatos"], "when": {"made": "furgiant"}},
   {"id": "paimon", "kind": "demon", "cards": ["paimon"], "when": {"stat": "floors", "need": 30}},
   {"id": "astaroth", "kind": "demon", "cards": ["astaroth"], "when": {"card": "boss"}},
-  {"id": "agares", "kind": "demon", "cards": ["agares"], "when": {"card": "keeper"}}
+  {"id": "agares", "kind": "demon", "cards": ["agares"], "when": {"card": "keeper"}},
+  {"id": "andromalius", "kind": "demon", "cards": ["andromalius"], "when": {"madeTier": 3}}
  ]
 }

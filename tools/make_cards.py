@@ -763,7 +763,7 @@ def roman(n):
 
 def roman_n(n):
     out = ""
-    for v, sy in [(40, "XL"), (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I")]:
+    for v, sy in [(50, "L"), (40, "XL"), (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I")]:
         while n >= v:
             out += sy
             n -= v
@@ -791,7 +791,7 @@ def page_list():
         if d["r"] == 4 and d.get("no"):
             v = 0
             rest = d["no"]
-            for sy, val in [("XL", 40), ("X", 10), ("IX", 9), ("V", 5), ("IV", 4), ("I", 1)]:
+            for sy, val in [("L", 50), ("XL", 40), ("X", 10), ("IX", 9), ("V", 5), ("IV", 4), ("I", 1)]:
                 while rest.startswith(sy):
                     v += val
                     rest = rest[len(sy):]

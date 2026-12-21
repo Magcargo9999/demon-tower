@@ -317,6 +317,15 @@
   "a": "ogre_b",
   "no": "II"
  },
+ "andromalius": {
+  "n": "안드로말리우스",
+  "r": 4,
+  "s": "spade",
+  "t": "LXXII · 백작",
+  "x": "상급 2체 + 정수 5",
+  "a": "named_andromalius",
+  "no": "LXXII"
+ },
  "spikes": {
   "n": "가시 함정",
   "r": 1,

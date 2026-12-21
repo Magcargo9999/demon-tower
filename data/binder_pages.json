@@ -150,6 +150,15 @@
    "cards": {
     "39": "malphas"
    }
+  },
+  {
+   "id": "lx64",
+   "kind": "seals",
+   "from": 64,
+   "title": "72악마 · LXIV–LXXII",
+   "cards": {
+    "72": "andromalius"
+   }
   }
  ],
  "spreads": [
@@ -175,7 +184,7 @@
   ],
   [
    "lx37",
-   null
+   "lx64"
   ]
  ]
 }
