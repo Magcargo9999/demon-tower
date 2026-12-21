@@ -53,6 +53,7 @@ var pending_packs: Array[String] = []  # 받았지만 아직 안 깐 무료 팩(
 var packs_bought := 0  # 이번 층에 산 하우스 팩 수
 var last_pack := {}  # 방금 깐 팩 {src, series, cards:[gain_card 결과...]}. 화면이 밀랍 개봉 연출로 보여 준다.
 var pity := 0  # 에픽 없이 깐 팩 수(상점 + 금고)
+var house_packs := 0  # 이번 런에 깐 하우스 팩 수(첫 팩 짝 보장용)
 var golden_chip := false  # 요트 족보가 나오면 다음 팩 에픽 확정
 var bans: Array[String] = []  # 메인 화면에서 금지한 카드(이번 런 뽑기에서 뺌)
 var free_contracts := 0  # 시작 퍽 "외상 계약"
@@ -1157,7 +1158,7 @@ func can_save() -> bool:
 func to_save() -> Dictionary:
 	return {"v": 1, "seed": seed_value, "floor": floor_no, "gold": gold, "lives": lives, "essence": essence, "slots": slots_bought, "pins": pins.duplicate(),
 		"roster": roster.duplicate(true), "installs": installs.duplicate(true), "perks": perks.duplicate(), "intro": map_intro.duplicate(true),
-		"bag": gear_bag.duplicate(), "items": items.duplicate(), "pity": pity, "chip": golden_chip, "pending": pending_packs.duplicate(), "bans": bans.duplicate(), "metaPins": meta_pins.duplicate(), "setup": setup.duplicate(true),
+		"bag": gear_bag.duplicate(), "items": items.duplicate(), "pity": pity, "housePacks": house_packs, "chip": golden_chip, "pending": pending_packs.duplicate(), "bans": bans.duplicate(), "metaPins": meta_pins.duplicate(), "setup": setup.duplicate(true),
 		"freeContracts": free_contracts, "bonusSlots": bonus_slots, "heirloom": heirloom, "meta": meta_stats.duplicate(), "gilded": Cards.gilded.duplicate()}
 
 
@@ -1193,6 +1194,7 @@ static func from_save(d: Dictionary) -> RefCounted:
 	for g: String in d.get("items", []):
 		run.items.append(g)
 	run.pity = int(d.get("pity", 0))
+	run.house_packs = int(d.get("housePacks", 0))
 	run.pending_packs.clear()
 	for g: String in d.get("pending", []):
 		run.pending_packs.append(g)
@@ -1388,9 +1390,16 @@ func open_pack(src: String, series := -1) -> Dictionary:
 	var counts := src != "start"
 	var cards: Array = []
 	var got_epic := false
+	Cards.pairs = single_types()  # 짝 보정(cards.gd): 한 마리만 가진 유닛이 잘 나온다
+	var first_pair := src == "house" and house_packs == 0 and bool(pd.get("firstPair", false))
+	if src == "house":
+		house_packs += 1
+	var drawn: Array = []  # 이 팩에서 이미 나온 비유닛 카드(같은 팩 안 중복 = 꽝 방지)
 	for i in kinds.size():
 		var kind: String = kinds[i]
 		var rarity := 0 if src == "start" else Cards._rarity(roll, odds)
+		if kind == "" and src != "start" and rarity < 2:
+			kind = _pack_kind(roll)  # pack_card 안에서 굴리던 것을 여기서(설치물 한도 반영)
 		var last := i == kinds.size() - 1
 		if counts and not got_epic and last and (pity + 1 >= int(pd["pity"]) or golden_chip and src == "house"):
 			rarity = 2  # 천장·황금 칩: 팩 마지막 장을 에픽으로
@@ -1401,10 +1410,19 @@ func open_pack(src: String, series := -1) -> Dictionary:
 			var id: String = meta_pins.pop_front()
 			var k := Cards.kind_of(id)
 			c = Cards.card(k, id, 1, 1 + roll.int_below(6)) if k != "" else Cards.pack_card(roll, rarity, perks, bans, ser, kind)
+		elif first_pair and kind == "unit" and rarity < 2 and _pair_pick(ser, rarity) != "":
+			c = Cards.card("unit", _pair_pick(ser, rarity), rarity, 1 + roll.int_below(6))  # 런 첫 하우스 팩: 짝이 맞는 기쁨을 일찍
+			first_pair = false
 		else:
-			c = Cards.pack_card(roll, rarity, perks, bans, ser, kind)
+			c = Cards.pack_card(roll, rarity, perks, bans + drawn, ser, kind)
+			for alt in ["consumable", "material", "unit"]:  # 후보가 바닥나 같은 카드가 또 나오면 다른 종류로
+				if not drawn.has(str(c["id"])):
+					break
+				c = Cards.pack_card(roll, rarity, perks, bans + drawn, ser, alt)
 		if c["id"] == "":
 			continue
+		if str(c["kind"]) != "unit":
+			drawn.append(str(c["id"]))
 		if int(c["rarity"]) >= 2:
 			got_epic = true
 		if counts:
@@ -1414,8 +1432,44 @@ func open_pack(src: String, series := -1) -> Dictionary:
 		got["series"] = series
 		opened.append(got)
 		cards.append(got)
+	Cards.pairs = []
 	last_pack = {"src": src, "series": series, "cards": cards}
 	return last_pack
+
+
+## 팩 한 장의 종류(kinds 무게). 설치물 한도가 찼으면 설치물은 빼고 굴린다(받자마자 정수로 녹는 꽝 방지).
+func _pack_kind(roll: Rng) -> String:
+	var w: Dictionary = (Cards.pk()["kinds"] as Dictionary).duplicate()
+	if installs.size() >= install_limit():
+		w.erase("install")
+	return Cards._weighted(roll, w)
+
+
+## 한 마리만 가진(짝이 없는) 일반 유닛 종류. 에픽·네임드·72악마·금지(잠김)는 뺀다.
+func single_types() -> Array:
+	var n := {}
+	for u: Dictionary in roster:
+		var t := str(u["type"])
+		if is_epic(t) or is_named(t) or bans.has(t):  # 금지·잠긴 유닛은 보정하지 않는다
+			continue
+		n[t] = int(n.get(t, 0)) + 1
+	var out: Array = []
+	for t: String in n:
+		if int(n[t]) == 1:
+			out.append(t)
+	out.sort()
+	return out
+
+
+## 첫 하우스 팩 짝 보장: 이 시리즈·이 희귀도에서 나올 수 있는 것 중 짝이 없는 유닛(시드로 하나). 없으면 "".
+func _pair_pick(ser: Dictionary, rarity: int) -> String:
+	var pool: Array = []
+	for t: String in Cards.series_units(ser, mini(rarity, 1)):
+		if Cards.pairs.has(t) and not bans.has(t):
+			pool.append(t)
+	if pool.is_empty():
+		return ""
+	return str(pool[Rng.new(Rng.mix(seed_value, 0x9a1e)).int_below(pool.size())])
 
 
 ## 받아 둔 무료 팩 하나를 깐다(시작 팩·간부 금고 팩). 없으면 빈 사전.

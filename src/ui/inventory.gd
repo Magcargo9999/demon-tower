@@ -39,8 +39,23 @@ class CardFace:
 	var flip := 1.0
 	var lit := false
 	var glow := 0.0
+	var tags: Array = []  # 결정 지점 정보: [[글자, 색], ...] 앞면이 다 뒤집힌 뒤 카드 아래에 띠로(승급 짝·제물·단련)
 
 	func _draw() -> void:
+		_draw_face()
+		if flip < 0.98:
+			return
+		var y := size.y - 8.0
+		for t: Array in tags:
+			var txt := str(t[0])
+			var col: Color = t[1]
+			var tw := T.FONT_BODY_BOLD.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 16.0
+			var box := Rect2(Vector2((size.x - tw) / 2.0, y), Vector2(tw, 20))
+			draw_style_box(T.box(col, Color(T.INK, 0.9), 1), box)
+			draw_string(T.FONT_BODY_BOLD, box.position + Vector2(8, 15), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, T.INK)
+			y += 23.0
+
+	func _draw_face() -> void:
 		var w := size.x * absf(cos((1.0 - flip) * PI))
 		var r := Rect2(Vector2((size.x - w) / 2.0, 0), Vector2(w, size.y))
 		var rar := int(card.get("rarity", 0))
@@ -533,6 +548,7 @@ func _crack_then_fan() -> void:
 		var rar := int(c.get("rarity", 0))
 		best = maxi(best, rar)
 		f.card = c
+		f.tags = card_tags(run, c)
 		f.flip = 0.0
 		f.glow = 0.0
 		f.size = Vector2(cw, ch)
@@ -572,8 +588,46 @@ func _crack_then_fan() -> void:
 			var key := str(Data.balance()["epics"]["keys"].get(str(c["id"]), ""))
 			if key != "":
 				notes.append(Data.t("pack.key", {"name": Data.t("unit.%s.name" % key) if Data.balance()["units"].has(key) else Data.t("pack.keyLater")}))
-	_reveal_note.position.y = 150.0 + ch + 40.0
+	_reveal_note.position.y = 150.0 + ch + 60.0  # 카드 아래 띠(승급 짝·제물) 자리를 비운다
 	_reveal_note.text = "  ·  ".join(notes) if not notes.is_empty() else Data.t("pack.gotN", {"n": n})
+
+
+## 팩에서 막 나온 카드가 지금 내 판에 무슨 뜻인지(오토체스 상점처럼 고르는 그 자리에서 보여 준다).
+## 승급 짝이 맞음 / 핑 찍은(또는 정확히 그 재료인) 72악마 제물 / 중복이라 단련됨.
+static func card_tags(run, c: Dictionary) -> Array:
+	var out: Array = []
+	if str(c.get("temper", "")) != "":
+		out.append([Data.t("pack.tag.temper"), T.BONE])
+		return out
+	if str(c.get("kind", "")) != "unit" or int(c.get("essence", 0)) > 0:
+		return out
+	var id := str(c["id"])
+	var mine: Array = []
+	for i in run.roster.size():
+		if str(run.roster[i]["type"]) == id:
+			mine.append(i)
+	var pair := false
+	for a: int in mine:
+		for j in run.roster.size():
+			pair = pair or run.can_merge(a, j)
+	if pair:
+		out.append([Data.t("pack.tag.merge"), T.GOLD_BRIGHT])
+	var offer := demon_for(run, id)
+	if offer != "":
+		out.append([Data.t("pack.tag.offer", {"name": Data.t("unit.%s.name" % offer)}), T.BLOOD_BRIGHT])
+	return out
+
+
+## 이 유닛이 제물이 되는 72악마(핑 찍은 악마 먼저, 그다음 재료 이름이 정확히 이 유닛인 악마). 없으면 "".
+static func demon_for(run, type: String) -> String:
+	for id: String in run.pins:
+		for m: String in Run.demon_def(id)["mats"]:
+			if Run._mat_ok(type, m):
+				return id
+	for id: String in Run.demon_types():
+		if (Run.demon_def(id)["mats"] as Array).has(type):
+			return id
+	return ""
 
 
 static func src_of(cards: Array) -> String:

@@ -209,6 +209,7 @@ var _bet_label: Label
 var _bet_note: Label
 var btn_roll: Button
 var btn_take: Button
+var btn_suggest: Button  # 요트 추천 고정
 var btn_bet_up: Button
 var btn_bet_down: Button
 var _essence: Label
@@ -942,6 +943,16 @@ func _bench_fig(rect: Rect2, u: Dictionary, lit: bool) -> Panel:
 	return plate
 
 
+## 핑 찍은 72악마가 지금 데려갈 유닛 번호들(demon_state가 고른 재료 자리).
+func _offer_marks() -> Dictionary:
+	var out := {}
+	for id: String in run.pins:
+		for m: Dictionary in run.demon_state(id)["mats"]:
+			if int(m["idx"]) >= 0:
+				out[int(m["idx"])] = id
+	return out
+
+
 ## 아래쪽 줄을 지금 단계에 맞게 다시 만든다. 정비: 대기석 / 전투: 출전 유닛 상태.
 func _build_strip() -> void:
 	_clear(_strip)
@@ -961,6 +972,7 @@ func _build_strip() -> void:
 		_label(_strip, Data.t("deploy.bench"), T.FONT_BODY_BOLD, 13, T.BONE, Vector2(32, 605))
 		var count := _label(_strip, Data.t("deploy.countHint", {"n": run.deployed_count(), "max": run.deploy_slots()}), T.FONT_BODY, 12, T.BONE_DIM, Vector2(84, 606))
 		count.name = "count"
+		var offered := _offer_marks()
 		for s in Run.bench_slots():
 			var idx := run.unit_at(-1, s)
 			var rect := bench_rect(s)
@@ -971,6 +983,8 @@ func _build_strip() -> void:
 					partner = partner or run.can_merge(idx, j)
 				if partner:
 					_chip(card, Data.t("deploy.merge"), Vector2(rect.size.x - 22, -9), T.GOLD, T.INK)
+				if offered.has(idx):  # 핑 찍은 72악마에 바칠 유닛(모든 길이 "제물"로 모이게)
+					_chip(card, Data.t("deploy.offer"), Vector2(rect.size.x * 0.5 - 16, -9), T.BLOOD_BRIGHT, T.INK)
 			else:
 				var empty := Panel.new()
 				var sb := T.box(Color(T.INK_2, 0.5), T.GOLD if selected >= 0 and _hover_bench == s else T.STONE_2)
@@ -1559,6 +1573,14 @@ func _build_yacht() -> void:
 			_sfx.play("jackpot" if (bet_taken > 0 and run.jackpot_mult(kind_taken) >= 1.0) else ("coin" if kind_taken == "none" else "chips"))
 			_arena.reset()
 			_refresh())
+	btn_suggest = _button(_yl, "small", Vector2(330, 446))
+	btn_suggest.custom_minimum_size = Vector2(220, 40)
+	btn_suggest.text = Data.t("yacht.suggest")
+	btn_suggest.tooltip_text = Data.t("yacht.suggestTip")
+	btn_suggest.pressed.connect(func() -> void:
+		if run != null and run.phase == "yacht" and run.yacht.hold_suggested():
+			_sfx.play("hold")
+			_refresh())
 	var stop := Panel.new()
 	stop.add_theme_stylebox_override("panel", T.box(T.INK_2, T.STONE_2))
 	stop.position = Vector2(330, 316)
@@ -1809,6 +1831,8 @@ func _refresh_yacht() -> void:
 	btn_roll.disabled = not y.can_roll()
 	btn_roll.text = Data.t("yacht.noRoll") if not y.can_roll() else Data.t("yacht.rollFirst" if y.rolled == 0 else "yacht.roll", {"n": y.rolls_left})
 	btn_take.disabled = y.rolled == 0
+	btn_suggest.visible = y.rolled > 0 and y.can_roll()
+	btn_suggest.disabled = _dice3d.is_rolling() or y.held == Yacht.suggest(y.dice)
 	var p := run.yacht_preview()
 	if y.rolled == 0:
 		_stop_title.text = Data.t("yacht.notRolled")
@@ -2014,12 +2038,32 @@ func _refresh_merge() -> void:
 # ---------------------------------------------------------------- 배치 입력(누르기와 끌기 둘 다 된다)
 
 ## 화면 좌표가 가리키는 자리: 전장 칸이면 (c, r), 대기석이면 (-1, 번호), 아니면 (-2, -2).
-func _target_at(pos: Vector2) -> Vector2i:
+func _target_at(pos: Vector2, snap := false) -> Vector2i:
 	for s in Run.bench_slots():
 		if bench_rect(s).has_point(pos):
 			return Vector2i(-1, s)
 	var cell := Arena.cell_at(pos)
-	return cell if run.can_place(cell.x, cell.y) else Vector2i(-2, -2)
+	if run.can_place(cell.x, cell.y):
+		return cell
+	return _snap_cell(Arena.to_field(pos)) if snap else Vector2i(-2, -2)
+
+
+## 끌어 놓기 보정(통역사처럼): 적 진영·막힌 칸·전장 바로 바깥에 놓으면 가장 가까운 놓을 수 있는 칸으로.
+## 너무 멀면(SNAP_REACH 칸 밖) 놓지 않는다. 손이 조금 빗나간 것을 "의도"로 읽어 준다.
+const SNAP_REACH := 1.75
+
+func _snap_cell(f: Vector2) -> Vector2i:
+	var best := Vector2i(-2, -2)
+	var best_d := SNAP_REACH
+	for c in run.deploy_cols():
+		for r in run.field_h():
+			if not run.can_place(c, r):
+				continue
+			var d := Vector2(c + 0.5, r + 0.5).distance_to(f)
+			if d < best_d:
+				best_d = d
+				best = Vector2i(c, r)
+	return best
 
 
 ## 화면 좌표의 칸에 서 있는 적 번호(없으면 -1).
@@ -2053,7 +2097,7 @@ func _on_arena_input(event: InputEvent) -> void:
 	if _crown_input(event):
 		return
 	if event is InputEventMouseMotion:
-		var t := _target_at(event.position)
+		var t := _target_at(event.position, _dragging)
 		var hover_cell := t if t.x >= 0 else Vector2i(-1, -1)
 		var hover_bench := t.y if t.x == -1 else -1
 		var changed := hover_cell != _arena.hover or hover_bench != _hover_bench
@@ -2081,7 +2125,7 @@ func _on_arena_input(event: InputEvent) -> void:
 			_build_pop()
 			_arena.queue_redraw()
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		var t := _target_at(event.position)
+		var t := _target_at(event.position, _dragging and not event.pressed)
 		var at := run.unit_at(t.x, t.y) if t.x > -2 else -1
 		if event.pressed and _inv.gear_sel >= 0:
 			# 가방 장비를 고른 상태: 유닛을 누르면 붙이고, 빈 곳을 누르면 고르기를 푼다.
@@ -2347,13 +2391,33 @@ func on_melted(idx: int) -> void:
 ## HUD 핑 줄: 찍은 72악마 수와 첫 번째 악마의 재료 상태.
 func _refresh_pin() -> void:
 	if run.pins.is_empty():
-		_pin_label.text = Data.t("pin.none")
+		# 핑이 없어도 목표는 보이게(팰월드식 하나의 목표 · 퀘스트 표식): 재료가 가장 많이 모인 72악마를 흐리게 띄운다
+		var near := nearest_demon()
+		if near == "":
+			_pin_label.text = Data.t("pin.none")
+		else:
+			_pin_label.text = Data.t("pin.near", {"name": Data.t("unit.%s.name" % near), "state": _tabs._demon_status(run, near, run.demon_state(near))})
 		_pin_label.add_theme_color_override("font_color", T.BONE_DIM)
 		return
 	var id: String = run.pins[0]
 	var st: Dictionary = run.demon_state(id)
 	_pin_label.text = Data.t("pin.line", {"n": run.pins.size(), "name": Data.t("unit.%s.name" % id), "state": _tabs._demon_status(run, id, st)})
 	_pin_label.add_theme_color_override("font_color", T.GOLD_BRIGHT if st["ready"] else T.BONE)
+
+
+## 핑이 없을 때 HUD에 띄울 72악마: 열린 것 중 재료를 가장 많이 가진 것(같으면 정수가 덜 드는 것). 다 잠겼으면 "".
+func nearest_demon() -> String:
+	var best := ""
+	var best_key := -1000000
+	for id: String in Run.demon_types():
+		var st: Dictionary = run.demon_state(id)
+		if st["locked"]:
+			continue
+		var key := int(st["have"]) * 100 - int(st["essence"])  # 재료가 없어도 가장 싼 악마를 목표로 보인다
+		if key > best_key:
+			best_key = key
+			best = id
+	return best
 
 
 # ---------------------------------------------------------------- 시너지 목록(와이어프레임 v0.7)
@@ -2812,6 +2876,9 @@ func _update_drag_tip(at: Vector2) -> void:
 		if it["type"] == "tower":
 			tower_left = true
 	var txt := Data.t("drag.hint", {"n": (d["foes"] as Array).size()})
+	var hv: Vector2i = _arena.hover
+	if int(run.roster[selected]["c"]) < 0 and run.unit_at(hv.x, hv.y) < 0 and run.deployed_count() >= run.deploy_slots():
+		txt = Data.t("drag.full", {"n": run.deploy_slots()})  # 놓아도 안 되는 까닭을 미리(말없이 실패하지 않게)
 	if tower_left and not d["tower"] and float(Data.balance()["units"][type]["range"]) > 1.5:
 		txt += Data.t("drag.tower")
 	_drag_tip.text = " " + txt + " "
