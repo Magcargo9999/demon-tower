@@ -32,6 +32,7 @@ func _initialize() -> void:
 	_check("버전 형식과 CHANGELOG", _check_version)
 	_check("수치: 전부 0 이상의 유한한 수", _check_numbers)
 	_check("문구: 코드가 쓰는 키가 strings.json에 모두 있음", _check_strings)
+	_check("문체: 빼기 기호·변수 뒤 조사·용어집(필멸·낙인·특전·처치…)", _check_style)
 	_check("규칙 코드에 엔진 난수 없음", _check_no_engine_random)
 	_check("시드: 같은 시드는 같은 전투, 다른 시드는 다른 전투", _check_seed)
 	_check("배치: 구역 밖은 거절, 겹치면 자리 맞바꿈, 대기석과 출전 칸 수", _check_deploy)
@@ -246,6 +247,33 @@ func _check_strings() -> String:
 			unused.append(k)
 	_expect(unused.is_empty(), "쓰지 않는 키: " + ", ".join(unused))
 	return "%d개" % used.size()
+
+
+## 문체 가이드(건조한 하우스 계약서체) 자동 검사. 바뀐 용어나 존댓말이 다시 들어오면 실패한다.
+func _check_style() -> String:
+	var texts := {}
+	for k: String in Data.strings():
+		texts["strings:" + k] = str(Data.strings()[k])
+	var cards: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/cards.json"))
+	for k: String in cards:
+		for f: String in ["n", "t", "x"]:
+			if cards[k].has(f):
+				texts["cards:%s.%s" % [k, f]] = str(cards[k][f])
+	var rules := [
+		["\u2212", "빼기는 ASCII -"],
+		["\\}(이|가|을|를|은|는|와|과|로|으로)(?![가-힣])", "변수 뒤 조사(받침에 따라 비문)"],
+		["(습니다|ㅂ니다|세요|해요|어요|아요|에요|예요)", "존댓말 종결(계약서체 아님)"],
+		["(결사|골드|데빌|녹이|녹인|마리|(?<!스)킬|쿨타임|(?<![가-힣])쿨(?![가-힣])|퍽|(?<![가-힣])핑(?![가-힣])|기물|까기|깝니다|샀음)", "용어집 밖 낱말"],
+	]
+	var bad: PackedStringArray = []
+	for r: Array in rules:
+		var re := RegEx.create_from_string(r[0])
+		for k: String in texts:
+			var m := re.search(texts[k])
+			if m:
+				bad.append("%s [%s: %s]" % [k, r[1], m.get_string()])
+	_expect(bad.is_empty(), "문체 위반: " + ", ".join(bad))
+	return "%d줄" % texts.size()
 
 
 func _check_no_engine_random() -> String:

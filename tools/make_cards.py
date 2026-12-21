@@ -46,7 +46,7 @@ def font(name, size, weight=None):
 
 F_ROMAN = lambda s: font("Cinzel.ttf", s, 700)
 F_ROMAN_R = lambda s: font("Cinzel.ttf", s, 500)
-F_DECO = lambda s: font("CinzelDecorative-Bold.ttf", s)
+F_DECO = lambda s: ImageFont.truetype(os.path.join(ROOT, "tools/fonts/CinzelDecorative-Bold.ttf"), s)  # 굽기 전용(게임에는 안 들어감)
 F_SERIF = lambda s: font("Hahmlet-ExtraBold.ttf", s)       # 한글 제목(함렛)
 F_SANS = lambda s: font("Pretendard-Regular.ttf", s)       # 본문(프리텐다드)
 F_SANS_B = lambda s: font("Pretendard-SemiBold.ttf", s)
@@ -657,7 +657,7 @@ def page_seal(mat, i, done, total, roman):
     cx, cy = slot_pos(i)
     emb = text_mask(roman, F_ROMAN(30), w=PW, h=PH, xy=(cx, cy - 34), anchor="mm")
     wax(mat, cx, cy - 34, 52, (0.55, 0.09, 0.07), emb, seed=i + 3)
-    mat.paint(text_mask("완성하면 칩 +10", F_SANS(17), w=PW, h=PH, xy=(cx, cy + 80), anchor="mm"), color=MUTE)
+    mat.paint(text_mask("완성 시 칩 +10", F_SANS(17), w=PW, h=PH, xy=(cx, cy + 80), anchor="mm"), color=MUTE)
     mat.paint(text_mask("뒷면 문양 해금", F_SANS(17), w=PW, h=PH, xy=(cx, cy + 102), anchor="mm"), color=MUTE)
 
 
@@ -722,7 +722,7 @@ def roman_n(n):
 G72_ALL = G72 + ['푸르손', '마락스', '이포스', '아임', '나베리우스', '글라시아라볼라스', '부네', '로노베', '베리스', '아스타로트',
                  '포르네우스', '포라스', '아스모데우스', '가프', '푸르푸르', '마르코시아스', '스톨라스', '페넥스', '할파스', '말파스',
                  '라움', '포칼로르', '베파르']
-SUIT_TITLE = {"spade": "기물", "club": "함정 · 설치물", "diamond": "아이템 · 장비", "heart": "퍽 · 하우스 룰"}
+SUIT_TITLE = {"spade": "유닛", "club": "함정 · 설치물", "diamond": "장비 · 도구", "heart": "특전 · 하우스 룰"}
 
 
 def page_list():
@@ -877,7 +877,7 @@ def tally(n_on, total=10):
     w, h = 620, 120
     mat = brass(w, h, 77)
     mat.engrave(text_mask("장부 눈금", F_SERIF(26), w=w, h=h, xy=(24, 36), anchor="lm"), 0.6, color=(0.08, 0.05, 0.03))
-    mat.engrave(text_mask(f"{n_on} / {total} · 다 차면 에픽 확정", F_SANS_B(20), w=w, h=h, xy=(w - 24, 36), anchor="rm"), 0.5, color=(0.12, 0.08, 0.04))
+    mat.engrave(text_mask(f"{n_on} / {total} · 만충 시 에픽 확정", F_SANS_B(20), w=w, h=h, xy=(w - 24, 36), anchor="rm"), 0.5, color=(0.12, 0.08, 0.04))
     for i in range(total):
         x0 = 24 + i * 58
         m = rrect(w, h, x0, 66, x0 + 48, 96, 3)
@@ -909,10 +909,10 @@ def receipt():
 
 
 def props():
-    plaque("plaque_climb", "탑 오르기", "I — L", 620, 170, 60)
+    plaque("plaque_climb", "탑 등반", "I — L", 620, 170, 60)
     plaque("plaque_vault", "하우스 금고", "", 400, 110, 40)
     plaque("plaque_binder", "LXXII 마도서", "", 400, 110, 40)
-    plaque("plaque_all", "모두 까기", "", 400, 110, 40)
+    plaque("plaque_all", "모두 개봉", "", 400, 110, 40)
     rules = json.load(open(os.path.join(ROOT, "data/meta_rules.json"), encoding="utf-8"))
     for i, c in enumerate(rules["claims"]):
         claim("claim_" + c["id"], "CLAIM · " + roman_n(i + 1), c["title"], "", c["reward_text"])

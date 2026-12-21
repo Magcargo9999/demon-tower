@@ -17,11 +17,11 @@
    "cards": ["goblin", "skeleton", "devil", "bat", "ember", "spikes", "wall", "lead", "plus", "prepaid"]},
  "boss_first_kill": ["heart", "spade", "spade", "spade", "spade"],
  "claims": [
-  {"id": "bound10", "mode": "run", "title": "결사 유닛만으로 10층", "stat": "bound_only_floors", "need": 10, "chips": 6, "reward_text": "+6 칩"},
-  {"id": "yacht3", "mode": "total", "title": "요트 족보 3번", "stat": "yacht_hands", "need": 3, "chips": 4, "reward_text": "+4 칩"},
-  {"id": "nodemon20", "mode": "run", "title": "72악마 없이 20층 보스", "stat": "no_demon_boss20", "need": 1, "envelope": "heart", "reward_text": "하트 봉투"},
-  {"id": "floors30", "mode": "run", "title": "한 판에 30층 오르기", "stat": "floors", "need": 30, "chips": 8, "reward_text": "+8 칩"},
-  {"id": "clean5", "mode": "run", "title": "전멸승 5번 연속", "stat": "clean_streak", "need": 5, "chips": 5, "reward_text": "+5 칩"},
-  {"id": "boss1", "mode": "total", "title": "벨보이장 쓰러뜨리기", "stat": "bosses", "need": 1, "envelope": "spade", "reward_text": "계약 봉투"}
+  {"id": "bound10", "mode": "run", "title": "필멸 유닛만으로 10층", "stat": "bound_only_floors", "need": 10, "chips": 6, "reward_text": "+6 칩"},
+  {"id": "yacht3", "mode": "total", "title": "요트 족보 3회", "stat": "yacht_hands", "need": 3, "chips": 4, "reward_text": "+4 칩"},
+  {"id": "nodemon20", "mode": "run", "title": "72악마 없이 20층 보스", "stat": "no_demon_boss20", "need": 1, "envelope": "heart", "reward_text": "하우스 봉투"},
+  {"id": "floors30", "mode": "run", "title": "한 등반에 30층", "stat": "floors", "need": 30, "chips": 8, "reward_text": "+8 칩"},
+  {"id": "clean5", "mode": "run", "title": "전멸 승리 5연속", "stat": "clean_streak", "need": 5, "chips": 5, "reward_text": "+5 칩"},
+  {"id": "boss1", "mode": "total", "title": "벨보이장 처치", "stat": "bosses", "need": 1, "envelope": "spade", "reward_text": "계약 봉투"}
  ]
 }

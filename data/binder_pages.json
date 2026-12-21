@@ -5,7 +5,7 @@
    "kind": "cards",
    "suit": "spade",
    "folio": "I",
-   "title": "기물 · I",
+   "title": "유닛 · I",
    "slots": [
     "goblin",
     "skeleton",
@@ -22,7 +22,7 @@
    "kind": "cards",
    "suit": "spade",
    "folio": "II",
-   "title": "기물 · II",
+   "title": "유닛 · II",
    "slots": [
     "vamp",
     "sheep",
@@ -39,7 +39,7 @@
    "kind": "cards",
    "suit": "spade",
    "folio": "III",
-   "title": "기물 · III",
+   "title": "유닛 · III",
    "slots": [
     "ledger",
     "boss",
@@ -67,7 +67,7 @@
    "kind": "cards",
    "suit": "diamond",
    "folio": "I",
-   "title": "아이템 · 장비",
+   "title": "장비 · 도구",
    "slots": [
     "lead",
     "plus",
@@ -81,7 +81,7 @@
    "kind": "cards",
    "suit": "heart",
    "folio": "I",
-   "title": "퍽 · 하우스 룰",
+   "title": "특전 · 하우스 룰",
    "slots": [
     "prepaid",
     "regular",
