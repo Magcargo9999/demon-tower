@@ -11,6 +11,9 @@ const GOLD := Color("c8a25a")          # 강조, 아군 테두리
 const GOLD_BRIGHT := Color("ecd08f")   # 올림 상태, 스킬
 const BLOOD := Color("a43a2c")         # 적
 const BLOOD_BRIGHT := Color("d9604c")  # 적 강조, 피해 숫자
+# 아군 구분(영상 기술 8: 플레이어 쪽은 채도를 조금 올리고 발밑에 옅은 빛. 적은 원래 색 그대로)
+const ALLY_SAT := 1.2                   # 아군 그림 채도 배율
+const ALLY_FOOT := Color(1.0, 0.78, 0.42, 0.42)  # 아군 발밑 빛(더하기 섞기, 알파 = 세기)
 
 ## 글꼴(2026-12-21 사용자 선택: 시안 B + 블랙레터 카드). 라이선스는 assets/fonts/OFL-*.txt, 전부 SIL OFL 1.1.
 ## 제목 = 함렛(날 선 세리프), 본문 = 프리텐다드, 카드 영문 = Pirata One(블랙레터), 숫자·로마 숫자 = Cinzel.
