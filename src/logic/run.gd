@@ -35,8 +35,11 @@ var last_boss := 0  # 이번 판 보스 처치 추가 골드(정수는 bossEssen
 var battle_ids: Array[int] = []  # 편성 순서 → 전투 유닛 id(출전하지 않았으면 -1)
 var perks: Array[String] = []  # 산 퍽 id(런 끝까지 유지)
 var perk_offer: Array[String] = []  # 이번 계승 의식에 나온 퍽 3개
-var keep: Array[Dictionary] = []  # 계승 칸에 넣은 것 {k: "u"(유닛) | "i"(설치물), i: 번호}
+var keep: Array[Dictionary] = []  # (옛 계승 칸, 쓰지 않음)
 var ritual_slots := 0
+var relics: Array[String] = []  # 유물(맵을 깰 때마다 하나, 런 끝까지)
+var heir := -1  # 유물 의식: 다음 맵으로 데려갈 유닛 번호(무작위, -1이면 없음)
+var relic_offer := ""  # 유물 의식: 이번에 받을 유물
 var boss_wipe := false  # 이번 보스를 전멸 승리로 잡았는가(계승 칸 +1)
 var map_intro := {}  # 새 맵 첫 정비에 띄울 소개 {map, kept, essence, gold}. 비었으면 띄우지 않는다
 var _layout: Array = []  # 이번 층 정비를 시작할 때의 유닛 자리 [c, r] (배치 초기화용)
@@ -53,11 +56,12 @@ var pending_packs: Array[String] = []  # 받았지만 아직 안 깐 무료 팩(
 var packs_bought := 0  # 이번 층에 산 하우스 팩 수
 var last_pack := {}  # 방금 깐 팩 {src, series, cards:[gain_card 결과...]}. 화면이 밀랍 개봉 연출로 보여 준다.
 var pity := 0  # 에픽 없이 깐 팩 수(상점 + 금고)
+var house_packs := 0  # 이번 런에 깐 하우스 팩 수(첫 팩 짝 보장용)
 var golden_chip := false  # 요트 족보가 나오면 다음 팩 에픽 확정
 var bans: Array[String] = []  # 메인 화면에서 금지한 카드(이번 런 뽑기에서 뺌)
 var free_contracts := 0  # 시작 퍽 "외상 계약"
 var bonus_slots := 0  # 시작 퍽 "예약석"
-var meta_stats := {"floors": 0, "bosses": 0, "bound_only_floors": 0, "yacht_hands": 0, "no_demon_boss20": 0, "clean_streak": 0, "streak": 0, "demon_used": 0}  # 메인 화면 정산서·청구서용
+var meta_stats := {"floors": 0, "bosses": 0, "bound_only_floors": 0, "yacht_hands": 0, "no_demon_boss20": 0, "clean_streak": 0, "streak": 0, "demon_used": 0, "demons": 0, "made": []}  # 메인 화면 정산서·청구서용
 var heirloom := false  # 시작 퍽 "상속된 납 주사위"(첫 요트에서 한 번)
 var meta_pins: Array[String] = []  # 메인 화면에서 고정한 카드(1~10층 안 팩에 한 번씩 나옴)
 var setup := {}  # 메인 화면(VIP 테이블)에서 받은 런 설정 {perks, bans, pins}
@@ -109,6 +113,16 @@ func _free_unit_cell() -> Vector2i:
 			if can_place(c, r) and unit_at(c, r) < 0:
 				return Vector2i(c, r)
 	return Vector2i(-1, -1)
+
+
+## 이 층의 적 편성 id(정찰·전투 시작 띠). 보스 층은 호위 편성.
+func encounter() -> Array:
+	return Battle.encounter_of(_floor_seed(), floor_no)
+
+
+## 이 층이 중간 보스 층이면 그 유닛 종류(아니면 "").
+func mid_boss() -> String:
+	return Battle.mid_of_floor(floor_no)
 
 
 ## 이 층의 전장 크기와 아군 배치 열(맵마다 넓어진다).
@@ -210,7 +224,7 @@ func start_battle() -> bool:
 				"gear": u.get("gear", []), "chips": int(u.get("chips", 0)), "lv": int(u.get("lv", 0))})
 		else:
 			battle_ids.append(-1)
-	battle = Battle.new(_floor_seed(), allies, enemies, installs, int(Data.balance()["perks"]["straight3Len"]) if has_perk("straight3") else 0, floor_no, terrain)
+	battle = Battle.new(_floor_seed(), allies, enemies, installs, int(Data.balance()["perks"]["straight3Len"]) if has_perk("straight3") else 0, floor_no, terrain, {"relics": relics.duplicate(), "encounter": ",".join(encounter())})
 	if not armed.is_empty():  # 골라 둔 전투 소모품을 쓴다
 		battle.use_items(armed)
 		for id in armed:
@@ -235,7 +249,7 @@ func tick() -> void:
 	if battle.result == "":
 		return
 	var r: Dictionary = Data.balance()["run"]
-	var base := int(r["incomeBase"]) + (floor_no - 1) / int(r["incomeEveryFloors"])
+	var base := int(r["incomeBase"]) + (floor_no - 1) / int(r["incomeEveryFloors"]) + (int(Data.balance()["relics"]["types"]["purse"]["gold"]) if relics.has("purse") else 0)
 	last_base = base
 	var win := battle.result == "win"
 	if win:
@@ -324,6 +338,8 @@ func meta_result() -> Dictionary:
 	var out := {}
 	for k: String in ["floors", "bosses", "bound_only_floors", "yacht_hands", "no_demon_boss20", "clean_streak"]:
 		out[k] = int(meta_stats[k])
+	out["demons"] = int(meta_stats.get("demons", 0))
+	out["made"] = (meta_stats.get("made", []) as Array).duplicate()  # 이번 런에 처음 만들어 본 유닛(승급·변이·혼혈·72악마) → 메인 화면 해금 조건
 	out["run_end"] = phase if phase in ["over", "clear"] else "quit"
 	return out
 
@@ -415,7 +431,7 @@ func yacht_rolls() -> int:
 	if battle == null or battle.result == "":
 		return 0
 	var key := "wipe" if battle.wipe else battle.result
-	return int(Data.balance()["yachtRolls"][key]) + (battle.roll_bonus if battle.result == "win" else 0)
+	return int(Data.balance()["yachtRolls"][key]) + (battle.roll_bonus if battle.result == "win" else 0) + (int(Data.balance()["relics"]["types"]["dice"]["rolls"]) if relics.has("dice") else 0)
 
 
 # ---------------------------------------------------------------- 승급
@@ -520,7 +536,16 @@ func merge(a: int, b: int, keep: int = 0, pick: String = "") -> bool:
 		"saw": int(roster[a].get("saw", 0)) + int(ub.get("saw", 0)), "gear": ub.get("gear", []).duplicate(),
 		"lv": maxi(int(roster[a].get("lv", 0)), int(ub.get("lv", 0)))}
 	roster.remove_at(a)
+	_note_made(str(p["type"]))
 	return true
+
+
+## 이번 런에 만들어 본 유닛을 적는다(메인 화면 해금 조건: 변이·혼혈 발견, 상급 처음 만들기 등).
+func _note_made(type: String) -> void:
+	var made: Array = meta_stats.get("made", [])
+	if not made.has(type):
+		made.append(type)
+	meta_stats["made"] = made
 
 
 ## 혼 계약 값(골드). 등급마다 다르고 한 번 맺으면 영구다.
@@ -639,7 +664,7 @@ func yacht_take() -> bool:
 	if phase != "yacht" or yacht.rolled == 0:
 		return false
 	var p := yacht_preview()
-	var types: Array = Battle.types_of_tier(p["tier"])
+	var types: Array = unlocked_types(int(p["tier"]))
 	var roll := Rng.new(Rng.mix(_floor_seed(), 0x5e1))
 	for i in p["units"]:
 		roster.append(_unit(types[roll.int_below(types.size())], p["pip"], -1, _free_bench_slot()))
@@ -828,12 +853,13 @@ func demon_state(id: String) -> Dictionary:
 			have += 1
 		mats.append({"type": m, "idx": pick})
 	var locked := false
+	var sealed := bans.has(id)  # 메인 화면 마도서에서 아직 해금 안 됐거나 금지한 악마
 	for m: String in d["mats"]:
 		if not m.begins_with("*") and not Data.balance()["units"].has(m):
 			locked = true
 	var ess := int(d["essence"])
-	return {"mats": mats, "have": have, "essence": ess, "essence_ok": essence >= ess, "locked": locked,
-		"ready": phase == "deploy" and not locked and have == mats.size() and essence >= ess}
+	return {"mats": mats, "have": have, "essence": ess, "essence_ok": essence >= ess, "locked": locked or sealed, "sealed": sealed,
+		"ready": phase == "deploy" and not locked and not sealed and have == mats.size() and essence >= ess}
 
 
 ## 재료 칸 m에 이 유닛을 바칠 수 있나. "*tier2" = 상급 아무거나(에픽·72악마 제외).
@@ -865,6 +891,8 @@ func exchange(id: String) -> bool:
 	roster.append(u)
 	essence -= int(st["essence"])
 	last_demon = id
+	meta_stats["demons"] = int(meta_stats.get("demons", 0)) + 1
+	_note_made(id)
 	_save_layout()
 	return true
 
@@ -1014,137 +1042,72 @@ static func perk_cost(id: String) -> int:
 	return int(Data.balance()["perks"]["types"][id]["cost"])
 
 
+## 유물 의식(맵 끝 보스 층 요트 뒤, 2026-12-21 사용자 지시): 가진 유닛 중 무작위 하나와 아직 없는 유물 하나만 다음 맵으로.
+## 나머지 유닛·설치물·장비·소모품·금화는 남기지 않는다(정수는 72악마 공물이라 남는다). 새 맵은 그 맵 시리즈 시작 공통팩으로 연다.
 func _begin_ritual() -> void:
-	var rt: Dictionary = Data.balance()["ritual"]
-	ritual_slots = int(rt["slotsWipe"]) if boss_wipe else int(rt["slots"])
 	keep.clear()
 	perk_offer.clear()
-	var pool: Array = []
-	for id: String in Data.balance()["perks"]["pool"]:
-		if not perks.has(id):
-			pool.append(id)
-	var roll := Rng.new(Rng.mix(_floor_seed(), 0x9e2c))
-	for i in mini(int(Data.balance()["perks"]["offer"]), pool.size()):
-		perk_offer.append(pool.pop_at(roll.int_below(pool.size())))
 	choices.clear()
 	yacht = null
 	phase = "ritual"
-	# 간부 금고 팩(보스 뒤 무료): 희귀 이상 보장
-	var v: Dictionary = Cards.pk()["vault"]
-	if (v["floors"] as Array).any(func(f: Variant) -> bool: return int(f) == floor_no):  # JSON 숫자는 실수라 has()로는 못 찾는다
-		for k in int(v["countWipe"]) if boss_wipe else int(v["count"]):
-			pending_packs.append("vault")
-
-
-func kept(k: String, i: int) -> bool:
-	for e in keep:
-		if e["k"] == k and e["i"] == i:
-			return true
-	return false
-
-
-## 계승 칸에 넣거나 뺀다. 칸이 다 찼으면 넣지 못한다.
-func toggle_keep(k: String, i: int) -> bool:
-	if phase != "ritual":
-		return false
-	for j in keep.size():
-		if keep[j]["k"] == k and keep[j]["i"] == i:
-			keep.remove_at(j)
-			return true
-	var n := roster.size() if k == "u" else installs.size()
-	if i < 0 or i >= n or keep.size() >= ritual_slots:
-		return false
-	if k == "u" and is_named(roster[i]["type"]):  # 72악마는 계승하지 않는다(성좌로 승천)
-		return false
-	keep.append({"k": k, "i": i})
-	return true
-
-
-## 유닛을 남기면 바뀌는 정수(하급 0, 중급 1, 상급 2).
-static func leftover_essence(type: String) -> int:
-	if is_named(type):
-		return 0
-	var t := int(Data.balance()["units"][type]["tier"])
-	var le: Array = Data.balance()["ritual"]["leftoverEssence"]
-	return int(le[mini(t, le.size() - 1)])
-
-
-func install_refund(i: int) -> int:
-	return int(installs[i]["paid"] * float(Data.balance()["ritual"]["installRefund"]))
-
-
-## 지금 고른 대로 의식을 마치면 남겨질 것.
-func leftover() -> Dictionary:
-	var out := {"units": 0, "essence": 0, "installs": 0, "gold": 0, "byTier": [0, 0, 0]}
+	var roll := Rng.new(Rng.mix(_floor_seed(), 0x9e2c))
+	var cand: Array = []
 	for i in roster.size():
-		if not kept("u", i):
-			out["units"] += 1
-			out["essence"] += leftover_essence(roster[i]["type"])
-			if is_named(roster[i]["type"]):
-				continue
-			var t := mini(2, int(Data.balance()["units"][roster[i]["type"]]["tier"]))
-			out["byTier"][t] += 1
-	for i in installs.size():
-		if not kept("i", i):
-			out["installs"] += 1
-			out["gold"] += install_refund(i)
-	return out
+		if not is_named(roster[i]["type"]):
+			cand.append(i)
+	heir = int(cand[roll.int_below(cand.size())]) if not cand.is_empty() else -1
+	var pool: Array = []
+	for id: String in Data.balance()["relics"]["pool"]:
+		if not relics.has(id):
+			pool.append(id)
+	relic_offer = str(pool[roll.int_below(pool.size())]) if not pool.is_empty() else ""
 
 
-func can_buy_perk(i: int) -> bool:
-	return phase == "ritual" and i >= 0 and i < perk_offer.size() and not perks.has(perk_offer[i]) and gold >= perk_cost(perk_offer[i])
+static func relic_ids() -> Array:
+	return Data.balance()["relics"]["pool"]
 
 
-func buy_perk(i: int) -> bool:
-	if not can_buy_perk(i):
-		return false
-	gold -= perk_cost(perk_offer[i])
-	perks.append(perk_offer[i])
-	return true
-
-
-## 유닛을 하나도 안 데려가면 다음 맵을 시작할 수 없다.
 func can_finish_ritual() -> bool:
-	if phase != "ritual":
-		return false
-	for e in keep:
-		if e["k"] == "u":
-			return true
-	for u in roster:
-		if not is_named(u["type"]):
-			return false
-	return true
+	return phase == "ritual"
 
 
-## 의식을 마친다: 남긴 것은 정수·금화로 바꾸고, 고른 것만 들고 다음 맵 첫 층으로.
+## 의식을 마친다: 데려갈 유닛 하나(장비는 그대로)와 유물 하나만 들고 다음 맵 첫 층으로.
 func finish_ritual() -> bool:
 	if not can_finish_ritual():
 		return false
-	var lo := leftover()
-	essence += lo["essence"]
-	gold += lo["gold"]
-	for i in roster.size():  # 남겨지는 유닛의 장비는 재료로 풀려 가방에
-		if not kept("u", i):
-			for g in Gear.unpack(roster[i].get("gear", [])):
-				gear_bag.append(str(g))
 	var names: Array = []
 	var new_roster: Array[Dictionary] = []
-	var new_inst: Array[Dictionary] = []
-	for e in keep:
-		if e["k"] == "u":
-			new_roster.append(roster[e["i"]])
-			names.append(["u", roster[e["i"]]["type"]])
-		else:
-			new_inst.append(installs[e["i"]])
-			names.append(["i", installs[e["i"]]["type"]])
+	if heir >= 0 and heir < roster.size():
+		var u: Dictionary = roster[heir]
+		u["soul"] = true  # 살아남은 하나는 계약을 맺은 채
+		u["c"] = -1
+		u["r"] = 0
+		new_roster.append(u)
+		names.append(["u", u["type"]])
+	if relic_offer != "":
+		relics.append(relic_offer)
+		names.append(["r", relic_offer])
 	roster = new_roster
-	installs = new_inst
+	installs.clear()
+	gear_bag.clear()
+	items.clear()
+	armed.clear()
+	gold = 0
+	heir = -1
+	relic_offer = ""
 	keep.clear()
 	perk_offer.clear()
 	boss_wipe = false
 	phase = "won"
 	next_floor()
-	map_intro = {"map": map_no(), "kept": names, "essence": lo["essence"], "gold": lo["gold"]}
+	# 새 맵 시작 공통팩(그 맵 시리즈). 데려온 유닛은 앞줄 가운데에.
+	pending_packs.append("start")
+	if not roster.is_empty():
+		var at := _free_unit_cell()
+		roster[0]["c"] = at.x
+		roster[0]["r"] = at.y
+	_save_layout()
+	map_intro = {"map": map_no(), "kept": names, "essence": 0, "gold": 0}
 	return true
 
 
@@ -1157,8 +1120,8 @@ func can_save() -> bool:
 func to_save() -> Dictionary:
 	return {"v": 1, "seed": seed_value, "floor": floor_no, "gold": gold, "lives": lives, "essence": essence, "slots": slots_bought, "pins": pins.duplicate(),
 		"roster": roster.duplicate(true), "installs": installs.duplicate(true), "perks": perks.duplicate(), "intro": map_intro.duplicate(true),
-		"bag": gear_bag.duplicate(), "items": items.duplicate(), "pity": pity, "chip": golden_chip, "pending": pending_packs.duplicate(), "bans": bans.duplicate(), "metaPins": meta_pins.duplicate(), "setup": setup.duplicate(true),
-		"freeContracts": free_contracts, "bonusSlots": bonus_slots, "heirloom": heirloom, "meta": meta_stats.duplicate(), "gilded": Cards.gilded.duplicate()}
+		"bag": gear_bag.duplicate(), "items": items.duplicate(), "pity": pity, "housePacks": house_packs, "chip": golden_chip, "pending": pending_packs.duplicate(), "bans": bans.duplicate(), "metaPins": meta_pins.duplicate(), "setup": setup.duplicate(true),
+		"freeContracts": free_contracts, "bonusSlots": bonus_slots, "heirloom": heirloom, "meta": meta_stats.duplicate(), "gilded": Cards.gilded.duplicate(), "relics": relics.duplicate()}
 
 
 ## 저장본으로 런을 되살린다. 적과 상점은 시드로 다시 만든다(같은 층이면 같은 결과).
@@ -1193,6 +1156,7 @@ static func from_save(d: Dictionary) -> RefCounted:
 	for g: String in d.get("items", []):
 		run.items.append(g)
 	run.pity = int(d.get("pity", 0))
+	run.house_packs = int(d.get("housePacks", 0))
 	run.pending_packs.clear()
 	for g: String in d.get("pending", []):
 		run.pending_packs.append(g)
@@ -1205,9 +1169,12 @@ static func from_save(d: Dictionary) -> RefCounted:
 	run.free_contracts = int(d.get("freeContracts", 0))
 	run.bonus_slots = int(d.get("bonusSlots", 0))
 	run.heirloom = bool(d.get("heirloom", false))
+	run.relics.clear()
+	for g: String in d.get("relics", []):
+		run.relics.append(g)
 	var ms: Dictionary = d.get("meta", {})
 	for k: String in ms:
-		run.meta_stats[k] = int(ms[k])
+		run.meta_stats[k] = (ms[k] as Array).duplicate() if ms[k] is Array else int(ms[k])
 	Cards.gilded = (d.get("gilded", []) as Array).duplicate()
 	run.opened.clear()
 	run._roll_floor()
@@ -1253,10 +1220,7 @@ func _start_perk(k: String) -> void:
 			for i in 2:
 				var slot := _free_bench_slot()
 				if slot >= 0:
-					var pool := Battle.lesser_types()
-					var ok: Array = pool.filter(func(t: String) -> bool: return not bans.has(t))
-					if ok.is_empty():
-						ok = pool
+					var ok := unlocked_types(0)
 					roster.append(_unit(str(ok[roll.int_below(ok.size())]), 1 + roll.int_below(6), -1, slot))
 		"ace":  # 숨긴 에이스: 요트 아이템 1개
 			var pool: Array = Cards.consumable_pool(0).filter(func(id: String) -> bool: return not is_battle_item(id))
@@ -1275,9 +1239,19 @@ func _start_perk(k: String) -> void:
 const META_MAP := {
 	"bat": "batimp", "ember": "emberlamb", "vamp": "vampbat", "sheep": "flameram", "inferno": "hellsheep",
 	"roulette": "epic_roulette", "ledger": "epic_ledger", "boss": "epic_boss", "chipg": "epic_chip",
-	"dealer": "epic_dealer", "keeper": "epic_keeper", "cage": "bars", "upgrade": "",
+	"dealer": "epic_dealer", "keeper": "epic_keeper", "cage": "banner", "wall": "drum", "upgrade": "",
 	"prepaid": "", "regular": "", "ace": "", "credit": "", "reserved": "", "heirloom": "", "banseal": "", "pinseal": "",
 }
+
+
+## 이번 런에 나와도 되는 그 등급 일반 유닛(메인 화면에서 해금 안 된 것·금지한 것은 bans에 들어 있다).
+## 하급·중급은 기본 계통(고블린·해골·데블)이 늘 열려 있어 비지 않는다. 혹시 비면 기본 계통으로.
+func unlocked_types(tier: int) -> Array:
+	var pool: Array = Battle.types_of_tier(tier)
+	var ok: Array = pool.filter(func(t: String) -> bool: return not bans.has(t))
+	if ok.is_empty():
+		ok = pool.filter(func(t: String) -> bool: return str(Data.balance()["units"][t].get("line", "")) in ["goblin", "skeleton", "devil"])
+	return ok if not ok.is_empty() else pool
 
 
 static func meta_key(k: String) -> String:
@@ -1371,7 +1345,8 @@ func meta_temper(type: String) -> int:
 func open_pack(src: String, series := -1) -> Dictionary:
 	var pd: Dictionary = Cards.pk()
 	if series < 0:
-		series = int(pd["start"]["series"]) if src == "start" else Cards.series_of_floor(floor_no)
+		# 시작 공통팩: 첫 막은 정해진 시리즈, 의식 뒤 새 막은 그 막 시리즈
+		series = int(pd["start"]["series"]) if src == "start" and floor_no <= int(Data.balance()["run"]["floorsPerMap"]) else Cards.series_of_floor(floor_no)
 	var ser := Cards.series(series)
 	var roll := Rng.new(Rng.mix(Rng.mix(seed_value, 0xca7d), floor_no * 1000 + pity * 31 + opened.size() * 7 + packs_bought + series * 131 + (11 if src == "vault" else 0) + (500 if src == "start" else 0)))
 	var odds: Array = pd["vault"]["rarity"] if src == "vault" else pd["rarity"]
@@ -1388,9 +1363,16 @@ func open_pack(src: String, series := -1) -> Dictionary:
 	var counts := src != "start"
 	var cards: Array = []
 	var got_epic := false
+	Cards.pairs = single_types()  # 짝 보정(cards.gd): 한 마리만 가진 유닛이 잘 나온다
+	var first_pair := src == "house" and house_packs == 0 and bool(pd.get("firstPair", false))
+	if src == "house":
+		house_packs += 1
+	var drawn: Array = []  # 이 팩에서 이미 나온 비유닛 카드(같은 팩 안 중복 = 꽝 방지)
 	for i in kinds.size():
 		var kind: String = kinds[i]
 		var rarity := 0 if src == "start" else Cards._rarity(roll, odds)
+		if kind == "" and src != "start" and rarity < 2:
+			kind = _pack_kind(roll)  # pack_card 안에서 굴리던 것을 여기서(설치물 한도 반영)
 		var last := i == kinds.size() - 1
 		if counts and not got_epic and last and (pity + 1 >= int(pd["pity"]) or golden_chip and src == "house"):
 			rarity = 2  # 천장·황금 칩: 팩 마지막 장을 에픽으로
@@ -1401,21 +1383,74 @@ func open_pack(src: String, series := -1) -> Dictionary:
 			var id: String = meta_pins.pop_front()
 			var k := Cards.kind_of(id)
 			c = Cards.card(k, id, 1, 1 + roll.int_below(6)) if k != "" else Cards.pack_card(roll, rarity, perks, bans, ser, kind)
+		elif first_pair and kind == "unit" and rarity < 2 and _pair_pick(ser, rarity) != "":
+			c = Cards.card("unit", _pair_pick(ser, rarity), rarity, 1 + roll.int_below(6))  # 런 첫 하우스 팩: 짝이 맞는 기쁨을 일찍
+			first_pair = false
 		else:
-			c = Cards.pack_card(roll, rarity, perks, bans, ser, kind)
+			c = Cards.pack_card(roll, rarity, perks, bans + drawn, ser, kind)
+			for alt in ["consumable", "material", "unit"]:  # 후보가 바닥나 같은 카드가 또 나오면 다른 종류로
+				if not drawn.has(str(c["id"])):
+					break
+				c = Cards.pack_card(roll, rarity, perks, bans + drawn, ser, alt)
 		if c["id"] == "":
 			continue
+		if str(c["kind"]) != "unit":
+			drawn.append(str(c["id"]))
 		if int(c["rarity"]) >= 2:
 			got_epic = true
 		if counts:
 			pity = 0 if int(c["rarity"]) >= 2 else pity + 1
+		var n0 := roster.size()
 		var got := gain_card(c)
+		if src == "start" and roster.size() > n0:  # 시작 공통팩 유닛은 혼 계약을 맺은 채, 빈 출전 칸이 있으면 바로 전장에
+			roster[-1]["soul"] = true
+			if deployed_count() < deploy_slots():
+				var at := _free_unit_cell()
+				if at.x >= 0:
+					roster[-1]["c"] = at.x
+					roster[-1]["r"] = at.y
 		got["src"] = src
 		got["series"] = series
 		opened.append(got)
 		cards.append(got)
+	Cards.pairs = []
 	last_pack = {"src": src, "series": series, "cards": cards}
 	return last_pack
+
+
+## 팩 한 장의 종류(kinds 무게). 설치물 한도가 찼으면 설치물은 빼고 굴린다(받자마자 정수로 녹는 꽝 방지).
+func _pack_kind(roll: Rng) -> String:
+	var w: Dictionary = (Cards.pk()["kinds"] as Dictionary).duplicate()
+	if installs.size() >= install_limit():
+		w.erase("install")
+	return Cards._weighted(roll, w)
+
+
+## 한 마리만 가진(짝이 없는) 일반 유닛 종류. 에픽·네임드·72악마·금지(잠김)는 뺀다.
+func single_types() -> Array:
+	var n := {}
+	for u: Dictionary in roster:
+		var t := str(u["type"])
+		if is_epic(t) or is_named(t) or bans.has(t):  # 금지·잠긴 유닛은 보정하지 않는다
+			continue
+		n[t] = int(n.get(t, 0)) + 1
+	var out: Array = []
+	for t: String in n:
+		if int(n[t]) == 1:
+			out.append(t)
+	out.sort()
+	return out
+
+
+## 첫 하우스 팩 짝 보장: 이 시리즈·이 희귀도에서 나올 수 있는 것 중 짝이 없는 유닛(시드로 하나). 없으면 "".
+func _pair_pick(ser: Dictionary, rarity: int) -> String:
+	var pool: Array = []
+	for t: String in Cards.series_units(ser, mini(rarity, 1)):
+		if Cards.pairs.has(t) and not bans.has(t):
+			pool.append(t)
+	if pool.is_empty():
+		return ""
+	return str(pool[Rng.new(Rng.mix(seed_value, 0x9a1e)).int_below(pool.size())])
 
 
 ## 받아 둔 무료 팩 하나를 깐다(시작 팩·간부 금고 팩). 없으면 빈 사전.

@@ -22,6 +22,55 @@ PROPS = os.path.join(ROOT, "assets/processed/props")
 FONT = os.path.join(ROOT, "assets/fonts")
 SHAPES = json.load(open(os.path.join(ROOT, "tools/card_shapes.json"), encoding="utf-8"))
 CARDS = json.load(open(os.path.join(ROOT, "data/cards.json"), encoding="utf-8"))
+BAL = json.load(open(os.path.join(ROOT, "data/balance.json"), encoding="utf-8"))
+STR = json.load(open(os.path.join(ROOT, "data/strings.json"), encoding="utf-8"))
+UNLOCKS = json.load(open(os.path.join(ROOT, "data/unlocks.json"), encoding="utf-8"))
+
+
+def tr(key, **kw):
+    """strings.json 문구({이름} 채우기). 게임 안(Data.t)과 같은 문구를 카드에 굽는다."""
+    out = STR.get(key, key)
+    for k, v in kw.items():
+        out = out.replace("{" + k + "}", str(v))
+    return out
+
+
+def demon_recipe(key):
+    """72악마 카드 설명 = balance.json 조합식(재료 2 + 정수). 카드 글과 게임 규칙이 다시 어긋나지 않게 자동으로 만든다."""
+    d = BAL["demons"]["types"].get(key)
+    if not d:
+        return ""
+    names = ["상급 아무나" if m.startswith("*") else STR.get(f"unit.{m}.name", m) for m in d["mats"]]
+    return f"{names[0]} + {names[1]} + 정수 {d['essence']}"
+
+
+def unlock_of(key):
+    for u in UNLOCKS["unlocks"]:
+        if key in u["cards"]:
+            return u
+    return None
+
+
+def unlock_text(u):
+    """MetaSave.unlock_text와 같은 규칙."""
+    w = u.get("when", {})
+    if "card" in w:
+        return tr("unlock.when.card", name=CARDS[w["card"]]["n"])
+    if "made" in w:
+        return tr("unlock.when.made", name=STR.get(f"unit.{w['made']}.name", w["made"]))
+    if "madeTier" in w:
+        return tr("unlock.when.madeTier", tier=STR.get(f"tier.{w['madeTier']}", ""))
+    need = int(w.get("need", 0))
+    if w.get("stat") == "floors":
+        return tr("unlock.when.boss", act=need // 10, n=need) if need % 10 == 0 else tr("unlock.when.floors", n=need)
+    if w.get("stat") == "demons":
+        return tr("unlock.when.demon1") if need <= 1 else tr("unlock.when.demons", n=need)
+    return ""
+
+
+for _k, _d in CARDS.items():
+    if _d["r"] == 4 and _d["s"] == "spade":
+        _d["x"] = demon_recipe(_k) or _d["x"]
 ART_FILE = {  # 카드 표의 a(그림 이름) → 원화 파일
     "ember_lamb": "ember_lamb", "bat_vampire": "bat_vampire", "bat_lord": "bat_lord",
     "sheep_flame": "sheep_flame", "sheep_inferno": "sheep_inferno",
@@ -46,7 +95,7 @@ def font(name, size, weight=None):
 
 F_ROMAN = lambda s: font("Cinzel.ttf", s, 700)
 F_ROMAN_R = lambda s: font("Cinzel.ttf", s, 500)
-F_DECO = lambda s: font("CinzelDecorative-Bold.ttf", s)
+F_DECO = lambda s: ImageFont.truetype(os.path.join(ROOT, "tools/fonts/CinzelDecorative-Bold.ttf"), s)  # 굽기 전용(게임에는 안 들어감)
 F_SERIF = lambda s: font("Hahmlet-ExtraBold.ttf", s)       # 한글 제목(함렛)
 F_SANS = lambda s: font("Pretendard-Regular.ttf", s)       # 본문(프리텐다드)
 F_SANS_B = lambda s: font("Pretendard-SemiBold.ttf", s)
@@ -649,7 +698,8 @@ def slot_frame(mat, i, locked_txt=None):
         yy, xx = np.mgrid[0:PH, 0:PW]
         dash *= (((xx + yy) // 7) % 2).astype(np.float32)
         mat.gold(dash * 0.5, 0.15)
-        for k, ln in enumerate(wrap(locked_txt, F_SANS(17), SLOT_W - 24) if locked_txt else []):
+        lines = [ln for part in locked_txt.split("\n") for ln in wrap(part, F_SANS(17), SLOT_W - 24)] if locked_txt else []
+        for k, ln in enumerate(lines):
             mat.paint(text_mask(ln, F_SANS(17), w=PW, h=PH, xy=(cx, cy + 48 + k * 22), anchor="mm"), color=MUTE * 0.75)
 
 
@@ -657,7 +707,7 @@ def page_seal(mat, i, done, total, roman):
     cx, cy = slot_pos(i)
     emb = text_mask(roman, F_ROMAN(30), w=PW, h=PH, xy=(cx, cy - 34), anchor="mm")
     wax(mat, cx, cy - 34, 52, (0.55, 0.09, 0.07), emb, seed=i + 3)
-    mat.paint(text_mask("완성하면 칩 +10", F_SANS(17), w=PW, h=PH, xy=(cx, cy + 80), anchor="mm"), color=MUTE)
+    mat.paint(text_mask("완성 시 칩 +10", F_SANS(17), w=PW, h=PH, xy=(cx, cy + 80), anchor="mm"), color=MUTE)
     mat.paint(text_mask("뒷면 문양 해금", F_SANS(17), w=PW, h=PH, xy=(cx, cy + 102), anchor="mm"), color=MUTE)
 
 
@@ -688,8 +738,9 @@ def sigil_ring(mat, i, roman, name, state, key=None):
     mat.gold(sg * (0.55 if own else 0.22), 0.25)
     mat.gold(text_mask(roman, F_ROMAN(22), w=PW, h=PH, xy=(cx, cy - rr - 22), anchor="mm"), 0.6)
     mat.paint(text_mask(name, F_SERIF(24), w=PW, h=PH, xy=(cx, cy + rr + 2), anchor="mm"), color=GOLD_PALE if own else MUTE)
-    sub = {"own": "조합식 열림", "seal": "봉인 · 열쇠 필요", "env": "계약 봉투 IV"}[state]
-    mat.paint(text_mask(sub, F_SANS(16), w=PW, h=PH, xy=(cx, cy + rr + 28), anchor="mm"), color=MUTE * 0.8)
+    sub = {"own": "조합식 열림 · 기본", "none": "미공개"}.get(state, state)
+    for k2, ln in enumerate(wrap(sub, F_SANS(16), 230)[:2]):
+        mat.paint(text_mask(ln, F_SANS(16), w=PW, h=PH, xy=(cx, cy + rr + 28 + k2 * 20), anchor="mm"), color=MUTE * 0.8)
     if key:
         w = place(text_mask("열쇠 · " + key, F_SANS_B(15), w=300, h=40, xy=(150, 20), anchor="mm"), PW, PH, int(cx - 150), int(cy + 30))
         pill = rrect(PW, PH, cx - 64, cy + 38, cx + 64, cy + 62, 12)
@@ -712,7 +763,7 @@ def roman(n):
 
 def roman_n(n):
     out = ""
-    for v, sy in [(40, "XL"), (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I")]:
+    for v, sy in [(50, "L"), (40, "XL"), (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I")]:
         while n >= v:
             out += sy
             n -= v
@@ -722,7 +773,7 @@ def roman_n(n):
 G72_ALL = G72 + ['푸르손', '마락스', '이포스', '아임', '나베리우스', '글라시아라볼라스', '부네', '로노베', '베리스', '아스타로트',
                  '포르네우스', '포라스', '아스모데우스', '가프', '푸르푸르', '마르코시아스', '스톨라스', '페넥스', '할파스', '말파스',
                  '라움', '포칼로르', '베파르']
-SUIT_TITLE = {"spade": "기물", "club": "함정 · 설치물", "diamond": "아이템 · 장비", "heart": "퍽 · 하우스 룰"}
+SUIT_TITLE = {"spade": "유닛", "club": "함정 · 설치물", "diamond": "장비 · 도구", "heart": "특전 · 하우스 룰"}
 
 
 def page_list():
@@ -740,7 +791,7 @@ def page_list():
         if d["r"] == 4 and d.get("no"):
             v = 0
             rest = d["no"]
-            for sy, val in [("XL", 40), ("X", 10), ("IX", 9), ("V", 5), ("IV", 4), ("I", 1)]:
+            for sy, val in [("L", 50), ("XL", 40), ("X", 10), ("IX", 9), ("V", 5), ("IV", 4), ("I", 1)]:
                 while rest.startswith(sy):
                     v += val
                     rest = rest[len(sy):]
@@ -768,7 +819,11 @@ def pages():
         if p["kind"] == "cards":
             page_header(mat, "s-" + p["suit"], p["title"], f"FOLIVM {p['folio']} · 한 면 8장 + 페이지 인장", "")
             for i in range(8):
-                slot_frame(mat, i, "" if i < len(p["slots"]) else "확장팩")
+                txt = "확장팩"
+                if i < len(p["slots"]):
+                    u = unlock_of(p["slots"][i])
+                    txt = ("봉인\n" + unlock_text(u)) if u else ""
+                slot_frame(mat, i, txt)
             page_seal(mat, 8, 0, 8, p["folio"])
         else:
             a = p["from"]
@@ -776,7 +831,13 @@ def pages():
             for i in range(9):
                 n = a + i
                 nm = G72_ALL[n - 1] if n - 1 < len(G72_ALL) else "?"
-                st = "seal" if nm in KEY_OF else "env"
+                ck = p["cards"].get(str(n))
+                if ck is None:
+                    st = "none"
+                elif unlock_of(ck) is None:
+                    st = "own"
+                else:
+                    st = unlock_text(unlock_of(ck))
                 sigil_ring(mat, i, roman_n(n), nm, st, KEY_OF.get(nm))
         mat.save(f'page_{p["id"]}', 4.0)
         print("면", p["id"])
@@ -877,7 +938,7 @@ def tally(n_on, total=10):
     w, h = 620, 120
     mat = brass(w, h, 77)
     mat.engrave(text_mask("장부 눈금", F_SERIF(26), w=w, h=h, xy=(24, 36), anchor="lm"), 0.6, color=(0.08, 0.05, 0.03))
-    mat.engrave(text_mask(f"{n_on} / {total} · 다 차면 에픽 확정", F_SANS_B(20), w=w, h=h, xy=(w - 24, 36), anchor="rm"), 0.5, color=(0.12, 0.08, 0.04))
+    mat.engrave(text_mask(f"{n_on} / {total} · 만충 시 에픽 확정", F_SANS_B(20), w=w, h=h, xy=(w - 24, 36), anchor="rm"), 0.5, color=(0.12, 0.08, 0.04))
     for i in range(total):
         x0 = 24 + i * 58
         m = rrect(w, h, x0, 66, x0 + 48, 96, 3)
@@ -909,10 +970,10 @@ def receipt():
 
 
 def props():
-    plaque("plaque_climb", "탑 오르기", "I — L", 620, 170, 60)
+    plaque("plaque_climb", "탑 등반", "I — L", 620, 170, 60)
     plaque("plaque_vault", "하우스 금고", "", 400, 110, 40)
     plaque("plaque_binder", "LXXII 마도서", "", 400, 110, 40)
-    plaque("plaque_all", "모두 까기", "", 400, 110, 40)
+    plaque("plaque_all", "모두 개봉", "", 400, 110, 40)
     rules = json.load(open(os.path.join(ROOT, "data/meta_rules.json"), encoding="utf-8"))
     for i, c in enumerate(rules["claims"]):
         claim("claim_" + c["id"], "CLAIM · " + roman_n(i + 1), c["title"], "", c["reward_text"])
@@ -941,6 +1002,11 @@ def props():
 if __name__ == "__main__":
     only = sys.argv[1:]
     os.makedirs(OUT, exist_ok=True)
+    picked = [a.split("=", 1)[1] for a in only if a.startswith("card=")]  # card=piper,furling: 그 카드만 굽기
+    if picked:
+        for k in ",".join(picked).split(","):
+            card(k, CARDS[k])
+            print("카드", k)
     if not only or "cards" in only:
         back()
         for k, d in CARDS.items():

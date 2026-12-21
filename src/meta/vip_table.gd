@@ -14,6 +14,7 @@ const Card3D := preload("res://src/meta/card3d.gd")
 const Book3D := preload("res://src/meta/book3d.gd")
 const Fx := preload("res://src/ui/fx.gd")
 const RAYS := preload("res://src/meta/shaders/rays.gdshader")
+const Data := preload("res://src/data.gd")
 const MetaSave := preload("res://src/meta/meta_save.gd")
 const Sfx := preload("res://src/sound/sfx.gd")
 const POST := preload("res://src/ui/shaders/post.gdshader")
@@ -104,9 +105,9 @@ func _ready() -> void:
 func _main_tip() -> void:
 	var n := MetaSave.envelopes().size()
 	if n > 0:
-		set_tip("봉투 %d개 · 봉투 더미를 눌러 열기 · 마도서 · 하우스 금고 · 탑 오르기" % n)
+		set_tip(Data.t("vip.tipMain", {"n": n}))
 	else:
-		set_tip("봉투가 없어요 · 하우스 금고에서 칩으로 사기 · 마도서 · 탑 오르기")
+		set_tip(Data.t("vip.tipMainEmpty"))
 
 
 func _play(s: String) -> void:
@@ -627,7 +628,7 @@ func start_open() -> void:
 	_strip.position = Vector3(0, 0.03, -0.9)
 	_env_node.add_child(_strip)
 	_dim_table(0.35, 0.8)
-	set_tip("점선을 따라 칼로 그어 여세요 · 끝까지 깔끔하게 그으면 칩 +1 · 봉투를 누르면 바로 열려요")
+	set_tip(Data.t("vip.tipSlit"))
 
 
 func _strip_ends() -> Array[Vector2]:
@@ -701,8 +702,8 @@ func _deal() -> void:
 	var hi := 1
 	for info: Dictionary in _card_info:
 		hi = maxi(hi, int(Card3D.cards()[info["k"]]["r"]))
-	var forced := " · 장부 눈금이 다 차서 에픽 확정" if _opened.get("forced", false) else ""
-	set_tip(("눌러서 뒤집기 · 빛나는 카드는 길게 눌러 뒤집어요" if hi >= 3 else "눌러서 뒤집기 · 스페이스로 한꺼번에") + forced)
+	var forced := Data.t("vip.tipForced") if _opened.get("forced", false) else ""
+	set_tip(Data.t("vip.tipFlipHi" if hi >= 3 else "vip.tipFlip") + forced)
 
 
 func _face_cam_basis(at: Vector3, roll: float) -> Basis:
@@ -805,13 +806,13 @@ func showcase(i: int) -> void:
 	twr.tween_method(func(t: float) -> void: rm.set_shader_parameter("strength", t), 0.0, 0.55 if c.rarity == 3 else 0.9, 0.8)
 	await get_tree().create_timer(0.7).timeout
 	if c.rarity == 4:
-		_banner_show("봉인 해제 · " + d["n"], d["t"] + " · 72악마 조합식이 마도서에 열렸다")
+		_banner_show(Data.t("vip.seal", {"name": d["n"]}), Data.t("vip.sealSub", {"t": d["t"]}))
 	else:
 		var kk := String(d.get("key", ""))
-		_banner_show(d["n"], d["t"] + (" · 열쇠가 되는 72악마: " + kk if kk != "" else ""))
+		_banner_show(d["n"], d["t"] + (Data.t("vip.keySub", {"name": kk}) if kk != "" else ""))
 	await get_tree().create_timer(0.5).timeout
 	_stamp(i)
-	set_tip("눌러서 계속")
+	set_tip(Data.t("vip.tipNext"))
 	if quick:
 		await get_tree().create_timer(1.6).timeout
 		end_showcase()
@@ -876,12 +877,12 @@ func _check_all() -> void:
 			if info.get("page", "") != "":
 				page = info["page"]
 		if page != "":
-			_banner_show("마도서 한 면 완성", "%s · 칩 +%d" % [_page_title(page), int(MetaSave.rules()["page_complete_chips"])])
+			_banner_show(Data.t("vip.pageDone"), Data.t("vip.pageDoneSub", {"page": _page_title(page), "n": int(MetaSave.rules()["page_complete_chips"])}))
 		var tempered := 0
 		for info: Dictionary in _card_info:
 			if info["result"] in ["copy", "gild"]:
 				tempered += 1
-		set_tip(("파쇄·완성 칩 +%d · " % gain if gain > 0 else "") + ("겹친 기물 %d장 = 런에서 단련 +1 · " % tempered if tempered > 0 else "") + "마도서에 꽂기 · 눌러서 계속")
+		set_tip((Data.t("vip.tipShred", {"n": gain}) if gain > 0 else "") + (Data.t("vip.tipTemper", {"n": tempered}) if tempered > 0 else "") + Data.t("vip.tipFile"))
 		if quick:
 			await get_tree().create_timer(0.8).timeout
 			to_binder()
@@ -975,8 +976,8 @@ func turn_back() -> void:
 
 func _book_tip() -> void:
 	var s := MetaSave.slots()
-	set_tip("카드를 눌러 다음 런 세팅 · 시작 퍽 %d/%d · 금지 %d/%d · 고정 %d/%d · 양쪽 면을 눌러 넘기기 · 오른쪽 클릭으로 덮기" % [
-		MetaSave.perks().size(), s["perk"], MetaSave.bans().size(), s["ban"], MetaSave.pins().size(), s["pin"]])
+	set_tip(Data.t("vip.tipBook", {"p": MetaSave.perks().size(), "pm": s["perk"], "b": MetaSave.bans().size(), "bm": s["ban"],
+		"f": MetaSave.pins().size(), "fm": s["pin"]}))
 
 
 ## 마도서 카드 누르기: ♥ = 시작 퍽, 나머지 = 금지 → 고정 → 없음.
@@ -1000,8 +1001,8 @@ func mark_card(k: String) -> void:
 				_play("click")
 	_book_tip()
 	if r.begins_with("full"):
-		var what: String = {"full:perk": "시작 퍽", "full:ban": "금지", "full:pin": "고정"}.get(r, "")
-		set_tip("%s 자리가 꽉 찼어요 · VIP 등급이 오르면 늘어나요 · 찍힌 카드를 다시 눌러 빼기" % what)
+		var what := Data.t({"full:perk": "vip.slotPerk", "full:ban": "vip.slotBan", "full:pin": "vip.slotPin"}.get(r, "vip.slotPin"))
+		set_tip(Data.t("vip.tipFull", {"what": what}))
 
 
 # ------------------------------------------------------------------ 하우스 금고(칩으로 봉투 사기)
@@ -1014,7 +1015,7 @@ func open_vault() -> void:
 	_dim_table(0.45, 0.8)
 	_banner.position.y = 40
 	_banner_sub.position.y = 98
-	_banner_show("하우스 금고", "검은 칩으로 봉투 사기 · 가진 칩 %d" % MetaSave.chips())
+	_banner_show(Data.t("vip.vault"), Data.t("vip.vaultSub", {"n": MetaSave.chips()}))
 	_banner.position.y = 40
 	for i in SUITS.size():
 		var suit: String = SUITS[i]
@@ -1053,7 +1054,7 @@ func open_vault() -> void:
 		tw.tween_property(n, "scale", Vector3.ONE * 0.95, 0.6).set_delay(0.1 + i * 0.08)
 		tw.tween_method(func(t: float) -> void: n.quaternion = q0.slerp(q1, t), 0.0, 1.0, 0.6).set_delay(0.1 + i * 0.08)
 		_vault.append([n, suit])
-	set_tip("봉투를 눌러 사기 · 계약·함정·요트 %d칩, 하우스 %d칩 · 오른쪽 클릭으로 닫기" % [MetaSave.price("spade"), MetaSave.price("heart")])
+	set_tip(Data.t("vip.tipVault", {"a": MetaSave.price("spade"), "b": MetaSave.price("heart")}))
 
 
 func buy(i: int) -> void:
@@ -1068,11 +1069,11 @@ func buy(i: int) -> void:
 		for j in 4:
 			tw.tween_property(n, "position:x", x0 + 0.15 * (1 if j % 2 == 0 else -1), 0.04)
 		tw.tween_property(n, "position:x", x0, 0.04)
-		set_tip("칩이 모자라요 · 가진 칩 %d" % MetaSave.chips())
+		set_tip(Data.t("vip.tipPoor", {"n": MetaSave.chips()}))
 		return
 	_play("chips")
 	_chip_label.text = str(MetaSave.chips())
-	_banner_sub.text = "검은 칩으로 봉투 사기 · 가진 칩 %d" % MetaSave.chips()
+	_banner_sub.text = Data.t("vip.vaultSub", {"n": MetaSave.chips()})
 	var p := screen_of(n.global_position)
 	burst("spark_ally", p, 12, 60.0, 2.0, 110.0)
 	# 산 봉투 한 장이 더미로 날아간다
@@ -1143,7 +1144,7 @@ func start_climb() -> void:
 	set_tip("")
 	_play("contract")
 	var setup := {"perks": MetaSave.perks().duplicate(), "bans": MetaSave.bans().duplicate(), "pins": MetaSave.pins().duplicate()}
-	_banner_show("탑 오르기", "시작 퍽 %s · 금지 %s · 고정 %s" % [_names(setup["perks"]), _names(setup["bans"]), _names(setup["pins"])])
+	_banner_show(Data.t("vip.climb"), Data.t("vip.climbSub", {"p": _names(setup["perks"]), "b": _names(setup["bans"]), "f": _names(setup["pins"])}))
 	var pp := screen_of(Vector3(0, 0.2, 1.3))
 	burst("spark_ally", pp, 24, 160.0, 2.0, 120.0)
 	burst("ember", pp, 14, 120.0, 3.0, 60.0)
@@ -1164,7 +1165,7 @@ func start_climb() -> void:
 
 func _names(a: Array) -> String:
 	if a.is_empty():
-		return "없음"
+		return Data.t("vip.none")
 	var out: PackedStringArray = []
 	for k: String in a:
 		out.append(String(Card3D.cards()[k]["n"]))
@@ -1199,12 +1200,13 @@ func settle(stats: Dictionary) -> void:
 	await tw.finished
 	var lines: Array = res["lines"]
 	var y := 1.12
+	var step := minf(0.46, 2.85 / maxf(1.0, lines.size()))  # 해금 줄까지 붙으면 간격을 좁혀 합계 줄 위에 맞춘다
 	for ln: Array in lines:
-		_receipt_line(String(ln[0]), ("+%d" % int(ln[1])) if int(ln[1]) > 0 else "봉투", y)
+		_receipt_line(String(ln[0]), ("+%d" % int(ln[1])) if int(ln[1]) > 0 else (String(ln[2]) if ln.size() > 2 else Data.t("vip.envelope")), y)
 		_play("tick")
-		y -= 0.46
+		y -= step
 		await get_tree().create_timer(0.28).timeout
-	_receipt_line("합계 · 검은 칩", "+%d" % int(res["chips"]), -1.95, true)
+	_receipt_line(Data.t("vip.total"), "+%d" % int(res["chips"]), -1.95, true)
 	_play("chips")
 	var rp := screen_of(_receipt.global_position + _receipt.global_basis.y * -1.95)
 	var cp := screen_of(Vector3(5.0, 0.7, -3.0))
@@ -1217,13 +1219,55 @@ func settle(stats: Dictionary) -> void:
 		_vip_coin.material_override = Card3D.foil("coin_vip%d" % MetaSave.vip())
 		burst("spark_ally", screen_of(_vip_coin.global_position), 30, 50.0, 2.0, 140.0)
 		var s := MetaSave.slots()
-		_banner_show("VIP %s" % _roman(int(res["vip_after"])), "시작 퍽 %d · 금지 %d · 고정 %d 자리" % [s["perk"], s["ban"], s["pin"]])
+		_banner_show("VIP %s" % _roman(int(res["vip_after"])), Data.t("vip.rankSub", {"p": s["perk"], "b": s["ban"], "f": s["pin"]}))
+	if not (res.get("unlocks", []) as Array).is_empty():
+		mode = "busy"  # 봉인 해제 연출 중에는 눌러도 정산서를 닫지 않는다
+		for u: Dictionary in res["unlocks"]:
+			await _reveal_unlock(u)
+		mode = "settle"
 	var envs: Array = res["envelopes"]
 	if not envs.is_empty():
 		_rebuild_stack()
 		burst("spark_ally", screen_of(STACK_AT), 20, 80.0, 2.0, 100.0)
 	_refresh_table()
-	set_tip(("봉투 %d개를 받았어요 · " % envs.size() if not envs.is_empty() else "") + "눌러서 테이블로")
+	set_tip((Data.t("vip.tipGotEnv", {"n": envs.size()}) if not envs.is_empty() else "") + Data.t("vip.tipToTable"))
+
+
+## 봉인 해제 연출: 열린 카드를 정산서 앞에 펼쳐 보이고, 조건과 "다음 런부터"를 띄운 뒤 마도서로 날려 보낸다.
+func _reveal_unlock(u: Dictionary) -> void:
+	var keys: Array = u["keys"]
+	var shown: Array[Card3D] = []
+	var n := keys.size()
+	for i in n:
+		var c: Card3D = Card3D.make(str(keys[i]))
+		c.scale = Vector3.ONE * 0.2
+		_vp.add_child(c)
+		var target := Vector3((i - (n - 1) / 2.0) * 2.2, 2.4 - absf(i - (n - 1) / 2.0) * 0.1, 3.3)
+		c.global_position = target + Vector3(0, -1.2, 0.6)
+		c.quaternion = _face_cam_basis(target, 0.0).get_rotation_quaternion()
+		c.set_face(false)
+		shown.append(c)
+		var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.tween_property(c, "global_position", target, 0.6).set_delay(i * 0.12)
+		tw.tween_property(c, "scale", Vector3.ONE * 0.6, 0.6).set_delay(i * 0.12)
+	await get_tree().create_timer(0.5 + n * 0.12).timeout
+	_play("contract" if str(u.get("kind", "")) == "demon" else "jackpot")
+	for c in shown:
+		c.flip(0.5)
+		burst("spark_ally", screen_of(c.global_position), 10, 40.0, 2.0, 90.0)
+	_banner_show(Data.t("unlock.banner", {"name": u["name"]}), Data.t("unlock.bannerSub", {"when": u["text"]}))
+	await get_tree().create_timer(2.4).timeout
+	_banner_hide()
+	var home := _book.global_position + Vector3(0, 0.3, 0)
+	var tw2 := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+	for i in shown.size():
+		tw2.tween_property(shown[i], "global_position", home, 0.55).set_delay(i * 0.08)
+		tw2.tween_property(shown[i], "scale", Vector3.ONE * 0.08, 0.55).set_delay(i * 0.08)
+	await tw2.finished
+	for c in shown:
+		c.queue_free()
+	burst("spark_ally", screen_of(home), 14, 30.0, 2.0, 70.0)
+	_play("tick")
 
 
 func _roman(n: int) -> String:

@@ -105,6 +105,15 @@ var _stars: Array[Dictionary] = []   # 반짝이 알갱이 {p, v, t, life, s, c}
 var _partners: Array[Vector2] = []   # 지금 반짝일 짝의 화면 자리
 var _hot := Vector2(-9999, -9999)    # 끌어다 댄 짝
 var _banner := 0.0                   # "승급!" 글자
+var _shown_floor := -1               # 층이 바뀌면 지형을 한 번 크게 알린다
+var _terrain_pulse := 0.0            # 지형 칸이 번쩍이는 남은 초
+var _grew := false                   # 맵이 넓어졌다(다음 정비 시작에 알린다)
+var _notice := 0.0                   # 정비 시작 띠(맵·지형 알림) 남은 초
+const NOTICE_LEN := 2.8
+var _notice_title := ""
+var _notice_sub := ""
+var _notice_big := false             # 새 맵(금빛 제목)
+var _last_terrain := ""              # 앞 층 지형 이름들(같으면 띠를 다시 안 띄움)
 var _banner_at := Vector2.ZERO
 var _banner_text := ""
 var _sep: Dictionary = {}    # 몰린 유닛을 비켜 세우는 화면 오프셋(규칙 좌표는 그대로)
@@ -271,6 +280,7 @@ func _follow_field() -> void:
 		h = run.field_h()
 	if w == _shown_w and h == _shown_h:
 		return
+	var grew := w * h > _shown_w * _shown_h
 	set_field(w, h)
 	_shown_w = w
 	_shown_h = h
@@ -285,6 +295,45 @@ func _follow_field() -> void:
 		(_props[k] as Node).queue_free()
 	_props.clear()
 	_ground.queue_redraw()
+	if grew and run != null:  # 새 맵: 전장이 넓어졌다는 걸 정비 시작 띠로 크게 보여 준다
+		_grew = true
+
+
+## 새 층의 정비가 시작되면 이 층 지형을 글로 알리고 지형 칸을 번쩍이게 한다.
+func _follow_floor() -> void:
+	if run == null or run.phase != "deploy" or run.floor_no == _shown_floor:
+		return
+	_shown_floor = run.floor_no
+	var names: Array[String] = []
+	for e: Dictionary in run.terrain:
+		var n := Data.t("terrain.%s.name" % str(e["k"]))
+		if not names.has(n):
+			names.append(n)
+	var room := Data.t("arena.room.%d" % clampi(run.map_no(), 0, 4))
+	var same := " · ".join(names) == _last_terrain
+	_last_terrain = " · ".join(names)
+	if _grew:
+		_grew = false
+		_notice_big = true
+		_notice_title = Data.t("arena.wider", {"w": field_w, "h": field_h})
+		_ring(PIVOT, T.GOLD_BRIGHT, 4, (field_w + field_h) * TW * 0.5 * vs)
+		_light(PIVOT, T.GOLD_BRIGHT, 0.6, 700.0)
+		_zoom_v += 0.6
+	elif not names.is_empty() and not same:
+		_notice_big = false
+		_notice_title = room + " · %d×%d" % [field_w, field_h]
+	else:
+		return
+	_notice_sub = room if names.is_empty() else Data.t("arena.terrain", {"list": " · ".join(names)})
+	_notice = NOTICE_LEN
+	if names.is_empty():
+		return
+	_terrain_pulse = maxf(_terrain_pulse, 2.4)
+	var i := 0
+	for e: Dictionary in run.terrain:
+		if i < 24:
+			_rings.append({"p": to_screen(float(e["c"]) + 0.5, float(e["r"]) + 0.5), "col": T.GOLD_BRIGHT, "r": 70.0 * vs, "t": -0.04 * i, "life": 0.7})
+		i += 1
 
 
 ## 맵이 커지면(명세 9절, 12×6 → 16×9) 전장 가운데(PIVOT)를 그대로 두고 view_scale만큼 줄여 같은 자리에 담는다.
@@ -295,14 +344,14 @@ static var vs := 1.0
 
 
 static func view_scale(w: int, h: int) -> float:
-	return minf(1.0, 20.0 / float(w + h))
+	return minf(1.0, pow(18.0 / float(w + h), 0.4))  # 판 폭 = 720 × ((W+H)/18)^0.6: 맵마다 조금씩 커진다(12×6 720px → 16×9 877px)
 
 
 static func set_field(w: int, h: int) -> void:
 	field_w = w
 	field_h = h
 	vs = view_scale(w, h)
-	UnitView.world_k = vs
+	UnitView.world_k = 1.0 - (1.0 - vs) * 0.5  # 유닛은 판보다 덜 줄여서, 큰 맵일수록 판이 넓어 보이게
 
 
 static func to_screen(x: float, y: float) -> Vector2:
@@ -366,7 +415,15 @@ func _make_decor() -> void:
 
 func _process(delta: float) -> void:
 	_follow_field()
+	_follow_floor()
 	delta = minf(delta, 0.1)
+	if _terrain_pulse > 0.0:
+		_terrain_pulse = maxf(0.0, _terrain_pulse - delta)
+		_ground.queue_redraw()
+	if _notice > 0.0:
+		_notice = maxf(0.0, _notice - delta)
+		if run == null or run.phase != "deploy":
+			_notice = 0.0
 	_time += delta
 	_stop_cool = maxf(0.0, _stop_cool - delta)
 	var frozen := hitstop > 0.0
@@ -549,7 +606,7 @@ func _sync_views(dt: float) -> void:
 				var wait := 0.12 + 0.11 * float(u.id % 6) + (0.0 if u.team == 0 else 0.18)
 				var vv := v
 				var tm := u.team
-				var big := boss_of(u) > 0
+				var big := boss_of(u) > 0 or u.mid
 				if big:
 					wait += 0.35
 				_later(wait, func() -> void:
@@ -748,12 +805,15 @@ func _draw_boss_bar(ci: CanvasItem) -> void:
 		return
 	for u in run.battle.units:
 		var bn := boss_of(u)
-		if bn <= 0:
+		if bn <= 0 and not u.mid:
 			continue
 		var r := Rect2(430, 174, 420, 12)
 		var k := float(u.hp) / maxf(1.0, u.max_hp) if u.alive else 0.0
 		var lag: float = _drawn[u.id]["lag"] if _drawn.has(u.id) and u.alive else 0.0
-		_text_center(ci, T.FONT_TITLE, Vector2(640, 158), boss_name(bn), 18, T.BONE, 5)
+		var title := boss_name(bn) if bn > 0 else Data.t("unit.%s.name" % u.type)
+		if u.enraged and u.alive:
+			title += "  " + Data.t("battle.enrage")
+		_text_center(ci, T.FONT_TITLE, Vector2(640, 158), title, 18, T.BLOOD_BRIGHT if u.enraged else T.BONE, 5)
 		ci.draw_rect(r.grow(3), Color(0.06, 0.04, 0.05, 0.85))
 		ci.draw_rect(Rect2(r.position, Vector2(r.size.x * lag, r.size.y)), _a(T.BONE, 0.55))
 		ci.draw_rect(Rect2(r.position, Vector2(r.size.x * k, r.size.y)), T.BLOOD_BRIGHT)
@@ -800,9 +860,14 @@ func _begin_intro() -> void:
 	var in_map := (run.floor_no - 1) % per + 1
 	_intro_title = Data.t("map.title", {"n": run.map_no() + 1}) + " " + Data.t("hud.floor", {"n": in_map})
 	_intro_sub = Data.t("hud.bossFloor") if run.is_boss_floor() else Data.t("info.title")
+	var enc := str(run.battle.encounter)
+	if enc != "" and not run.is_boss_floor():
+		_intro_sub = Data.t("enc.%s.name" % enc.split(",")[0])
 	for u in run.battle.units:
 		if boss_of(u) > 0:
 			_intro_sub = Data.t("boss.intro", {"name": boss_name(boss_of(u))})
+		elif u.mid:
+			_intro_sub = Data.t("boss.intro", {"name": Data.t("unit.%s.name" % u.type)})
 	_intro_len = 1.5 / clampf(time_scale, 1.0, 4.0)
 	intro = _intro_len
 	_sep.clear()
@@ -1075,8 +1140,55 @@ func _effect_event(e: Dictionary, battle: Battle) -> void:
 			var p := _unit_screen(u)
 			_spawn_fx("poof", p - Vector2(0, 6), 1.8)
 			_trails.append({"a": p, "b": to_screen(u.dodge_to.x, u.dodge_to.y), "team": u.team, "t": 0.0, "life": 0.3})
+		"repay":  # 안드로말리우스 되갚기: 당한 아군 → 건 적으로 금빛 줄, 적 발밑 고리와 번쩍임
+			var from: Battle.Unit = battle.units[int(e["from"])]
+			var p := _unit_screen(u)
+			_links.append({"a": _unit_screen(from) - Vector2(0, 50), "b": p - Vector2(0, 50), "col": T.GOLD_BRIGHT, "t": 0.0, "life": 0.55, "w": 5.0})
+			_ring(p - Vector2(0, 4), T.GOLD_BRIGHT, 2, 52.0 * vs)
+			_light(p - Vector2(0, 40), T.GOLD_BRIGHT, 0.4, 160.0)
+			if v != null:
+				_spawn_fx("spark_ally", p - Vector2(0, v.top() - 6.0), 2.6)
+				v.hurt(p + Vector2(-30.0 if u.team == 1 else 30.0, 0), true, 1.2)
 		"ult":
 			_ult_fx(u, str(e["kind"]), battle)
+			if e.has("to"):  # 뱀의 심판: 시전자에서 대상까지 굵은 줄, 대상 발밑 겹고리
+				var tu: Battle.Unit = battle.units[int(e["to"])]
+				var q := _unit_screen(tu)
+				_links.append({"a": _unit_screen(u) - Vector2(0, 60), "b": q - Vector2(0, 40), "col": Color(0.45, 0.85, 0.5), "t": 0.0, "life": 0.9, "w": 9.0})
+				_ring(q - Vector2(0, 4), Color(0.45, 0.85, 0.5), 3, 70.0 * vs)
+				_spawn_fx("poof", q - Vector2(0, 6), 3.0)
+		"slam":   # 보스 내려찍기·줄 쓸기: 예고 칸마다 폭발, 크게 흔들림
+			var cs: Array = e["cells"]
+			for i in cs.size():
+				var cp := to_screen(float(cs[i][0]) + 0.5, float(cs[i][1]) + 0.5)
+				_spawn_fx("boom_" + ("ally" if u.team == 0 else "enemy"), cp - Vector2(0, 24), 3.2, 0.0, 0.025 * i)
+			if not cs.is_empty():
+				var mid_c: Array = cs[cs.size() / 2]
+				_light(to_screen(float(mid_c[0]) + 0.5, float(mid_c[1]) + 0.5), Color(1.0, 0.4, 0.2), 0.6, 320.0)
+			if v != null:
+				v.attack(Vector2(-60.0, 0.0), true, 2.0)
+			_flash = maxf(_flash, 0.25)
+			_flash_col = Color(0.8, 0.2, 0.1)
+			shake(0.6)
+		"enrage":  # 격노: 붉은 섬광, 붉은 기운이 계속 감돈다
+			var p := _unit_screen(u)
+			_ring(p - Vector2(0, 50), T.BLOOD_BRIGHT, 3, 200.0)
+			_spawn_fx("aura_enemy", p - Vector2(0, 30), 4.0)
+			_light(p - Vector2(0, 60), T.BLOOD_BRIGHT, 0.8, 360.0)
+			_flash = 0.3
+			_flash_col = Color(0.7, 0.05, 0.05)
+			if v != null:
+				v.tint(Color(1.0, 0.25, 0.2), 1.2)
+				v.hop()
+			shake(0.5)
+		"soul":   # 영혼 자루: 처치마다 영혼이 처치한 아군에게 빨려 든다
+			if v != null:
+				_spawn_fx("soul", _unit_screen(u) - Vector2(0, v.top() * 0.6), 2.0)
+		"chain":  # 고리 사슬: 맞은 적에서 옆 적으로 번개 줄
+			var a: Battle.Unit = battle.units[int(e["from"])]
+			var b: Battle.Unit = battle.units[int(e["to"])]
+			_links.append({"a": _unit_screen(a) - Vector2(0, 40), "b": _unit_screen(b) - Vector2(0, 40), "col": Color(0.75, 0.85, 1.0), "t": 0.0, "life": 0.3})
+			_spawn_fx("spark_ally", _unit_screen(b) - Vector2(0, 40), 1.8)
 
 
 ## 퍼지는 고리 n겹(소리·충격파). 지름은 r까지.
@@ -1092,14 +1204,16 @@ func _ult_fx(u: Battle.Unit, kind: String, battle: Battle) -> void:
 	var p := _unit_screen(u)
 	_spawn_fx("aura_" + side, p - Vector2(0, 30), 4.5)
 	_spawn_fx("summon_" + side, p - Vector2(0, 90), 3.0)
-	_light(p - Vector2(0, 60), col, 0.9, 420.0)
-	_flash = 0.4
+	var big := u.named or u.mid or boss_of(u) > 0  # 72악마·보스는 화면을 크게, 중급·상급 필살기는 조금 작게
+	_light(p - Vector2(0, 60), col, 0.9 if big else 0.6, 420.0 if big else 260.0)
+	_flash = 0.4 if big else 0.2
 	_flash_col = col
-	_zoom_v += 0.7
-	_aberration = 0.008
-	_stop(0.08)
+	_zoom_v += 0.7 if big else 0.35
+	_aberration = 0.008 if big else 0.004
+	if big:
+		_stop(0.08)
 	_focus = p - Vector2(0, 60)
-	shake(0.5)
+	shake(0.5 if big else 0.3)
 	var friends: Array = []
 	var foes: Array = []
 	for o in battle.units:
@@ -1134,6 +1248,20 @@ func _ult_fx(u: Battle.Unit, kind: String, battle: Battle) -> void:
 				_spawn_fx("spark_" + side, _unit_screen(o) - Vector2(0, 70), 3.4)
 			for a: Battle.Unit in friends:
 				_spawn_fx("aura_" + side, _unit_screen(a) - Vector2(0, 20), 2.4)
+		"quake":  # 땅울림: 발밑에서 충격파 고리 세 겹, 둘레 적에 먼지
+			_ring(p - Vector2(0, 6), Color(1.0, 0.7, 0.35), 3, 150.0 * vs)
+			_spawn_fx("boom_" + side, p - Vector2(0, 20), 4.2)
+			for o: Battle.Unit in foes:
+				if Vector2(o.x - u.x, o.y - u.y).length() <= 2.2:
+					_spawn_fx("poof", _unit_screen(o) - Vector2(0, 8), 2.4)
+			if _views.has("b%d" % u.id):
+				(_views["b%d" % u.id] as UnitView).hop()
+			shake(0.7)
+		"frenzy":  # 광란: 붉은 기운을 두르고 몸을 떤다
+			_spawn_fx("aura_" + side, p - Vector2(0, 26), 3.6)
+			_ring(p - Vector2(0, 40), T.BLOOD_BRIGHT, 2, 90.0)
+			if _views.has("b%d" % u.id):
+				(_views["b%d" % u.id] as UnitView).tint(Color(1.0, 0.35, 0.3), 1.5)
 
 
 func add_hit(e: Dictionary, battle: Battle) -> void:
@@ -1300,6 +1428,9 @@ func _draw_terrain(ci: CanvasItem) -> void:
 		var mod := Color.WHITE
 		if kind == "float" and raised:
 			mod = Color(1.25, 1.35, 1.45)
+		if _terrain_pulse > 0.0:  # 층 시작: 지형 칸이 몇 번 밝게 숨쉰다
+			var k := minf(1.0, _terrain_pulse) * (0.5 + 0.5 * sin(_time * 9.0))
+			mod = mod * Color(1.0 + 0.7 * k, 1.0 + 0.6 * k, 1.0 + 0.4 * k)
 		ci.draw_texture_rect(tex, Rect2(at, Vector2(160, 200) * sc), false, mod)
 		var mid := to_screen(v.x + 0.5, v.y + 0.5)
 		if kind == "crumble" and name == "crumble":
@@ -1662,11 +1793,22 @@ func _draw_over(ci: CanvasItem) -> void:
 
 ## 전투 시작 띠: "1맵 3층 / 이번 층: 결투" → "시작!". 확대·흔들림과 무관하게 화면 가운데.
 func _draw_intro(ci: CanvasItem) -> void:
-	if intro <= 0.0 and _go <= 0.0:
+	if intro <= 0.0 and _go <= 0.0 and _notice <= 0.0:
 		return
 	var inv := _over.get_global_transform().affine_inverse()
 	ci.draw_set_transform_matrix(inv)
 	var c := Vector2(640, 300)
+	if _notice > 0.0 and intro <= 0.0 and _go <= 0.0:  # 정비 시작 띠: 새 맵이면 "전장이 넓어졌습니다", 아니면 방 이름과 이번 층 지형
+		var t := 1.0 - _notice / NOTICE_LEN
+		var a := clampf(t / 0.12, 0.0, 1.0) * clampf((1.0 - t) / 0.25, 0.0, 1.0)
+		var w := 1280.0 * clampf(t / 0.18, 0.0, 1.0)
+		var cy := 236.0
+		ci.draw_rect(Rect2(c.x - w / 2.0, cy - 40, w, 80), Color(T.INK, 0.7 * a))
+		ci.draw_rect(Rect2(c.x - w / 2.0, cy - 40, w, 1.5), _a(T.GOLD, a))
+		ci.draw_rect(Rect2(c.x - w / 2.0, cy + 38.5, w, 1.5), _a(T.GOLD, a))
+		var slide := (1.0 - ease(clampf(t / 0.22, 0.0, 1.0), 0.3)) * 50.0
+		_text_center(ci, T.FONT_TITLE, Vector2(c.x - slide, cy - 8), _notice_title, 34, _a(T.GOLD_BRIGHT if _notice_big else T.BONE, a), 6)
+		_text_center(ci, T.FONT_BODY_BOLD, Vector2(c.x + slide, cy + 24), _notice_sub, 15, _a(T.GOLD_BRIGHT, a), 4)
 	if intro > 0.0:
 		var t := 1.0 - intro / _intro_len
 		var a := clampf(t / 0.15, 0.0, 1.0) * clampf((1.0 - t) / 0.2, 0.0, 1.0)
@@ -1694,5 +1836,11 @@ func _draw_bar(ci: CanvasItem, v: UnitView, u: Battle.Unit, d: Dictionary, at: V
 	ci.draw_rect(Rect2(at, Vector2(w * hp, 4)), T.GOLD_BRIGHT if ally else T.BLOOD_BRIGHT)
 	var g := u.skill_ratio()
 	ci.draw_rect(Rect2(at + Vector2(0, 5), Vector2(w * minf(1.0, g), 2)), Color(0.55, 0.8, 1.0) if g < 1.0 else Color(1, 1, 1))
+	var mr := u.mana_ratio()  # 필살기 기세: 차오르면 보랏빛, 가득 차면 금빛으로 깜빡인다
+	if mr >= 0.0:
+		ci.draw_rect(Rect2(at + Vector2(-2, 8), Vector2(w + 4, 5)), Color(T.INK, 0.92))
+		var full := mr >= 1.0
+		var blink := 0.6 + 0.4 * sin(Time.get_ticks_msec() * 0.018)
+		ci.draw_rect(Rect2(at + Vector2(0, 9), Vector2(w * minf(1.0, mr), 3)), _a(T.GOLD_BRIGHT, blink) if full else Color(0.72, 0.45, 1.0))
 	if u.pip > 0:
 		T.draw_pip(ci, at + Vector2(w + 12.0, 2.0), u.pip, 7.0)

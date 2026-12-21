@@ -5,16 +5,16 @@
    "kind": "cards",
    "suit": "spade",
    "folio": "I",
-   "title": "기물 · I",
+   "title": "유닛 · I",
    "slots": [
     "goblin",
     "skeleton",
     "devil",
     "bat",
     "ember",
-    "hobgoblin",
-    "boneknight",
-    "archdevil"
+    "piper",
+    "furling",
+    "hobgoblin"
    ]
   },
   {
@@ -22,16 +22,16 @@
    "kind": "cards",
    "suit": "spade",
    "folio": "II",
-   "title": "기물 · II",
+   "title": "유닛 · II",
    "slots": [
-    "vamp",
-    "sheep",
-    "batlord",
     "ogre",
-    "inferno",
+    "boneknight",
     "deathknight",
+    "archdevil",
     "balrog",
-    "roulette"
+    "vamp",
+    "batlord",
+    "sheep"
    ]
   },
   {
@@ -39,8 +39,26 @@
    "kind": "cards",
    "suit": "spade",
    "folio": "III",
-   "title": "기물 · III",
+   "title": "유닛 · III",
    "slots": [
+    "inferno",
+    "drummer",
+    "bandmaster",
+    "bigfur",
+    "furgiant",
+    "goblin_blood",
+    "skeleton_grave",
+    "devilgoblin"
+   ]
+  },
+  {
+   "id": "spade4",
+   "kind": "cards",
+   "suit": "spade",
+   "folio": "IV",
+   "title": "유닛 · IV",
+   "slots": [
+    "roulette",
     "ledger",
     "boss",
     "chipg",
@@ -67,7 +85,7 @@
    "kind": "cards",
    "suit": "diamond",
    "folio": "I",
-   "title": "아이템 · 장비",
+   "title": "장비 · 도구",
    "slots": [
     "lead",
     "plus",
@@ -81,7 +99,7 @@
    "kind": "cards",
    "suit": "heart",
    "folio": "I",
-   "title": "퍽 · 하우스 룰",
+   "title": "특전 · 하우스 룰",
    "slots": [
     "prepaid",
     "regular",
@@ -99,6 +117,7 @@
    "from": 1,
    "title": "왕과 공작 · I–IX",
    "cards": {
+    "2": "agares",
     "7": "amon",
     "8": "barbatos",
     "9": "paimon"
@@ -115,12 +134,30 @@
    }
   },
   {
+   "id": "lx28",
+   "kind": "seals",
+   "from": 28,
+   "title": "72악마 · XXVIII–XXXVI",
+   "cards": {
+    "29": "astaroth"
+   }
+  },
+  {
    "id": "lx37",
    "kind": "seals",
    "from": 37,
    "title": "72악마 · XXXVII–XLV",
    "cards": {
     "39": "malphas"
+   }
+  },
+  {
+   "id": "lx64",
+   "kind": "seals",
+   "from": 64,
+   "title": "72악마 · LXIV–LXXII",
+   "cards": {
+    "72": "andromalius"
    }
   }
  ],
@@ -131,19 +168,23 @@
   ],
   [
    "spade3",
-   "club1"
+   "spade4"
   ],
   [
-   "diamond1",
-   "heart1"
+   "club1",
+   "diamond1"
   ],
   [
-   "lx1",
-   "lx10"
+   "heart1",
+   "lx1"
+  ],
+  [
+   "lx10",
+   "lx28"
   ],
   [
    "lx37",
-   null
+   "lx64"
   ]
  ]
 }

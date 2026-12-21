@@ -78,6 +78,20 @@ func _check_layout(label: String) -> void:
 			_problems.append("[%s %s] 무대 밖: %s" % [_tag, label, text])
 
 
+## 팩 까기 창이 떠 있으면 모두 까고 닫는다.
+func _drain_packs() -> void:
+	for k in 16:
+		if not _main._inv.btn_reveal_close.is_visible_in_tree() and not _main._inv.btn_reveal_next.is_visible_in_tree() and not _main._inv.btn_reveal_all.is_visible_in_tree():
+			return
+		if _main._inv.btn_reveal_close.visible and _main.run.pending_packs.is_empty():
+			await _click_button(_main._inv.btn_reveal_close)
+		elif _main._inv.btn_reveal_all.visible:
+			await _click_button(_main._inv.btn_reveal_all)
+		elif _main._inv.btn_reveal_next.visible:
+			await _click_button(_main._inv.btn_reveal_next)
+		await _frames(40)
+
+
 func _shot(label: String) -> void:
 	_check_layout(label)
 	await RenderingServer.frame_post_draw
@@ -187,14 +201,17 @@ func _play() -> void:
 	_main._refresh()
 	await _click_button(_main._tabs.btn_tabs[2])
 	await _shot("2h-상점")
-	# 유닛 상점: 한 장 사면 대기석으로, 카드는 "팔림"
-	var bench0: int = _main.run.roster.size()
-	await _click_button(_main._tabs.btn_units[0])
-	_expect(_main.run.roster.size() == bench0 + 1, "상점 유닛을 사도 대기석에 안 들어옴")
-	await _shot("2h1-상점-산뒤")
-	var ess0: int = _main.run.essence
-	await _click_button(_main._tabs.btn_essence)
-	_expect(_main.run.essence == ess0 + 1, "상점에서 정수를 사도 늘지 않음")
+	# v.0.23: 유닛 상점은 없어지고 하우스 팩 카운터가 됐다(유닛 카드가 있을 때만 사 본다)
+	if not _main._tabs.btn_units.is_empty():
+		var bench0: int = _main.run.roster.size()
+		await _click_button(_main._tabs.btn_units[0])
+		_expect(_main.run.roster.size() == bench0 + 1, "상점 유닛을 사도 대기석에 안 들어옴")
+		await _shot("2h1-상점-산뒤")
+	_expect(_main._tabs.btn_essence != null, "하우스 팩 탭에 정수 사기 창구가 없음")
+	if _main._tabs.btn_essence != null:
+		var ess0: int = _main.run.essence
+		await _click_button(_main._tabs.btn_essence)
+		_expect(_main.run.essence == ess0 + 1, "상점에서 정수를 사도 늘지 않음")
 	# 72악마 교환: 부에르 재료 둘(본나이트·아크데빌)과 정수를 넣고 계약서 탭에서 부른다
 	for t: String in ["boneknight", "archdevil"]:
 		var fs: int = _main.run._free_bench_slot()
@@ -297,6 +314,7 @@ func _play() -> void:
 			await _merge()
 		if not _ritual_done:
 			_main.run.lives = int(Data.balance()["run"]["lives"])  # 검증용: 판정패가 쌓여도 10층 계승 의식 화면까지 간다
+		await _drain_packs()  # v.0.23: 보스 뒤 간부 금고 팩 창이 새 맵 정비를 덮는다
 		await _click_button(_main.btn_fight)
 		if not mid_shot and _main.state()["floor"] >= 5:
 			mid_shot = true

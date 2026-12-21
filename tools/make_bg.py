@@ -16,10 +16,31 @@ W, H = 1280 * S, 720 * S
 ORIGIN = np.array([472.0, 174.0])
 PIVOT = np.array([592.0, 354.0])   # 전장 가운데(arena.gd PIVOT)
 FW, FH = 12, 6
-ZS = 1.0                   # 맵이 크면 전장을 줄여 같은 자리에 담는다(arena.gd view_scale: min(1, 20/(W+H)))
+ZS = 1.0                   # 맵이 크면 전장을 조금 줄여 담는다(arena.gd view_scale: (18/(W+H))^0.4)
 rng = np.random.default_rng(72)
 
 INK = np.array([18, 14, 16], np.float32)
+
+# 맵마다 방 분위기(사용자 지적 2026-12-21 "맵이 커지거나 바뀌는 느낌이 안 든다"). 맵 크기 = 맵 번호(balance battle.fields).
+# 1 뒷골목 투기장(원래 그림) · 2 룰렛 홀(초록 펠트·바퀴 문장) · 3 대금고(놋쇠 판·동전 문장) · 4 감시 눈 관측소(푸른 돌·눈 문장) · 5 VIP 홀(검은 대리석·금 별)
+THEMES = {
+    (12, 6): dict(stage=("#8a7a68", "#665a55"), tess=True, red="#8E1F1B", gold="#C9A24A", ivory="#b9ad98", blood="#4a1512", bloodk=0.45,
+                  outer=("#3a3136", "#30282d"), wall="#5e4c4c", cornice="#75625f", banner="#7a1c19", sky=("#120d16", "#0d0a09"),
+                  warm="#ff9a45", moon="#b9b4e6", seal="star", cool="#2a1838"),
+    (13, 7): dict(stage=("#2f6b4c", "#275a40"), tess=False, red="#8E1F1B", gold="#D8B252", ivory="#d9cfb8", blood="#123322", bloodk=0.25,
+                  outer=("#3a2a2c", "#2e2224"), wall="#5a3a3a", cornice="#7a5048", banner="#1f5a3e", sky=("#160c10", "#0d0908"),
+                  warm="#ffb45a", moon="#c9e6c8", seal="wheel", cool="#1a2a22"),
+    (14, 8): dict(stage=("#8c6a34", "#6e5228"), tess=False, rivets=True, red="#6a2a14", gold="#F0CC6A", ivory="#c8b080", blood="#3a2a10", bloodk=0.3,
+                  outer=("#3a3226", "#2e281e"), wall="#5a5040", cornice="#7a6a48", banner="#1e2c5a", sky=("#12100a", "#0c0a06"),
+                  warm="#ffc860", moon="#e6d6a8", seal="coin", cool="#2a2410"),
+    (15, 8): dict(stage=("#4c5a74", "#3c4860"), tess=True, red="#5a2a8a", gold="#8fd6e8", ivory="#a8b4c8", blood="#1a2440", bloodk=0.4,
+                  outer=("#262a36", "#1e2230"), wall="#3e4658", cornice="#56607a", banner="#4a2a7a", sky=("#0a0e1a", "#06080e"),
+                  warm="#8fb8ff", moon="#9fe6ff", seal="eye", cool="#14203a"),
+    (16, 9): dict(stage=("#2a2428", "#1e1a1e"), tess=False, veins=True, red="#9a1a22", gold="#E8C060", ivory="#d8c8a0", blood="#3a0a10", bloodk=0.35,
+                  outer=("#2a1e1e", "#221818"), wall="#3a2a2c", cornice="#6a5038", banner="#8a1420", sky=("#140a0c", "#0a0606"),
+                  warm="#ffb050", moon="#ffd8a0", seal="star", cool="#2a1018"),
+}
+TH = THEMES[(12, 6)]
 
 
 def scr(x, y):
@@ -108,9 +129,9 @@ def field_texture(cols, rows, px, kind):
     tw, th = cols * px, rows * px
     img = np.zeros((th, tw, 3), np.float32)
     if kind == "stage":
-        a, b = hexc("#8a7a68"), hexc("#665a55")
+        a, b = hexc(TH["stage"][0]), hexc(TH["stage"][1])
     else:
-        a, b = hexc("#3a3136"), hexc("#30282d")
+        a, b = hexc(TH["outer"][0]), hexc(TH["outer"][1])
     for c in range(cols):
         for r in range(rows):
             base = a if (c + r) % 2 == 0 else b
@@ -123,11 +144,15 @@ def field_texture(cols, rows, px, kind):
         t = px // 4
         tess = rng.random((rows * 4, cols * 4)).astype(np.float32)
         tess = cv2.resize(tess, (tw, th), interpolation=cv2.INTER_NEAREST)
-        img *= (0.9 + 0.2 * tess)[..., None]
-        for i in range(cols * 4 + 1):
-            cv2.line(img, (i * t, 0), (i * t, th), (40, 33, 33), 1, cv2.LINE_AA)
-        for j in range(rows * 4 + 1):
-            cv2.line(img, (0, j * t), (tw, j * t), (40, 33, 33), 1, cv2.LINE_AA)
+        if TH.get("tess", True):
+            img *= (0.9 + 0.2 * tess)[..., None]
+            for i in range(cols * 4 + 1):
+                cv2.line(img, (i * t, 0), (i * t, th), (40, 33, 33), 1, cv2.LINE_AA)
+            for j in range(rows * 4 + 1):
+                cv2.line(img, (0, j * t), (tw, j * t), (40, 33, 33), 1, cv2.LINE_AA)
+        else:
+            tess = tess * 0.3 + 0.35
+        stage_extra(img, cols, rows, px)
         # 가운데 문장: 붉은 고리 + 금빛 일곱 꼭지 별(72악마의 인장)
         cx, cy = tw / 2, th / 2
         seal = np.zeros((th, tw), np.float32)
@@ -137,17 +162,38 @@ def field_texture(cols, rows, px, kind):
         ring2 = ((d > 1.55) & (d < 1.66)).astype(np.float32)
         worn = fbm(th, tw, base=40, octaves=3)
         wornm = np.clip((worn - 0.36) * 5.0, 0, 1)
-        red, gold = hexc("#8E1F1B"), hexc("#C9A24A")
+        red, gold = hexc(TH["red"]), hexc(TH["gold"])
         tessk = (0.8 + 0.4 * tess)[..., None]
         k = (ring * wornm * 0.85)[..., None]
         img[:] = img * (1 - k) + red * tessk * k
         k = (ring2 * wornm * 0.8)[..., None]
         img[:] = img * (1 - k) + gold * tessk * 0.85 * k
         star = np.zeros((th, tw), np.uint8)
+        seal_kind = TH.get("seal", "star")
         pts = [(cx + math.cos(-math.pi / 2 + i * 2 * math.pi / 7) * 1.5 * px, cy + math.sin(-math.pi / 2 + i * 2 * math.pi / 7) * 1.5 * px) for i in range(7)]
-        for i in range(7):
-            p, q = pts[i], pts[(i * 3 + 3) % 7] if False else pts[(i + 3) % 7]
-            cv2.line(star, (int(p[0]), int(p[1])), (int(q[0]), int(q[1])), 255, max(3, px // 14), cv2.LINE_AA)
+        lw = max(3, px // 14)
+        if seal_kind == "star":
+            for i in range(7):
+                p, q = pts[i], pts[(i + 3) % 7]
+                cv2.line(star, (int(p[0]), int(p[1])), (int(q[0]), int(q[1])), 255, lw, cv2.LINE_AA)
+        elif seal_kind == "wheel":   # 룰렛 바퀴: 바퀴살 18개 + 안쪽 고리
+            for i in range(18):
+                a = i * 2 * math.pi / 18
+                cv2.line(star, (int(cx + math.cos(a) * 0.5 * px), int(cy + math.sin(a) * 0.5 * px)), (int(cx + math.cos(a) * 1.5 * px), int(cy + math.sin(a) * 1.5 * px)), 255, lw, cv2.LINE_AA)
+            cv2.circle(star, (int(cx), int(cy)), int(0.5 * px), 255, lw, cv2.LINE_AA)
+            cv2.circle(star, (int(cx), int(cy)), int(1.5 * px), 255, lw, cv2.LINE_AA)
+        elif seal_kind == "coin":    # 동전: 겹고리 + 네모 구멍
+            cv2.circle(star, (int(cx), int(cy)), int(1.45 * px), 255, lw, cv2.LINE_AA)
+            cv2.circle(star, (int(cx), int(cy)), int(1.2 * px), 255, max(2, lw // 2), cv2.LINE_AA)
+            q = int(0.42 * px)
+            cv2.rectangle(star, (int(cx) - q, int(cy) - q), (int(cx) + q, int(cy) + q), 255, lw, cv2.LINE_AA)
+        else:                        # 눈: 아몬드 눈꺼풀 두 줄 + 속눈썹
+            for sgn in (-1, 1):
+                arc = [(int(cx + x * px), int(cy + sgn * (1 - (x / 1.6) ** 2) * 0.75 * px)) for x in np.linspace(-1.6, 1.6, 24)]
+                cv2.polylines(star, [np.array(arc, np.int32)], False, 255, lw, cv2.LINE_AA)
+            for x in np.linspace(-1.1, 1.1, 7):
+                y = -(1 - (x / 1.6) ** 2) * 0.75
+                cv2.line(star, (int(cx + x * px), int(cy + y * px)), (int(cx + x * 1.15 * px), int(cy + (y - 0.32) * px)), 255, max(2, lw // 2), cv2.LINE_AA)
         k = (star.astype(np.float32) / 255.0 * wornm * 0.7)[..., None]
         img[:] = img * (1 - k) + gold * tessk * 0.8 * k
         cv2.circle(star, (int(cx), int(cy)), int(0.42 * px), 0, -1)
@@ -159,7 +205,7 @@ def field_texture(cols, rows, px, kind):
         band = np.zeros((th, tw), np.float32)
         band[:bw] = 1; band[-bw:] = 1; band[:, :bw] = 1; band[:, -bw:] = 1
         chk = ((xx // bw + yy // bw) % 2).astype(np.float32)
-        ivory = hexc("#b9ad98")
+        ivory = hexc(TH["ivory"])
         col = red[None, None, :] * chk[..., None] + ivory[None, None, :] * (1 - chk[..., None])
         k = (band * (0.55 + 0.35 * wornm))[..., None]
         img[:] = img * (1 - k) + col * (0.75 + 0.3 * tess[..., None]) * k
@@ -172,7 +218,7 @@ def field_texture(cols, rows, px, kind):
         stain = fbm(th, tw, base=5, octaves=4)
         img *= (0.82 + 0.36 * stain)[..., None]
         blood = np.clip((fbm(th, tw, base=9, octaves=3) - 0.66) * 6, 0, 1)[..., None]
-        img[:] = img * (1 - blood * 0.45) + hexc("#4a1512") * blood * 0.45
+        img[:] = img * (1 - blood * TH["bloodk"]) + hexc(TH["blood"]) * blood * TH["bloodk"]
         for _ in range(9):
             p = np.array([rng.random() * tw, rng.random() * th])
             ang = rng.random() * 6.28
@@ -191,6 +237,41 @@ def field_texture(cols, rows, px, kind):
     return img
 
 
+def stage_extra(img, cols, rows, px):
+    """테마별 바닥 결: 펠트는 금실 마름모 격자, 금고는 판마다 리벳, VIP는 금빛 대리석 결."""
+    th, tw = img.shape[:2]
+    gold = hexc(TH["gold"])
+    if not TH.get("tess", True) and not TH.get("rivets") and not TH.get("veins"):
+        lat = np.zeros((th, tw), np.uint8)
+        step = px // 2
+        for k in range(-th // step - 2, tw // step + th // step + 2):
+            cv2.line(lat, (k * step, 0), (k * step + th, th), 255, 1, cv2.LINE_AA)
+            cv2.line(lat, (k * step, 0), (k * step - th, th), 255, 1, cv2.LINE_AA)
+        k = (lat.astype(np.float32) / 255.0 * 0.28)[..., None]
+        img[:] = img * (1 - k) + gold * k
+    if TH.get("rivets"):
+        for c in range(cols):
+            for r in range(rows):
+                for (u, v) in ((0.14, 0.14), (0.86, 0.14), (0.14, 0.86), (0.86, 0.86)):
+                    p = (int((c + u) * px), int((r + v) * px))
+                    cv2.circle(img, p, max(3, px // 22), tuple(float(x) for x in gold * 0.8), -1, cv2.LINE_AA)
+                    cv2.circle(img, p, max(3, px // 22), tuple(float(x) for x in INK), 1, cv2.LINE_AA)
+    if TH.get("veins"):
+        vein = np.zeros((th, tw), np.float32)
+        for _ in range(cols * rows // 3):
+            p = np.array([rng.random() * tw, rng.random() * th])
+            ang = rng.random() * 6.28
+            pts = [p]
+            for _ in range(int(6 + rng.random() * 8)):
+                ang += rng.normal(0, 0.45)
+                p = p + np.array([math.cos(ang), math.sin(ang)]) * px * (0.15 + 0.25 * rng.random())
+                pts.append(p)
+            cv2.polylines(vein, [np.array(pts, np.int32)], False, 1.0, 2, cv2.LINE_AA)
+        vein = cv2.GaussianBlur(vein, (0, 0), 1.2)
+        k = (np.clip(vein, 0, 1) * 0.6)[..., None]
+        img[:] = img * (1 - k) + gold * k
+
+
 def lay_field(dst, tex, x0, y0, cols, rows):
     """전장 평면 그림을 쿼터뷰 마름모로 눕혀 dst에 얹는다."""
     th, tw = tex.shape[:2]
@@ -206,7 +287,7 @@ def lay_field(dst, tex, x0, y0, cols, rows):
 def wall_texture(length_px, height_px, seed):
     r = np.random.default_rng(seed)
     img = np.zeros((height_px, length_px, 3), np.float32)
-    base = hexc("#5e4c4c")
+    base = hexc(TH["wall"])
     course = height_px // 7
     y = 0
     row = 0
@@ -224,7 +305,7 @@ def wall_texture(length_px, height_px, seed):
     # 맨 위 돌림띠
     cor = int(course * 0.7)
     m = np.zeros((height_px, length_px), np.float32); m[:cor] = 1
-    wash(img, m, hexc("#75625f"), vary=0.2, edge=0.3)
+    wash(img, m, hexc(TH["cornice"]), vary=0.2, edge=0.3)
     ink_line(img, [(0, cor), (length_px, cor)], width=1.2, jitter=1.0)
     arches = []
     span = int(height_px * 1.02)
@@ -269,7 +350,7 @@ def main():
     img = np.zeros((H, W, 3), np.float32)
     # 1. 밤: 위는 보랏빛 검정, 아래는 따뜻한 검정
     yy = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
-    img[:] = hexc("#120d16") * (1 - yy) + hexc("#0d0a09") * yy
+    img[:] = hexc(TH["sky"][0]) * (1 - yy) + hexc(TH["sky"][1]) * yy
     img *= (0.8 + 0.4 * fbm(H, W, base=4, octaves=4))[..., None]
 
     # 2. 바깥 바닥(무대보다 낮은 모래 고리)
@@ -330,14 +411,14 @@ def main():
             bw = th_ * 0.2
             top, bot = th_ * 0.1, th_ * 0.74
             c = [on_wall(M, u - bw / 2, top), on_wall(M, u + bw / 2, top), on_wall(M, u + bw / 2, bot), on_wall(M, u, bot + bw * 0.45), on_wall(M, u - bw / 2, bot)]
-            wash(img, poly_mask(c), hexc("#7a1c19"), vary=0.3, edge=0.35, seed=int(u))
+            wash(img, poly_mask(c), hexc(TH["banner"]), vary=0.3, edge=0.35, seed=int(u))
             ink_line(img, c, width=1.4, jitter=0.9, closed=True)
             g = on_wall(M, u, (top + bot) / 2)
             rr = bw * 0.26
             circ = [g + np.array([math.cos(a) * rr * 0.72, math.sin(a) * rr]) for a in np.linspace(0, 2 * math.pi, 18)]
-            ink_line(img, circ, width=1.3, jitter=0.5, color=hexc("#C9A24A"), alpha=0.85)
+            ink_line(img, circ, width=1.3, jitter=0.5, color=hexc(TH["gold"]), alpha=0.85)
             tri = [g + np.array([math.cos(a) * rr * 0.6, math.sin(a) * rr * 0.85]) for a in (-math.pi / 2, math.pi / 6, 5 * math.pi / 6)]
-            ink_line(img, tri, width=1.1, jitter=0.4, color=hexc("#C9A24A"), alpha=0.85, closed=True)
+            ink_line(img, tri, width=1.1, jitter=0.4, color=hexc(TH["gold"]), alpha=0.85, closed=True)
     # 벽 위 턱(구경꾼 악마를 앉힐 자리)
     for M, tex, us in ((ML, ltex, (0.3, 0.8)), (MR, rtex, (0.42, 0.8))):
         for uf in us:
@@ -379,13 +460,13 @@ def main():
 
     # 5. 빛: 횃불의 따뜻한 웅덩이, 무대 위로 떨어지는 달빛, 가장자리 어둠
     lit = img.copy()
-    warm = hexc("#ff9a45") / 255.0
+    warm = hexc(TH["warm"]) / 255.0
     light = np.zeros((H, W, 3), np.float32)
     for (tx, ty) in meta["torches"]:
         glow(light, (tx * S, ty * S), 190 * S, warm, 1.25)
         glow(light, (tx * S, (ty + 130) * S), 300 * S, warm, 0.5)   # 바닥에 번진 빛
     moon = np.zeros((H, W, 3), np.float32)
-    glow(moon, (cx, cy - 10 * S), 520 * S, hexc("#b9b4e6") / 255.0, 0.55)
+    glow(moon, (cx, cy - 10 * S), 520 * S, hexc(TH["moon"]) / 255.0, 0.55)
     img = lit * (0.55 + light * 1.7 + moon * 1.0)
     # 무대 윗면은 조금 더 또렷하게
     stage_m = cv2.GaussianBlur(poly_mask([scr(0, 0), scr(FW, 0), scr(FW, FH), scr(0, FH)]), (0, 0), 2)[..., None]
@@ -396,7 +477,7 @@ def main():
     img *= vig[..., None]
     # 살짝 보랏빛으로 식힌 그림자
     lum = img.mean(2, keepdims=True)
-    img = img + (hexc("#2a1838") / 255.0) * 22.0 * np.clip(1 - lum / 70.0, 0, 1)
+    img = img + (hexc(TH["cool"]) / 255.0) * 22.0 * np.clip(1 - lum / 70.0, 0, 1)
 
     out = np.clip(img, 0, 255).astype(np.uint8)
     tag = "" if (FW, FH) == (12, 6) else "_%dx%d" % (FW, FH)
@@ -412,5 +493,6 @@ if __name__ == "__main__":
     # python3 tools/make_bg.py [W H]  (없으면 12×6). 맵별 전장 크기는 balance battle.fields
     if len(sys.argv) >= 3:
         FW, FH = int(sys.argv[1]), int(sys.argv[2])
-        ZS = min(1.0, 20.0 / (FW + FH))
+        ZS = min(1.0, (18.0 / (FW + FH)) ** 0.4)   # arena.gd view_scale와 같은 식
+    TH = THEMES.get((FW, FH), THEMES[(12, 6)])
     main()

@@ -16,7 +16,7 @@ const SHEETS := {
 	],
 	"lineup-2-epic-demons": [
 		["에픽 기물 6", ["epic_ledger", "epic_roulette", "epic_boss", "epic_chip", "epic_dealer", "epic_keeper"]],
-		["72악마 6 (총재 · 후작 · 공작 · 왕)", ["buer", "malphas", "amon", "eligos", "barbatos", "paimon"]],
+		["72악마 (총재 · 후작 · 공작 · 왕 · 새 그림)", ["buer", "malphas", "amon", "eligos", "barbatos", "paimon", "andromalius"]],
 		["갈래 후보(다른 안)", ["batlord#b", "ogre#b", "hellsheep#b", "devilgoblin#b", "furgiant#b", "paimon#b"]],
 	],
 }

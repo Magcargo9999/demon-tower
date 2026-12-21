@@ -1,0 +1,24 @@
+{
+ "_note": "해금(봉인 해제) 표. 런 밖(메인 화면 마도서)에서 무엇이 런에 나올 수 있는지 정한다. 키는 마도서 카드 키(data/cards.json). 해금 = 그 카드가 마도서에 들어옴(사본 1). 마도서에 없는 카드는 런의 하우스 팩·전리품·요트·72악마 교환에서 빠진다(main.meta_setup → setup.locked → Run.bans). 사본(봉투)은 해금된 것의 단련·금박만 올린다. 조건은 한 런 기록(stat 최고값), 런 안에서 처음 만들어 봄(made), 마도서 카드(card). 2026-12-21 진화 트리 검수 스레드 초안, 조건 수치는 사용자 확인 전.",
+ "base": {
+  "_note": "처음부터 열려 있는 것: 기본 계통 3개(고블린·해골·데블)의 하급·중급·상급 9체 + 72악마 총재 2(재료가 기본 계통 중급뿐). 함정·도구·특전 시작 카드는 meta_rules starter.cards.",
+  "lines": ["goblin", "skeleton", "devil"],
+  "cards": ["goblin", "hobgoblin", "ogre", "skeleton", "boneknight", "deathknight", "devil", "archdevil", "balrog", "buer", "malphas"]
+ },
+ "unlocks": [
+  {"id": "bat", "kind": "line", "cards": ["bat", "vamp", "batlord"], "when": {"stat": "floors", "need": 10}, "role": "assassin"},
+  {"id": "sheep", "kind": "line", "cards": ["ember", "sheep", "inferno"], "when": {"stat": "floors", "need": 15}, "role": "healer"},
+  {"id": "fur", "kind": "line", "cards": ["furling", "bigfur", "furgiant"], "when": {"stat": "demons", "need": 1}, "role": "tank"},
+  {"id": "piper", "kind": "line", "cards": ["piper", "drummer", "bandmaster"], "when": {"stat": "floors", "need": 20}, "role": "buffer"},
+  {"id": "goblin_blood", "kind": "find", "cards": ["goblin_blood"], "when": {"made": "goblin_blood"}},
+  {"id": "skeleton_grave", "kind": "find", "cards": ["skeleton_grave"], "when": {"made": "skeleton_grave"}},
+  {"id": "devilgoblin", "kind": "find", "cards": ["devilgoblin"], "when": {"made": "devilgoblin"}},
+  {"id": "amon", "kind": "demon", "cards": ["amon"], "when": {"madeTier": 2}},
+  {"id": "eligos", "kind": "demon", "cards": ["eligos"], "when": {"stat": "demons", "need": 2}},
+  {"id": "barbatos", "kind": "demon", "cards": ["barbatos"], "when": {"made": "furgiant"}},
+  {"id": "paimon", "kind": "demon", "cards": ["paimon"], "when": {"stat": "floors", "need": 30}},
+  {"id": "astaroth", "kind": "demon", "cards": ["astaroth"], "when": {"card": "boss"}},
+  {"id": "agares", "kind": "demon", "cards": ["agares"], "when": {"card": "keeper"}},
+  {"id": "andromalius", "kind": "demon", "cards": ["andromalius"], "when": {"madeTier": 3}}
+ ]
+}

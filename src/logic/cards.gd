@@ -60,6 +60,10 @@ static func kind_of(id: String) -> String:
 static var gilded: Array = []
 const GILD := 1.5
 
+## 짝 보정(보이지 않는 착한 속임수, 엑스컴식): 한 마리만 가진 유닛은 팩에서 PAIR배 잘 나온다.
+## Run.open_pack이 팩을 까기 직전에 채우고 다 깐 뒤 비운다. 승급("짝이 맞았다") 순간을 늘리려는 것.
+static var pairs: Array = []
+
 
 static func _pick(roll: Rng, pool: Array, banned: Array) -> String:
 	var ok: Array = []
@@ -70,12 +74,16 @@ static func _pick(roll: Rng, pool: Array, banned: Array) -> String:
 		ok = pool
 	if ok.is_empty():
 		return ""
-	if gilded.is_empty():
+	if gilded.is_empty() and pairs.is_empty():
 		return str(ok[roll.int_below(ok.size())])
 	var w := {}
 	for x in ok:
-		w[str(x)] = GILD if gilded.has(str(x)) else 1.0
+		w[str(x)] = (GILD if gilded.has(str(x)) else 1.0) * (pair_weight() if pairs.has(str(x)) else 1.0)
 	return _weighted(roll, w)
+
+
+static func pair_weight() -> float:
+	return float(pk().get("pairWeight", 1.0))
 
 
 static func _weighted(roll: Rng, w: Dictionary) -> String:
@@ -135,10 +143,25 @@ static func consumable_pool(rarity: int) -> Array:
 
 static func _unit_card(roll: Rng, rarity: int, banned: Array, ser: Dictionary = {}) -> Dictionary:
 	if rarity >= 2:
-		var ep: Array = ser.get("epics", [])
-		var e := _pick(roll, ep if not ep.is_empty() else epic_types(), banned)
+		var ep := _open(ser.get("epics", []), banned)
+		if ep.is_empty():
+			ep = _open(epic_types(), banned)
+		if ep.is_empty():  # 마도서에 해금된 에픽이 하나도 없으면 중급 유닛으로 대신한다(잠긴 카드는 새지 않는다)
+			return _unit_card(roll, 1, banned, ser)
+		var e := _pick(roll, ep, banned)
 		return card("unit", e, 2, int(Data.balance()["units"][e].get("pip", 0)))
-	return card("unit", _pick(roll, series_units(ser, mini(rarity, 1)), banned), rarity, 1 + roll.int_below(6))
+	var t := mini(rarity, 1)
+	var pool := _open(series_units(ser, t), banned)
+	if pool.is_empty():  # 이 시리즈 계통이 전부 잠겼으면 해금된 다른 계통에서
+		pool = _open(series_units({}, t), banned)
+	if pool.is_empty():
+		pool = series_units({}, t)
+	return card("unit", _pick(roll, pool, banned), rarity, 1 + roll.int_below(6))
+
+
+## 금지·미해금(banned)을 뺀 후보.
+static func _open(pool: Array, banned: Array) -> Array:
+	return pool.filter(func(x) -> bool: return not banned.has(str(x)))
 
 
 static func _install_card(roll: Rng, rarity: int, banned: Array, ser: Dictionary = {}) -> Dictionary:

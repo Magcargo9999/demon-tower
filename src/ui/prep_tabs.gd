@@ -224,6 +224,15 @@ func _build_scout(run) -> void:
 	var in_map: int = (run.floor_no - 1) % per + 1
 	host._label(_body, Data.t("scout.title"), T.FONT_TITLE, 24, T.BONE, Vector2(32, 10))
 	var boss := Data.t("hud.bossFloor") if in_map == per else Data.t("hud.toBoss", {"n": per - in_map})
+	var mid: String = run.mid_boss()
+	if mid != "":
+		boss = Data.t("scout.midBoss", {"name": Data.t("unit.%s.name" % mid)})
+	var enc: Array = run.encounter() if in_map != per and mid == "" else []
+	if not enc.is_empty():
+		var names: PackedStringArray = []
+		for id: String in enc:
+			names.append(Data.t("enc.%s.name" % id))
+		boss += " · " + Data.t("scout.encounter", {"name": " + ".join(names)})
 	var rule: Label = host._label(_body, Data.t("info.rule", {"sec": int(Data.balance()["battle"]["timeLimitSec"])}) + " · " + boss, T.FONT_BODY, 13, T.BONE_DIM, Vector2(220, 18))
 	rule.size = Vector2(1028, 18)
 	rule.clip_text = true
@@ -235,8 +244,12 @@ func _build_scout(run) -> void:
 	for u: Dictionary in run.roster:
 		if int(u["c"]) >= 0:
 			dm[1 if str(Data.balance()["units"][u["type"]].get("dmg", "phys")) == "magic" else 0] += 1
-	var mine_dmg: Label = host._label(_body, Data.t("scout.myDmg", {"p": dm[0], "m": dm[1]}), T.FONT_BODY, 13, T.GOLD_BRIGHT, Vector2(500, 52))
-	mine_dmg.size = Vector2(440, 18)
+	# 편성 대응 요령(오토체스 몬스터 라운드처럼 층마다 다른 숙제). 없으면 내 피해 종류.
+	var hint := Data.t("enc.%s.hint" % enc[0]) if not enc.is_empty() else Data.t("scout.myDmg", {"p": dm[0], "m": dm[1]})
+	var mine_dmg: Label = host._label(_body, hint, T.FONT_BODY_BOLD if not enc.is_empty() else T.FONT_BODY, 13, T.GOLD_BRIGHT, Vector2(420, 52))
+	mine_dmg.size = Vector2(530, 18)
+	mine_dmg.clip_text = true
+	_tip(mine_dmg, Data.t("scout.dmgTip"))
 	var shown: int = mini(run.enemies.size(), 6)
 	for i in shown:
 		var e: Dictionary = run.enemies[i]
@@ -251,7 +264,7 @@ func _build_scout(run) -> void:
 		card.add_child(pic)
 		var info: Dictionary = Data.balance()["units"][type]
 		host._label(card, Data.t("unit.%s.name" % type), T.FONT_TITLE, 18, T.BONE, Vector2(136, 14))
-		host._label(card, Data.t("role." + info["role"]) + " · " + Data.t("dmg." + str(info.get("dmg", "phys"))), T.FONT_BODY, 13, T.BONE_DIM, Vector2(136, 40))
+		_tip(host._label(card, Data.t("role." + info["role"]) + " · " + Data.t("dmg." + str(info.get("dmg", "phys"))), T.FONT_BODY, 13, T.BONE_DIM, Vector2(136, 40)), Data.t("scout.dmgTip"))
 		var k := float(e.get("scale", 1.0))
 		var dv := roundi(float(info.get("def", 0)) * k)
 		var rv := roundi(float(info.get("res", 0)) * k)
@@ -260,7 +273,10 @@ func _build_scout(run) -> void:
 		if tip != "":
 			host._label(card, tip, T.FONT_BODY_BOLD, 12, T.GOLD_BRIGHT, Vector2(136, 80))
 		host._label(card, host._intel_text(int(e["intel"])), T.FONT_BODY_BOLD, 14, T.BLOOD_BRIGHT, Vector2(136, 104))
-		var d: Label = host._label(card, Data.t("intel.desc.%d" % Battle.band_of(int(e["intel"]))), T.FONT_BODY, 12, T.BONE_DIM, Vector2(14, 144))
+		var what := Data.t("intel.desc.%d" % Battle.band_of(int(e["intel"])))
+		if info.get("enemy", false) or info.get("mid", false) or info.get("boss", false):  # 적 고유 기믹을 먼저
+			what = Data.t("unit.%s.skill" % type) + " — " + Data.t("unit.%s.skillDesc" % type)
+		var d: Label = host._label(card, what, T.FONT_BODY, 12, T.BONE_DIM, Vector2(14, 144))
 		_wrap(d, 272, 70)
 	if run.enemies.size() > shown:
 		host._label(_body, Data.t("scout.more", {"n": run.enemies.size() - shown}), T.FONT_BODY, 12, T.BONE_DIM, Vector2(32, 554))
@@ -273,7 +289,13 @@ func _build_scout(run) -> void:
 		var it: Dictionary = run.installs[i]
 		host._label(mine, Data.t("inst.%s.name" % it["type"]), T.FONT_BODY_BOLD, 14, T.BONE, Vector2(14, 44 + i * 64))
 		_wrap(host._label(mine, _inst_now(run, it["type"]), T.FONT_BODY, 12, T.BONE_DIM, Vector2(14, 66 + i * 64)), 252, 34)
-	host._label(_body, Data.t("scout.note"), T.FONT_BODY, 12, T.BONE_DIM, Vector2(32, 568))
+
+
+## 마우스를 올리면 풀이가 뜨는 글줄(매 판 보이면 피로한 규칙은 여기로 옮긴다).
+func _tip(l: Label, text: String) -> Label:
+	l.mouse_filter = Control.MOUSE_FILTER_PASS
+	l.tooltip_text = text
+	return l
 
 
 ## 설치물이 이번 층에서 하는 일 한 줄. 가시 함정은 적 지능 구간별로 밟는 수를 센다.
@@ -448,6 +470,8 @@ func _essence_card(run, row: Panel) -> void:
 # ---------------------------------------------------------------- 계약서(72악마 조합식 도감)와 교환 확인
 
 func _demon_status(run, id: String, st: Dictionary) -> String:
+	if st.get("sealed", false):
+		return Data.t("contract.sealed")
 	if st["locked"]:
 		return Data.t("contract.locked")
 	for m: Dictionary in st["mats"]:
@@ -584,7 +608,6 @@ func _build_demon_panel(run, id: String) -> void:
 	btn_pin.pressed.connect(func() -> void:
 		host.run.toggle_pin(id)
 		host._refresh())
-	_wrap(host._label(_body, Data.t("contract.hint"), T.FONT_BODY, 12, T.BONE_DIM, Vector2(660, 484)), 280, 40)
 	btn_exchange = host._button(_body, "primary", Vector2(960, 476))
 	btn_exchange.custom_minimum_size = Vector2(288, 92)
 	btn_exchange.size = Vector2(288, 92)
