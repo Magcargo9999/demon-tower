@@ -115,6 +115,13 @@ func _play() -> void:
 			if _main._inv.btn_reveal_close.visible:
 				_main._inv.btn_reveal_close.pressed.emit()
 			await _frames(2)
+	if _want("mapintro"):  # 다음 맵 첫 층으로 건너뛰어 "전장이 넓어졌습니다"와 지형 알림을 찍는다
+		_main._tabs.open(0)
+		_main.run.floor_no = (int(_main.run.floor_no / 10) + 1) * 10 + 1
+		_main.run._roll_floor()
+		_main._refresh()
+		await _frames(8)
+		await _shot("2-mapintro")
 	if _want("contract"):  # 계약서 탭: 72악마 조합식 도감
 		_main._tabs.open(3)
 		await _frames(6)

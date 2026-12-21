@@ -232,6 +232,8 @@ func _check_strings() -> String:
 		used["series.%s.desc" % sd["id"]] = true
 	for n in 3:
 		used["fx.roulette.%d" % n] = true
+	for n in 5:  # 맵별 방 이름(arena._follow_floor)
+		used["arena.room.%d" % n] = true
 	for k: String in ["card.material", "card.gearItem", "card.consumable"]:
 		used[k] = true
 	var strings := Data.strings()

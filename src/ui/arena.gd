@@ -105,6 +105,15 @@ var _stars: Array[Dictionary] = []   # 반짝이 알갱이 {p, v, t, life, s, c}
 var _partners: Array[Vector2] = []   # 지금 반짝일 짝의 화면 자리
 var _hot := Vector2(-9999, -9999)    # 끌어다 댄 짝
 var _banner := 0.0                   # "승급!" 글자
+var _shown_floor := -1               # 층이 바뀌면 지형을 한 번 크게 알린다
+var _terrain_pulse := 0.0            # 지형 칸이 번쩍이는 남은 초
+var _grew := false                   # 맵이 넓어졌다(다음 정비 시작에 알린다)
+var _notice := 0.0                   # 정비 시작 띠(맵·지형 알림) 남은 초
+const NOTICE_LEN := 2.8
+var _notice_title := ""
+var _notice_sub := ""
+var _notice_big := false             # 새 맵(금빛 제목)
+var _last_terrain := ""              # 앞 층 지형 이름들(같으면 띠를 다시 안 띄움)
 var _banner_at := Vector2.ZERO
 var _banner_text := ""
 var _sep: Dictionary = {}    # 몰린 유닛을 비켜 세우는 화면 오프셋(규칙 좌표는 그대로)
@@ -271,6 +280,7 @@ func _follow_field() -> void:
 		h = run.field_h()
 	if w == _shown_w and h == _shown_h:
 		return
+	var grew := w * h > _shown_w * _shown_h
 	set_field(w, h)
 	_shown_w = w
 	_shown_h = h
@@ -285,6 +295,45 @@ func _follow_field() -> void:
 		(_props[k] as Node).queue_free()
 	_props.clear()
 	_ground.queue_redraw()
+	if grew and run != null:  # 새 맵: 전장이 넓어졌다는 걸 정비 시작 띠로 크게 보여 준다
+		_grew = true
+
+
+## 새 층의 정비가 시작되면 이 층 지형을 글로 알리고 지형 칸을 번쩍이게 한다.
+func _follow_floor() -> void:
+	if run == null or run.phase != "deploy" or run.floor_no == _shown_floor:
+		return
+	_shown_floor = run.floor_no
+	var names: Array[String] = []
+	for e: Dictionary in run.terrain:
+		var n := Data.t("terrain.%s.name" % str(e["k"]))
+		if not names.has(n):
+			names.append(n)
+	var room := Data.t("arena.room.%d" % clampi(run.map_no(), 0, 4))
+	var same := " · ".join(names) == _last_terrain
+	_last_terrain = " · ".join(names)
+	if _grew:
+		_grew = false
+		_notice_big = true
+		_notice_title = Data.t("arena.wider", {"w": field_w, "h": field_h})
+		_ring(PIVOT, T.GOLD_BRIGHT, 4, (field_w + field_h) * TW * 0.5 * vs)
+		_light(PIVOT, T.GOLD_BRIGHT, 0.6, 700.0)
+		_zoom_v += 0.6
+	elif not names.is_empty() and not same:
+		_notice_big = false
+		_notice_title = room + " · %d×%d" % [field_w, field_h]
+	else:
+		return
+	_notice_sub = room if names.is_empty() else Data.t("arena.terrain", {"list": " · ".join(names)})
+	_notice = NOTICE_LEN
+	if names.is_empty():
+		return
+	_terrain_pulse = maxf(_terrain_pulse, 2.4)
+	var i := 0
+	for e: Dictionary in run.terrain:
+		if i < 24:
+			_rings.append({"p": to_screen(float(e["c"]) + 0.5, float(e["r"]) + 0.5), "col": T.GOLD_BRIGHT, "r": 70.0 * vs, "t": -0.04 * i, "life": 0.7})
+		i += 1
 
 
 ## 맵이 커지면(명세 9절, 12×6 → 16×9) 전장 가운데(PIVOT)를 그대로 두고 view_scale만큼 줄여 같은 자리에 담는다.
@@ -295,14 +344,14 @@ static var vs := 1.0
 
 
 static func view_scale(w: int, h: int) -> float:
-	return minf(1.0, 20.0 / float(w + h))
+	return minf(1.0, pow(18.0 / float(w + h), 0.4))  # 판 폭 = 720 × ((W+H)/18)^0.6: 맵마다 조금씩 커진다(12×6 720px → 16×9 877px)
 
 
 static func set_field(w: int, h: int) -> void:
 	field_w = w
 	field_h = h
 	vs = view_scale(w, h)
-	UnitView.world_k = vs
+	UnitView.world_k = 1.0 - (1.0 - vs) * 0.5  # 유닛은 판보다 덜 줄여서, 큰 맵일수록 판이 넓어 보이게
 
 
 static func to_screen(x: float, y: float) -> Vector2:
@@ -366,7 +415,15 @@ func _make_decor() -> void:
 
 func _process(delta: float) -> void:
 	_follow_field()
+	_follow_floor()
 	delta = minf(delta, 0.1)
+	if _terrain_pulse > 0.0:
+		_terrain_pulse = maxf(0.0, _terrain_pulse - delta)
+		_ground.queue_redraw()
+	if _notice > 0.0:
+		_notice = maxf(0.0, _notice - delta)
+		if run == null or run.phase != "deploy":
+			_notice = 0.0
 	_time += delta
 	_stop_cool = maxf(0.0, _stop_cool - delta)
 	var frozen := hitstop > 0.0
@@ -1315,6 +1372,9 @@ func _draw_terrain(ci: CanvasItem) -> void:
 		var mod := Color.WHITE
 		if kind == "float" and raised:
 			mod = Color(1.25, 1.35, 1.45)
+		if _terrain_pulse > 0.0:  # 층 시작: 지형 칸이 몇 번 밝게 숨쉰다
+			var k := minf(1.0, _terrain_pulse) * (0.5 + 0.5 * sin(_time * 9.0))
+			mod = mod * Color(1.0 + 0.7 * k, 1.0 + 0.6 * k, 1.0 + 0.4 * k)
 		ci.draw_texture_rect(tex, Rect2(at, Vector2(160, 200) * sc), false, mod)
 		var mid := to_screen(v.x + 0.5, v.y + 0.5)
 		if kind == "crumble" and name == "crumble":
@@ -1677,11 +1737,22 @@ func _draw_over(ci: CanvasItem) -> void:
 
 ## 전투 시작 띠: "1맵 3층 / 이번 층: 결투" → "시작!". 확대·흔들림과 무관하게 화면 가운데.
 func _draw_intro(ci: CanvasItem) -> void:
-	if intro <= 0.0 and _go <= 0.0:
+	if intro <= 0.0 and _go <= 0.0 and _notice <= 0.0:
 		return
 	var inv := _over.get_global_transform().affine_inverse()
 	ci.draw_set_transform_matrix(inv)
 	var c := Vector2(640, 300)
+	if _notice > 0.0 and intro <= 0.0 and _go <= 0.0:  # 정비 시작 띠: 새 맵이면 "전장이 넓어졌습니다", 아니면 방 이름과 이번 층 지형
+		var t := 1.0 - _notice / NOTICE_LEN
+		var a := clampf(t / 0.12, 0.0, 1.0) * clampf((1.0 - t) / 0.25, 0.0, 1.0)
+		var w := 1280.0 * clampf(t / 0.18, 0.0, 1.0)
+		var cy := 236.0
+		ci.draw_rect(Rect2(c.x - w / 2.0, cy - 40, w, 80), Color(T.INK, 0.7 * a))
+		ci.draw_rect(Rect2(c.x - w / 2.0, cy - 40, w, 1.5), _a(T.GOLD, a))
+		ci.draw_rect(Rect2(c.x - w / 2.0, cy + 38.5, w, 1.5), _a(T.GOLD, a))
+		var slide := (1.0 - ease(clampf(t / 0.22, 0.0, 1.0), 0.3)) * 50.0
+		_text_center(ci, T.FONT_TITLE, Vector2(c.x - slide, cy - 8), _notice_title, 34, _a(T.GOLD_BRIGHT if _notice_big else T.BONE, a), 6)
+		_text_center(ci, T.FONT_BODY_BOLD, Vector2(c.x + slide, cy + 24), _notice_sub, 15, _a(T.GOLD_BRIGHT, a), 4)
 	if intro > 0.0:
 		var t := 1.0 - intro / _intro_len
 		var a := clampf(t / 0.15, 0.0, 1.0) * clampf((1.0 - t) / 0.2, 0.0, 1.0)
