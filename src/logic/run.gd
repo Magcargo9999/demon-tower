@@ -1254,6 +1254,17 @@ func unlocked_types(tier: int) -> Array:
 	return ok if not ok.is_empty() else pool
 
 
+## 아직 한 번도 써 보지 못한 유닛·72악마(마도서에 없음, 이번 런에서도 아직 못 만듦). 화면에서 실루엣으로만 보인다.
+## 금지(마도서에 있지만 이번 런에서 뺀 것)는 이미 본 것이라 실루엣이 아니다.
+func unseen(type: String) -> bool:
+	if (meta_stats.get("made", []) as Array).has(type):
+		return false
+	for k in setup.get("locked", []):
+		if meta_key(str(k)) == type:
+			return true
+	return false
+
+
 static func meta_key(k: String) -> String:
 	if META_MAP.has(k):
 		return str(META_MAP[k])

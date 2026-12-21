@@ -1643,6 +1643,12 @@ func _check_unlocks() -> String:
 			if run.bans.has(id):
 				_expect(st["sealed"] and not st["ready"], "잠긴 72악마 %s를 교환할 수 있음" % id)
 	_expect(leaks == 0, "잠긴 유닛이 %d번 샘" % leaks)
+	# 실루엣: 마도서에 없는 유닛·72악마는 "못 써 본 것", 금지한 기본 유닛은 아님, 이번 런에서 만들면 정체가 드러난다
+	var sr := Run.new(77, {"locked": locked, "bans": ["goblin"]})
+	_expect(sr.unseen("devilgoblin") and sr.unseen("amon") and sr.unseen("batimp"), "잠긴 유닛·72악마가 실루엣이 아님")
+	_expect(not sr.unseen("goblin") and not sr.unseen("buer") and not sr.unseen("hobgoblin"), "가진(금지 포함) 유닛이 실루엣으로 나옴")
+	sr._note_made("devilgoblin")
+	_expect(not sr.unseen("devilgoblin"), "이번 런에서 만든 유닛이 여전히 실루엣")
 	_expect(seen > 100, "시험 팩에서 유닛 카드가 너무 적음(%d)" % seen)
 	return "해금 항목 %d개, 기본 카드 %d장, 시험 유닛 카드 %d장 누수 0" % [(ul["unlocks"] as Array).size(), base.size(), seen]
 

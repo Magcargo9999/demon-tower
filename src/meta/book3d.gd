@@ -245,7 +245,7 @@ func _flat_label(txt: String, fsize: int, px: float, col: Color, pos: Vector3, r
 	return l
 
 
-## 면 위 3D 카드·표시를 올린다. 가진 카드만 꽂히고, 없는 칸은 "?", 머리에 "가진 장 / 칸".
+## 면 위 3D 카드·표시를 올린다. 가진 카드만 꽂히고, 없는 칸은 "?"(유닛은 실루엣), 머리에 "가진 장 / 칸".
 func _place_cards(id: Variant, side: int) -> Array:
 	var out: Array = []
 	var p := _page(id)
@@ -258,7 +258,8 @@ func _place_cards(id: Variant, side: int) -> Array:
 		var pos := _on_page(slot_uv(i, seal), side, 0.012)
 		var n := MetaSave.copies(k)
 		if n <= 0:
-			if not seal:
+			var who: Dictionary = Card3D.cards().get(k, {})
+			if not seal and not (str(who.get("s", "")) == "spade" and who.has("a")):  # 유닛 칸은 면에 구운 실루엣이 대신한다
 				out.append(_flat_label("?", 96, 0.006, Color(0.62, 0.48, 0.26, 0.55), pos + Vector3(0, 0, -0.1), true))
 			continue
 		var c: Card3D = Card3D.make(k)
