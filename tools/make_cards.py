@@ -22,6 +22,55 @@ PROPS = os.path.join(ROOT, "assets/processed/props")
 FONT = os.path.join(ROOT, "assets/fonts")
 SHAPES = json.load(open(os.path.join(ROOT, "tools/card_shapes.json"), encoding="utf-8"))
 CARDS = json.load(open(os.path.join(ROOT, "data/cards.json"), encoding="utf-8"))
+BAL = json.load(open(os.path.join(ROOT, "data/balance.json"), encoding="utf-8"))
+STR = json.load(open(os.path.join(ROOT, "data/strings.json"), encoding="utf-8"))
+UNLOCKS = json.load(open(os.path.join(ROOT, "data/unlocks.json"), encoding="utf-8"))
+
+
+def tr(key, **kw):
+    """strings.json 문구({이름} 채우기). 게임 안(Data.t)과 같은 문구를 카드에 굽는다."""
+    out = STR.get(key, key)
+    for k, v in kw.items():
+        out = out.replace("{" + k + "}", str(v))
+    return out
+
+
+def demon_recipe(key):
+    """72악마 카드 설명 = balance.json 조합식(재료 2 + 정수). 카드 글과 게임 규칙이 다시 어긋나지 않게 자동으로 만든다."""
+    d = BAL["demons"]["types"].get(key)
+    if not d:
+        return ""
+    names = ["상급 아무나" if m.startswith("*") else STR.get(f"unit.{m}.name", m) for m in d["mats"]]
+    return f"{names[0]} + {names[1]} + 정수 {d['essence']}"
+
+
+def unlock_of(key):
+    for u in UNLOCKS["unlocks"]:
+        if key in u["cards"]:
+            return u
+    return None
+
+
+def unlock_text(u):
+    """MetaSave.unlock_text와 같은 규칙."""
+    w = u.get("when", {})
+    if "card" in w:
+        return tr("unlock.when.card", name=CARDS[w["card"]]["n"])
+    if "made" in w:
+        return tr("unlock.when.made", name=STR.get(f"unit.{w['made']}.name", w["made"]))
+    if "madeTier" in w:
+        return tr("unlock.when.madeTier", tier=STR.get(f"tier.{w['madeTier']}", ""))
+    need = int(w.get("need", 0))
+    if w.get("stat") == "floors":
+        return tr("unlock.when.boss", act=need // 10, n=need) if need % 10 == 0 else tr("unlock.when.floors", n=need)
+    if w.get("stat") == "demons":
+        return tr("unlock.when.demon1") if need <= 1 else tr("unlock.when.demons", n=need)
+    return ""
+
+
+for _k, _d in CARDS.items():
+    if _d["r"] == 4 and _d["s"] == "spade":
+        _d["x"] = demon_recipe(_k) or _d["x"]
 ART_FILE = {  # 카드 표의 a(그림 이름) → 원화 파일
     "ember_lamb": "ember_lamb", "bat_vampire": "bat_vampire", "bat_lord": "bat_lord",
     "sheep_flame": "sheep_flame", "sheep_inferno": "sheep_inferno",
@@ -649,7 +698,8 @@ def slot_frame(mat, i, locked_txt=None):
         yy, xx = np.mgrid[0:PH, 0:PW]
         dash *= (((xx + yy) // 7) % 2).astype(np.float32)
         mat.gold(dash * 0.5, 0.15)
-        for k, ln in enumerate(wrap(locked_txt, F_SANS(17), SLOT_W - 24) if locked_txt else []):
+        lines = [ln for part in locked_txt.split("\n") for ln in wrap(part, F_SANS(17), SLOT_W - 24)] if locked_txt else []
+        for k, ln in enumerate(lines):
             mat.paint(text_mask(ln, F_SANS(17), w=PW, h=PH, xy=(cx, cy + 48 + k * 22), anchor="mm"), color=MUTE * 0.75)
 
 
@@ -688,8 +738,9 @@ def sigil_ring(mat, i, roman, name, state, key=None):
     mat.gold(sg * (0.55 if own else 0.22), 0.25)
     mat.gold(text_mask(roman, F_ROMAN(22), w=PW, h=PH, xy=(cx, cy - rr - 22), anchor="mm"), 0.6)
     mat.paint(text_mask(name, F_SERIF(24), w=PW, h=PH, xy=(cx, cy + rr + 2), anchor="mm"), color=GOLD_PALE if own else MUTE)
-    sub = {"own": "조합식 열림", "seal": "봉인 · 열쇠 필요", "env": "계약 봉투 IV"}[state]
-    mat.paint(text_mask(sub, F_SANS(16), w=PW, h=PH, xy=(cx, cy + rr + 28), anchor="mm"), color=MUTE * 0.8)
+    sub = {"own": "조합식 열림 · 기본", "none": "미공개"}.get(state, state)
+    for k2, ln in enumerate(wrap(sub, F_SANS(16), 230)[:2]):
+        mat.paint(text_mask(ln, F_SANS(16), w=PW, h=PH, xy=(cx, cy + rr + 28 + k2 * 20), anchor="mm"), color=MUTE * 0.8)
     if key:
         w = place(text_mask("열쇠 · " + key, F_SANS_B(15), w=300, h=40, xy=(150, 20), anchor="mm"), PW, PH, int(cx - 150), int(cy + 30))
         pill = rrect(PW, PH, cx - 64, cy + 38, cx + 64, cy + 62, 12)
@@ -768,7 +819,11 @@ def pages():
         if p["kind"] == "cards":
             page_header(mat, "s-" + p["suit"], p["title"], f"FOLIVM {p['folio']} · 한 면 8장 + 페이지 인장", "")
             for i in range(8):
-                slot_frame(mat, i, "" if i < len(p["slots"]) else "확장팩")
+                txt = "확장팩"
+                if i < len(p["slots"]):
+                    u = unlock_of(p["slots"][i])
+                    txt = ("봉인\n" + unlock_text(u)) if u else ""
+                slot_frame(mat, i, txt)
             page_seal(mat, 8, 0, 8, p["folio"])
         else:
             a = p["from"]
@@ -776,7 +831,13 @@ def pages():
             for i in range(9):
                 n = a + i
                 nm = G72_ALL[n - 1] if n - 1 < len(G72_ALL) else "?"
-                st = "seal" if nm in KEY_OF else "env"
+                ck = p["cards"].get(str(n))
+                if ck is None:
+                    st = "none"
+                elif unlock_of(ck) is None:
+                    st = "own"
+                else:
+                    st = unlock_text(unlock_of(ck))
                 sigil_ring(mat, i, roman_n(n), nm, st, KEY_OF.get(nm))
         mat.save(f'page_{p["id"]}', 4.0)
         print("면", p["id"])
@@ -941,6 +1002,11 @@ def props():
 if __name__ == "__main__":
     only = sys.argv[1:]
     os.makedirs(OUT, exist_ok=True)
+    picked = [a.split("=", 1)[1] for a in only if a.startswith("card=")]  # card=piper,furling: 그 카드만 굽기
+    if picked:
+        for k in ",".join(picked).split(","):
+            card(k, CARDS[k])
+            print("카드", k)
     if not only or "cards" in only:
         back()
         for k, d in CARDS.items():

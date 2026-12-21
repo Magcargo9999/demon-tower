@@ -1200,10 +1200,11 @@ func settle(stats: Dictionary) -> void:
 	await tw.finished
 	var lines: Array = res["lines"]
 	var y := 1.12
+	var step := minf(0.46, 2.85 / maxf(1.0, lines.size()))  # 해금 줄까지 붙으면 간격을 좁혀 합계 줄 위에 맞춘다
 	for ln: Array in lines:
-		_receipt_line(String(ln[0]), ("+%d" % int(ln[1])) if int(ln[1]) > 0 else Data.t("vip.envelope"), y)
+		_receipt_line(String(ln[0]), ("+%d" % int(ln[1])) if int(ln[1]) > 0 else (String(ln[2]) if ln.size() > 2 else Data.t("vip.envelope")), y)
 		_play("tick")
-		y -= 0.46
+		y -= step
 		await get_tree().create_timer(0.28).timeout
 	_receipt_line(Data.t("vip.total"), "+%d" % int(res["chips"]), -1.95, true)
 	_play("chips")
@@ -1219,12 +1220,54 @@ func settle(stats: Dictionary) -> void:
 		burst("spark_ally", screen_of(_vip_coin.global_position), 30, 50.0, 2.0, 140.0)
 		var s := MetaSave.slots()
 		_banner_show("VIP %s" % _roman(int(res["vip_after"])), Data.t("vip.rankSub", {"p": s["perk"], "b": s["ban"], "f": s["pin"]}))
+	if not (res.get("unlocks", []) as Array).is_empty():
+		mode = "busy"  # 봉인 해제 연출 중에는 눌러도 정산서를 닫지 않는다
+		for u: Dictionary in res["unlocks"]:
+			await _reveal_unlock(u)
+		mode = "settle"
 	var envs: Array = res["envelopes"]
 	if not envs.is_empty():
 		_rebuild_stack()
 		burst("spark_ally", screen_of(STACK_AT), 20, 80.0, 2.0, 100.0)
 	_refresh_table()
 	set_tip((Data.t("vip.tipGotEnv", {"n": envs.size()}) if not envs.is_empty() else "") + Data.t("vip.tipToTable"))
+
+
+## 봉인 해제 연출: 열린 카드를 정산서 앞에 펼쳐 보이고, 조건과 "다음 런부터"를 띄운 뒤 마도서로 날려 보낸다.
+func _reveal_unlock(u: Dictionary) -> void:
+	var keys: Array = u["keys"]
+	var shown: Array[Card3D] = []
+	var n := keys.size()
+	for i in n:
+		var c: Card3D = Card3D.make(str(keys[i]))
+		c.scale = Vector3.ONE * 0.2
+		_vp.add_child(c)
+		var target := Vector3((i - (n - 1) / 2.0) * 2.2, 2.4 - absf(i - (n - 1) / 2.0) * 0.1, 3.3)
+		c.global_position = target + Vector3(0, -1.2, 0.6)
+		c.quaternion = _face_cam_basis(target, 0.0).get_rotation_quaternion()
+		c.set_face(false)
+		shown.append(c)
+		var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.tween_property(c, "global_position", target, 0.6).set_delay(i * 0.12)
+		tw.tween_property(c, "scale", Vector3.ONE * 0.6, 0.6).set_delay(i * 0.12)
+	await get_tree().create_timer(0.5 + n * 0.12).timeout
+	_play("contract" if str(u.get("kind", "")) == "demon" else "jackpot")
+	for c in shown:
+		c.flip(0.5)
+		burst("spark_ally", screen_of(c.global_position), 10, 40.0, 2.0, 90.0)
+	_banner_show(Data.t("unlock.banner", {"name": u["name"]}), Data.t("unlock.bannerSub", {"when": u["text"]}))
+	await get_tree().create_timer(2.4).timeout
+	_banner_hide()
+	var home := _book.global_position + Vector3(0, 0.3, 0)
+	var tw2 := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+	for i in shown.size():
+		tw2.tween_property(shown[i], "global_position", home, 0.55).set_delay(i * 0.08)
+		tw2.tween_property(shown[i], "scale", Vector3.ONE * 0.08, 0.55).set_delay(i * 0.08)
+	await tw2.finished
+	for c in shown:
+		c.queue_free()
+	burst("spark_ally", screen_of(home), 14, 30.0, 2.0, 70.0)
+	_play("tick")
 
 
 func _roman(n: int) -> String:

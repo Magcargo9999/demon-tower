@@ -455,6 +455,8 @@ func _essence_card(run, row: Panel) -> void:
 # ---------------------------------------------------------------- 계약서(72악마 조합식 도감)와 교환 확인
 
 func _demon_status(run, id: String, st: Dictionary) -> String:
+	if st.get("sealed", false):
+		return Data.t("contract.sealed")
 	if st["locked"]:
 		return Data.t("contract.locked")
 	for m: Dictionary in st["mats"]:

@@ -135,10 +135,25 @@ static func consumable_pool(rarity: int) -> Array:
 
 static func _unit_card(roll: Rng, rarity: int, banned: Array, ser: Dictionary = {}) -> Dictionary:
 	if rarity >= 2:
-		var ep: Array = ser.get("epics", [])
-		var e := _pick(roll, ep if not ep.is_empty() else epic_types(), banned)
+		var ep := _open(ser.get("epics", []), banned)
+		if ep.is_empty():
+			ep = _open(epic_types(), banned)
+		if ep.is_empty():  # 마도서에 해금된 에픽이 하나도 없으면 중급 유닛으로 대신한다(잠긴 카드는 새지 않는다)
+			return _unit_card(roll, 1, banned, ser)
+		var e := _pick(roll, ep, banned)
 		return card("unit", e, 2, int(Data.balance()["units"][e].get("pip", 0)))
-	return card("unit", _pick(roll, series_units(ser, mini(rarity, 1)), banned), rarity, 1 + roll.int_below(6))
+	var t := mini(rarity, 1)
+	var pool := _open(series_units(ser, t), banned)
+	if pool.is_empty():  # 이 시리즈 계통이 전부 잠겼으면 해금된 다른 계통에서
+		pool = _open(series_units({}, t), banned)
+	if pool.is_empty():
+		pool = series_units({}, t)
+	return card("unit", _pick(roll, pool, banned), rarity, 1 + roll.int_below(6))
+
+
+## 금지·미해금(banned)을 뺀 후보.
+static func _open(pool: Array, banned: Array) -> Array:
+	return pool.filter(func(x) -> bool: return not banned.has(str(x)))
 
 
 static func _install_card(roll: Rng, rarity: int, banned: Array, ser: Dictionary = {}) -> Dictionary:

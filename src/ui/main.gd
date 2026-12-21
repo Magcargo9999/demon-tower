@@ -1952,8 +1952,8 @@ func _refresh_merge() -> void:
 				_refresh_merge())
 			btn_merge_pips.append(b)
 		_label(_merge_col, Data.t("unit.%s.skill" % p["type"]) + " · " + Data.t("unit.%s.skillDesc" % p["type"]), T.FONT_BODY, 13, T.BONE_DIM)
-	elif bool(units[p["type"]].get("mutation", false)):  # 조합식 변이(데블고블린)
-		_label(_merge_col, Data.t("merge.recipe", {"name": Data.t("unit.%s.name" % p["type"])}) + " · " + Data.t("unit.%s.skillDesc" % p["type"]), T.FONT_BODY, 13, T.GOLD_BRIGHT)
+	elif bool(units[p["type"]].get("hybrid", false)):  # 혼혈 조합식(데블고블린: 서로 다른 계통 중급 2체 → 상급)
+		_label(_merge_col, Data.t("merge.hybrid", {"name": Data.t("unit.%s.name" % p["type"])}) + " · " + Data.t("unit.%s.skillDesc" % p["type"]), T.FONT_BODY, 13, T.GOLD_BRIGHT)
 	var slots: Array = Data.balance()["merge"]["pipSlots"]
 	var before_int := maxi(ua["intel"], ub["intel"])
 	var sub := Data.t("merge.slots", {"a": int(slots[int(units[ua["type"]]["tier"])]), "b": p["slots"]}) + " · " + Data.t("merge.intel", {"a": before_int, "b": "%d %s" % [p["intel"], Data.t("intel.%d" % Battle.band_of(p["intel"]))]})
