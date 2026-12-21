@@ -682,7 +682,23 @@ def page_header(mat, drop, title, sub, count):
         mat.gold(text_mask(count, F_ROMAN(22), w=PW, h=PH, xy=(PW - 86, 92), anchor="rm"), 0.5)
 
 
-def slot_frame(mat, i, locked_txt=None):
+def silhouette(mat, art, cx, top, bw, bh, rim=0.35):
+    """아직 못 써 본 유닛: 원화 모양만 먹빛으로 박고 가장자리에 흐린 금 테."""
+    a = load_art(art)
+    if a is None:
+        return
+    s = min(bw / a.width, bh / a.height)
+    aw, ah = max(1, int(a.width * s)), max(1, int(a.height * s))
+    al = np.asarray(a.resize((aw, ah), Image.LANCZOS), np.float32)[..., 3] / 255.0
+    m = place(al, PW, PH, int(cx - aw / 2), int(top + bh - ah))
+    edge = np.clip(np.clip(blur(m, 1.6) * 2.5, 0, 1) - m * 1.2, 0, 1)   # 바깥 테만
+    mat.paint(blur(place(al, PW, PH, int(cx - aw / 2) + 3, int(top + bh - ah) + 5), 4) * 0.5, color=(0, 0, 0))
+    mat.paint(m, color=(0.018, 0.013, 0.02), rough=0.9)
+    mat.gold(edge * rim, 0.15)
+    mat.height += blur(m, 2.0) * 0.35
+
+
+def slot_frame(mat, i, locked_txt=None, sil=None):
     cx, cy = slot_pos(i)
     x0, y0 = cx - SLOT_W / 2, cy - SLOT_H / 2
     sunk = rrect(PW, PH, x0 - 6, y0 - 6, x0 + SLOT_W + 6, y0 + SLOT_H + 6, 10)
@@ -698,6 +714,8 @@ def slot_frame(mat, i, locked_txt=None):
         yy, xx = np.mgrid[0:PH, 0:PW]
         dash *= (((xx + yy) // 7) % 2).astype(np.float32)
         mat.gold(dash * 0.5, 0.15)
+        if sil:
+            silhouette(mat, sil, cx, y0 + 16, SLOT_W - 34, 128 if locked_txt else 168)
         lines = [ln for part in locked_txt.split("\n") for ln in wrap(part, F_SANS(17), SLOT_W - 24)] if locked_txt else []
         for k, ln in enumerate(lines):
             mat.paint(text_mask(ln, F_SANS(17), w=PW, h=PH, xy=(cx, cy + 48 + k * 22), anchor="mm"), color=MUTE * 0.75)
@@ -728,7 +746,7 @@ def paste_card(mat, key, i, tilt=0.0):
     mat.height += blur(m, 1.5) * 0.6
 
 
-def sigil_ring(mat, i, roman, name, state, key=None):
+def sigil_ring(mat, i, roman, name, state, key=None, sil=None):
     cx, cy = slot_pos(i)
     rr = 92
     ring = rrect(PW, PH, cx - rr, cy - rr - 18, cx + rr, cy + rr - 18, rr, width=2)
@@ -736,6 +754,8 @@ def sigil_ring(mat, i, roman, name, state, key=None):
     mat.gold(ring * (1.0 if own else 0.45), 0.5)
     sg = place(symbol("sigil", (150, 150), stroke=1.4), PW, PH, int(cx - 75), int(cy - 18 - 75))
     mat.gold(sg * (0.55 if own else 0.22), 0.25)
+    if sil and not own:
+        silhouette(mat, sil, cx, cy - 18 - 80, 150, 150, rim=0.45)
     mat.gold(text_mask(roman, F_ROMAN(22), w=PW, h=PH, xy=(cx, cy - rr - 22), anchor="mm"), 0.6)
     mat.paint(text_mask(name, F_SERIF(24), w=PW, h=PH, xy=(cx, cy + rr + 2), anchor="mm"), color=GOLD_PALE if own else MUTE)
     sub = {"own": "조합식 열림 · 기본", "none": "미공개"}.get(state, state)
@@ -823,7 +843,10 @@ def pages():
                 if i < len(p["slots"]):
                     u = unlock_of(p["slots"][i])
                     txt = ("봉인\n" + unlock_text(u)) if u else ""
-                slot_frame(mat, i, txt)
+                    d = CARDS[p["slots"][i]]
+                    slot_frame(mat, i, txt, d.get("a") if d["s"] == "spade" else None)   # 유닛 칸: 갖기 전엔 실루엣
+                else:
+                    slot_frame(mat, i, txt)
             page_seal(mat, 8, 0, 8, p["folio"])
         else:
             a = p["from"]
@@ -838,7 +861,7 @@ def pages():
                     st = "own"
                 else:
                     st = unlock_text(unlock_of(ck))
-                sigil_ring(mat, i, roman_n(n), nm, st, KEY_OF.get(nm))
+                sigil_ring(mat, i, roman_n(n), nm, st, KEY_OF.get(nm), CARDS[ck].get("a") if ck else None)
         mat.save(f'page_{p["id"]}', 4.0)
         print("면", p["id"])
     mat = page_base(5)

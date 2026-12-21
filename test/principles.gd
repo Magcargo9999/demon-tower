@@ -29,6 +29,14 @@ func _initialize() -> void:
 	quit(0 if _failed == 0 else 1)
 
 
+## 새 런 + 시작 공통팩 개봉(v.0.24부터 시작 유닛이 이 팩에서 들어온다).
+func _fresh(s: int) -> Run:
+	var run := Run.new(s)
+	while not run.pending_packs.is_empty():
+		run.open_pending()
+	return run
+
+
 func _check(title: String, fn: Callable) -> void:
 	var err: String = fn.call()
 	if err == "" or err.begins_with("("):
@@ -46,7 +54,7 @@ func _rate(weight: float) -> float:
 	var hit := 0
 	var total := 0
 	for s in 400:
-		var run := Run.new(1000 + s)
+		var run := _fresh(1000 + s)
 		run.roster = [run.roster[0]]  # 고블린 한 마리만
 		run.roster[0]["c"] = 0
 		var mine := str(run.roster[0]["type"])
@@ -68,7 +76,7 @@ func _pairs() -> String:
 	var on := _rate(float(Data.balance()["packs"]["pairWeight"]))
 	if on < off * 1.3:  # 후보 3종·무게 2배면 이론상 1/3 → 1/2
 		return "보정이 약함: 끔 %.2f, 켬 %.2f" % [off, on]
-	var run := Run.new(5)
+	var run := _fresh(5)
 	run.bans.append(str(run.roster[0]["type"]))
 	if run.single_types().has(str(run.roster[0]["type"])):
 		return "금지 유닛이 짝 보정 목록에 들어감"
@@ -81,7 +89,7 @@ func _first_pair() -> String:
 	var ok := 0
 	var n := 0
 	for s in 60:
-		var run := Run.new(2000 + s)
+		var run := _fresh(2000 + s)
 		var single: Array = run.single_types()
 		if single.is_empty():
 			continue
@@ -102,8 +110,8 @@ func _first_pair() -> String:
 
 
 func _seed() -> String:
-	var a := Run.new(77)
-	var b := Run.new(77)
+	var a := _fresh(77)
+	var b := _fresh(77)
 	for r: Run in [a, b]:
 		r.gold = 999
 		r.phase = "deploy"
@@ -140,7 +148,7 @@ func _suggest() -> String:
 
 
 func _tags() -> String:
-	var run := Run.new(11)
+	var run := _fresh(11)
 	run.phase = "deploy"
 	var t := str(run.roster[0]["type"])
 	run.roster.append(run.roster[0].duplicate(true))
@@ -171,7 +179,7 @@ func _no_dud() -> String:
 	var inst := 0
 	var packs := 0
 	for sd in 300:
-		var run := Run.new(3000 + sd)
+		var run := _fresh(3000 + sd)
 		run.gold = 9999
 		run.phase = "deploy"
 		for k in 4:
