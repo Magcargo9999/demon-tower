@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""설치물 6종(망루·가시 함정·피의 제단·돌벽·철창 방벽·타르)과 앞쪽 관람석 난간을 그린다. 배경과 같은 결(잉크 선 + 수채 면).
+"""설치물(망루·가시 함정·피의 제단·돌벽·철창 방벽·타르·전투 북·전쟁 깃발·성배 샘·마력 수정)과 앞쪽 관람석 난간을 그린다. 배경과 같은 결(잉크 선 + 수채 면).
 결과: assets/processed/props/<이름>.png (2배 크기, 칸 가운데가 기준점), assets/processed/bg/foreground.png
       data/props.json (기준점)
 앞쪽 난간의 구경꾼은 유닛 원화의 실루엣을 그대로 쓴다(같은 세계의 같은 애들).
@@ -307,6 +307,106 @@ def roulette():
     c.save("roulette")
 
 
+def _cyl(c, cx_, cy_, rx, ry, z0, z1, side, top, seed):
+    """세운 원통(쿼터뷰 타원). 중심은 칸 좌표, 반지름은 px."""
+    base = iso(cx_, cy_, z0)
+    tip = iso(cx_, cy_, z1)
+    ang = np.linspace(0, np.pi, 16)
+    front = [base + [np.cos(t) * rx, np.sin(t) * ry] for t in ang]
+    body = [tip + [rx, 0]] + front + [tip + [-rx, 0]]
+    c.fill(body, side, seed)
+    c.shade([tip + [0, 0], tip + [rx, 0]] + [base + [np.cos(t) * rx, np.sin(t) * ry] for t in np.linspace(0, np.pi / 2, 8)], 0.75)
+    ell = [tip + [np.cos(t) * rx, np.sin(t) * ry] for t in np.linspace(0, np.pi * 2, 28, endpoint=False)]
+    c.fill(ell, top, seed + 1, vary=0.06, edge=0.12)
+    c.ink(ell, 1.2, closed=True)
+    c.ink([tip + [-rx, 0], base + [-rx, 0]], 1.2)
+    c.ink([tip + [rx, 0], base + [rx, 0]], 1.2)
+    c.ink(front, 1.3)
+    return tip
+
+
+def drum():
+    c = Canvas(CW, CH)
+    # 전투 북: 나무 받침 위 큰 북, 붉은 가죽, 놋쇠 띠, 북채 둘
+    box(c, 0.30, 0, 5, "#5b3d22", "#412a18", "#2f1e11", 400)
+    tip = _cyl(c, 0, 0, 17 * S, 8.5 * S, 5, 30, "#7a2a22", "#d9b98a", 401)
+    for z in (9, 26):  # 놋쇠 띠
+        m = iso(0, 0, z)
+        c.ink([m + [np.cos(t) * 17 * S, np.sin(t) * 8.5 * S] for t in np.linspace(0, np.pi, 16)], 1.6, color="#c8a25a")
+    for k in range(6):  # 끈
+        t = 0.2 + k * 0.48
+        a = iso(0, 0, 26) + [np.cos(t) * 17 * S, np.sin(t) * 8.5 * S]
+        b = iso(0, 0, 9) + [np.cos(t + 0.24) * 17 * S, np.sin(t + 0.24) * 8.5 * S]
+        if np.sin(t) > 0:
+            c.ink([a, b], 0.8, 0.7, color="#e8dfcf")
+    for dx in (-7, 6):  # 북채
+        p0 = tip + [dx * S, -1 * S]
+        p1 = p0 + [dx * 1.2 * S, -18 * S]
+        c.ink([p0, p1], 2.2, color="#3a2616")
+        cv2.circle(c.rgb, (int(round(p1[0])), int(round(p1[1]))), int(2.6 * S), (232, 223, 207), -1, cv2.LINE_AA)
+    c.save("drum")
+
+
+def banner():
+    c = Canvas(CW, CH)
+    # 전쟁 깃발: 돌 받침, 긴 장대, 붉은 깃발에 금빛 계약 문양
+    box(c, 0.22, 0, 7, "#6d6470", "#4a424f", "#352f3a", 410)
+    p0, p1 = iso(0, 0, 7), iso(0, 0, 78)
+    w = 1.8 * S
+    c.fill([p0 + [-w, 0], p0 + [w, 0], p1 + [w, 0], p1 + [-w, 0]], "#4a3420", 411)
+    c.ink([p0 + [-w, 0], p1 + [-w, 0], p1 + [w, 0], p0 + [w, 0]], 1.0)
+    top = p1
+    flag = [top + [w, 2 * S], top + [30 * S, 6 * S], top + [27 * S, 22 * S], top + [31 * S, 40 * S], top + [w, 34 * S]]
+    c.fill(flag, "#9c1f1b", 412, vary=0.16, edge=0.3)
+    c.shade([top + [16 * S, 4 * S], top + [30 * S, 6 * S], top + [27 * S, 22 * S], top + [31 * S, 40 * S], top + [16 * S, 37 * S]], 0.78)
+    c.ink(flag, 1.2, closed=True)
+    m = top + [15 * S, 20 * S]
+    cv2.circle(c.rgb, (int(round(m[0])), int(round(m[1]))), int(5.5 * S), (236, 196, 110), int(1.3 * S), cv2.LINE_AA)
+    cv2.line(c.rgb, (int(round(m[0])), int(round(m[1] - 5 * S))), (int(round(m[0])), int(round(m[1] + 5 * S))), (236, 196, 110), int(1.1 * S), cv2.LINE_AA)
+    cv2.circle(c.rgb, (int(round(top[0])), int(round(top[1] - 2 * S))), int(3 * S), (236, 196, 110), -1, cv2.LINE_AA)
+    c.save("banner")
+
+
+def font():
+    c = Canvas(CW, CH)
+    # 성배 샘: 낮은 돌 단 위 넓은 돌 그릇, 초록빛 물, 떠오르는 빛방울
+    box(c, 0.36, 0, 6, "#6d6470", "#4a424f", "#352f3a", 420)
+    tip = _cyl(c, 0, 0, 9 * S, 4.5 * S, 6, 16, "#5e5763", "#5e5763", 421)
+    bc = iso(0, 0, 22)
+    rx, ry = 22 * S, 10 * S
+    bowl = [bc + [np.cos(t) * rx, np.sin(t) * ry * 0.5 + max(0, np.sin(t)) * 6 * S] for t in np.linspace(0, np.pi * 2, 32, endpoint=False)]
+    c.fill(bowl, "#7b727d", 422)
+    ell = [bc + [np.cos(t) * rx, np.sin(t) * ry * 0.5] for t in np.linspace(0, np.pi * 2, 32, endpoint=False)]
+    c.ink(bowl, 1.2, closed=True)
+    water = [bc + [np.cos(t) * rx * 0.82, np.sin(t) * ry * 0.38] for t in np.linspace(0, np.pi * 2, 32, endpoint=False)]
+    c.fill(water, "#5fd08a", 423, vary=0.12, edge=0.25)
+    c.ink(ell, 1.1, closed=True)
+    for k, (dx, dz) in enumerate([(-8, 12), (5, 20), (11, 9), (-2, 28)]):
+        q = bc + [dx * S, -dz * S]
+        cv2.circle(c.rgb, (int(round(q[0])), int(round(q[1]))), int((1.6 + 0.4 * k) * S), (190, 255, 205), -1, cv2.LINE_AA)
+    c.save("font")
+
+
+def crystal():
+    c = Canvas(CW, CH)
+    # 마력 수정: 돌 받침 위 보랏빛 수정 무리
+    box(c, 0.30, 0, 6, "#4a4650", "#34303a", "#26232b", 430)
+    base = iso(0, 0, 6)
+    shards = [(-9, 30, -0.25, 5.5), (8, 26, 0.3, 5.0), (0, 46, 0.0, 7.0), (-15, 18, -0.5, 4.0), (15, 16, 0.55, 4.0)]
+    shards.sort(key=lambda s: -s[1])
+    for i, (dx, h, lean, w) in enumerate(shards):
+        b = base + [dx * S, 2 * S]
+        t = b + [lean * h * S, -h * S]
+        w *= S
+        left = [b + [-w, 0], t, b + [0, w * 0.6]]
+        right = [b + [0, w * 0.6], t, b + [w, 0]]
+        c.fill(left, "#c9a0ff", 431 + i, vary=0.08, edge=0.15)
+        c.fill(right, "#6c3fb0", 441 + i, vary=0.08, edge=0.15)
+        c.ink([b + [-w, 0], t, b + [w, 0]], 1.0)
+        c.ink([t, b + [0, w * 0.6]], 0.7, 0.6)
+    c.save("crystal")
+
+
 def foreground():
     """앞쪽 관람석: 낮은 돌난간 뒤에 선 구경꾼들의 어두운 뒷모습. 무대 쪽에서 오는 빛이 윗선에만 걸린다."""
     W, H = 1280 * S, 260 * S
@@ -376,6 +476,11 @@ def foreground():
 def main():
     import sys
     os.makedirs(OUT, exist_ok=True)
+    if "--aura" in sys.argv:  # 버프 건축물 4종만(2026-12-21 전투 개편)
+        for f in (drum, banner, font, crystal):
+            f()
+        print("ok")
+        return
     if "--circus" in sys.argv:  # 서커스 설치물 3종만(나머지 그림은 그대로 두려고)
         wall()
         bars()
@@ -391,7 +496,7 @@ def main():
     wall()
     bars()
     tar()
-    for f in (chipmine, cage, lamp, dunbell, roulette):
+    for f in (chipmine, cage, lamp, dunbell, roulette, drum, banner, font, crystal):
         f()
     json.dump({"anchor": [CX / S, CY / S], "scale": 1.0 / S, "fgHeight": 260}, open(os.path.join(ROOT, "data/props.json"), "w"))
     # 미리 보기

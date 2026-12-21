@@ -54,7 +54,14 @@
       50,
       64
     ],
-    "_atkNote": "공격력 등급(2026-12-20 사용자 지시: 1~6, 왕급만 7). units.atk는 등급이고, 실제 한 대 세기는 atkTable[등급](0은 구조물·함정). Data.balance()가 읽을 때 units.atk를 실제 값으로 바꾸고 등급은 grade에 남긴다."
+    "_atkNote": "공격력 등급(2026-12-20 사용자 지시: 1~6, 왕급만 7). units.atk는 등급이고, 실제 한 대 세기는 atkTable[등급](0은 구조물·함정). Data.balance()가 읽을 때 units.atk를 실제 값으로 바꾸고 등급은 grade에 남긴다.",
+    "tierBoost": [
+      1.0,
+      1.12,
+      1.3,
+      1.3
+    ],
+    "_tierNote": "아군 단계 배율(체력·공격). 승급하면 확실히 세지게(2026-12-21 사용자: 성장했을 때 확실히 강해지는 느낌)."
   },
   "run": {
     "floors": 50,
@@ -68,25 +75,8 @@
       1.15,
       1.0
     ],
-    "startUnits": [
-      "goblin",
-      "devil",
-      "skeleton"
-    ],
-    "startCells": [
-      [
-        3,
-        2
-      ],
-      [
-        1,
-        1
-      ],
-      [
-        2,
-        4
-      ]
-    ],
+    "startUnits": [],
+    "startCells": [],
     "lives": 3,
     "deploySlots": 3,
     "benchSlots": 4,
@@ -101,23 +91,23 @@
     "bossEssence": 3,
     "enemyCountByMap": [
       [
-        4,
+        3,
         6
       ],
       [
-        5,
+        4,
         7
       ],
       [
-        6,
+        5,
         8
       ],
       [
-        7,
+        6,
         9
       ],
       [
-        8,
+        7,
         10
       ]
     ],
@@ -145,7 +135,8 @@
       1
     ],
     "hazardMax": 4,
-    "_enemyNote": "적 수는 맵별 [최소, 최대]를 맵 안 1~9층에 고르게 늘림. 명세 초안(체력 ×2.0·공격 ×1.3, 시작 배율 0.7)으로는 봇이 1층부터 거의 져서(승률 1%) 봇 맞춤으로 시작 배율 0.3, 층당 +0.04, 체력 ×1.4, 공격 ×1.0. 봇 60판 1~9층 승률 79~98%."
+    "_enemyNote": "적 수는 맵별 [최소, 최대]를 맵 안 1~9층에 고르게 늘림. 명세 초안(체력 ×2.0·공격 ×1.3, 시작 배율 0.7)으로는 봇이 1층부터 거의 져서(승률 1%) 봇 맞춤으로 시작 배율 0.3, 층당 +0.04, 체력 ×1.4, 공격 ×1.0. 봇 60판 1~9층 승률 79~98%.",
+    "_startNote": "2026-12-21 사용자 지시: 시작 공통팩을 주니 시작 유닛 3마리는 뺀다. 시작 공통팩의 유닛은 혼 계약을 맺은 채 온다(첫 판에 영구히 잃지 않게)."
   },
   "units": {
     "goblin": {
@@ -248,7 +239,14 @@
       ],
       "dmg": "phys",
       "def": 10,
-      "res": 6
+      "res": 6,
+      "ult": {
+        "kind": "lance",
+        "band": 0.6,
+        "enemies": 2,
+        "mult": 3.0,
+        "stun": 1.0
+      }
     },
     "boneknight": {
       "role": "mid",
@@ -275,7 +273,13 @@
       ],
       "dmg": "phys",
       "def": 16,
-      "res": 6
+      "res": 6,
+      "ult": {
+        "kind": "shield",
+        "when": 0.6,
+        "sec": 4.0,
+        "cut": 0.4
+      }
     },
     "archdevil": {
       "role": "ranged",
@@ -304,7 +308,14 @@
       ],
       "dmg": "magic",
       "def": 5,
-      "res": 12
+      "res": 12,
+      "ult": {
+        "kind": "blast",
+        "radius": 1.5,
+        "enemies": 2,
+        "mult": 3.5,
+        "burnSec": 3.0
+      }
     },
     "ogre": {
       "role": "melee",
@@ -332,7 +343,14 @@
       ],
       "dmg": "phys",
       "def": 18,
-      "res": 8
+      "res": 8,
+      "ult": {
+        "kind": "quake",
+        "radius": 2.0,
+        "enemies": 2,
+        "mult": 3.5,
+        "stun": 1.5
+      }
     },
     "deathknight": {
       "role": "mid",
@@ -361,7 +379,12 @@
       ],
       "dmg": "phys",
       "def": 12,
-      "res": 10
+      "res": 10,
+      "ult": {
+        "kind": "volley",
+        "enemies": 2,
+        "mult": 1.6
+      }
     },
     "balrog": {
       "role": "ranged",
@@ -388,7 +411,14 @@
       ],
       "dmg": "magic",
       "def": 8,
-      "res": 16
+      "res": 16,
+      "ult": {
+        "kind": "blast",
+        "radius": 2.2,
+        "enemies": 3,
+        "mult": 5.0,
+        "burnSec": 4.0
+      }
     },
     "batimp": {
       "role": "melee",
@@ -440,7 +470,13 @@
       ],
       "dmg": "phys",
       "def": 5,
-      "res": 6
+      "res": 6,
+      "ult": {
+        "kind": "frenzy",
+        "sec": 5.0,
+        "haste": 0.8,
+        "steal": 0.4
+      }
     },
     "batlord": {
       "role": "ranged",
@@ -467,7 +503,12 @@
       ],
       "dmg": "phys",
       "def": 8,
-      "res": 8
+      "res": 8,
+      "ult": {
+        "kind": "volley",
+        "enemies": 2,
+        "mult": 2.0
+      }
     },
     "emberlamb": {
       "role": "mid",
@@ -527,6 +568,11 @@
       "blast": {
         "r": 1.0,
         "mult": 1.5
+      },
+      "ult": {
+        "kind": "heal",
+        "when": 0.5,
+        "ratio": 0.3
       }
     },
     "hellsheep": {
@@ -561,6 +607,13 @@
       "blast": {
         "r": 1.0,
         "mult": 1.5
+      },
+      "ult": {
+        "kind": "blast",
+        "radius": 1.8,
+        "enemies": 2,
+        "mult": 4.0,
+        "burnSec": 3.0
       }
     },
     "piper": {
@@ -617,7 +670,15 @@
       ],
       "dmg": "magic",
       "def": 5,
-      "res": 12
+      "res": 12,
+      "ult": {
+        "kind": "decree",
+        "enemies": 1,
+        "mult": 0.6,
+        "stun": 0.5,
+        "sec": 5.0,
+        "haste": 0.4
+      }
     },
     "bandmaster": {
       "role": "mid",
@@ -645,7 +706,15 @@
       ],
       "dmg": "magic",
       "def": 6,
-      "res": 14
+      "res": 14,
+      "ult": {
+        "kind": "decree",
+        "enemies": 1,
+        "mult": 1.0,
+        "stun": 1.0,
+        "sec": 6.0,
+        "haste": 0.5
+      }
     },
     "furling": {
       "role": "melee",
@@ -698,7 +767,14 @@
       ],
       "dmg": "phys",
       "def": 16,
-      "res": 10
+      "res": 10,
+      "ult": {
+        "kind": "quake",
+        "radius": 1.6,
+        "enemies": 2,
+        "mult": 1.5,
+        "stun": 2.0
+      }
     },
     "furgiant": {
       "role": "melee",
@@ -727,7 +803,14 @@
       ],
       "dmg": "phys",
       "def": 16,
-      "res": 10
+      "res": 10,
+      "ult": {
+        "kind": "quake",
+        "radius": 2.2,
+        "enemies": 2,
+        "mult": 3.5,
+        "stun": 1.5
+      }
     },
     "bone": {
       "role": "melee",
@@ -922,7 +1005,7 @@
     },
     "bellboy": {
       "role": "melee",
-      "hp": 3000,
+      "hp": 4000,
       "atk": 3,
       "range": 1.2,
       "atkCd": 0.9,
@@ -938,7 +1021,14 @@
       "roles": [],
       "dmg": "phys",
       "def": 20,
-      "res": 20
+      "res": 20,
+      "ult": {
+        "kind": "quake",
+        "radius": 2.0,
+        "enemies": 2,
+        "mult": 2.0,
+        "stun": 1.0
+      }
     },
     "bell": {
       "role": "melee",
@@ -1007,7 +1097,14 @@
         "goblin",
         "devil"
       ],
-      "hybrid": true
+      "hybrid": true,
+      "ult": {
+        "kind": "blast",
+        "radius": 1.5,
+        "enemies": 2,
+        "mult": 3.0,
+        "burnSec": 3.0
+      }
     },
     "goblin_blood": {
       "role": "melee",
@@ -1033,7 +1130,13 @@
       "dmg": "phys",
       "def": 10,
       "res": 6,
-      "mutation": true
+      "mutation": true,
+      "ult": {
+        "kind": "frenzy",
+        "sec": 5.0,
+        "haste": 0.6,
+        "steal": 0.5
+      }
     },
     "skeleton_grave": {
       "role": "mid",
@@ -1060,7 +1163,13 @@
       "dmg": "magic",
       "def": 16,
       "res": 6,
-      "mutation": true
+      "mutation": true,
+      "ult": {
+        "kind": "shield",
+        "when": 0.6,
+        "sec": 4.0,
+        "cut": 0.35
+      }
     },
     "fireturret": {
       "role": "mid",
@@ -1113,7 +1222,13 @@
       "def": 12,
       "killGold": 1,
       "killAtkStack": 0.01,
-      "body": "small"
+      "body": "small",
+      "ult": {
+        "kind": "frenzy",
+        "sec": 6.0,
+        "haste": 0.7,
+        "steal": 0.3
+      }
     },
     "epic_boss": {
       "role": "melee",
@@ -1143,7 +1258,14 @@
       "pip": 2,
       "def": 12,
       "absorbPact": 0.5,
-      "body": "brute"
+      "body": "brute",
+      "ult": {
+        "kind": "quake",
+        "radius": 2.0,
+        "enemies": 2,
+        "mult": 3.0,
+        "stun": 1.5
+      }
     },
     "epic_dealer": {
       "role": "mid",
@@ -1174,7 +1296,15 @@
       "pip": 0,
       "def": 12,
       "wildPip": true,
-      "body": "humanoid"
+      "body": "humanoid",
+      "ult": {
+        "kind": "decree",
+        "enemies": 1,
+        "mult": 0.8,
+        "stun": 0.8,
+        "sec": 6.0,
+        "haste": 0.4
+      }
     },
     "epic_keeper": {
       "role": "melee",
@@ -1204,7 +1334,13 @@
       "pip": 4,
       "def": 12,
       "deathTrap": "spikes",
-      "body": "brute"
+      "body": "brute",
+      "ult": {
+        "kind": "shield",
+        "when": 0.6,
+        "sec": 5.0,
+        "cut": 0.45
+      }
     },
     "epic_roulette": {
       "role": "ranged",
@@ -1232,7 +1368,14 @@
       "epic": true,
       "pip": 5,
       "def": 12,
-      "body": "humanoid"
+      "body": "humanoid",
+      "ult": {
+        "kind": "blast",
+        "radius": 1.8,
+        "enemies": 2,
+        "mult": 4.0,
+        "burnSec": 2.0
+      }
     },
     "epic_ledger": {
       "role": "ranged",
@@ -1263,7 +1406,12 @@
       "def": 12,
       "pierceShield": true,
       "clearSeize": true,
-      "body": "brute"
+      "body": "brute",
+      "ult": {
+        "kind": "volley",
+        "enemies": 2,
+        "mult": 2.2
+      }
     },
     "astaroth": {
       "role": "mid",
@@ -1347,27 +1495,6 @@
       "dmg": "magic",
       "def": 18,
       "res": 18
-    },
-    "wall": {
-      "role": "melee",
-      "hp": 700,
-      "atk": 0,
-      "range": 0.5,
-      "atkCd": 99,
-      "move": 0.01,
-      "skill": {
-        "cd": 99,
-        "mult": 1.0
-      },
-      "tier": 0,
-      "minion": true,
-      "structure": true,
-      "install": true,
-      "int": 1,
-      "roles": [],
-      "dmg": "phys",
-      "def": 30,
-      "res": 30
     },
     "cage": {
       "role": "melee",
@@ -1475,26 +1602,636 @@
       "def": 0,
       "res": 0
     },
-    "bars": {
+    "e_thug": {
       "role": "melee",
-      "hp": 450,
-      "atk": 0,
-      "range": 0.5,
-      "atkCd": 99,
-      "move": 0.01,
+      "hp": 300,
+      "atk": 2,
+      "range": 1.0,
+      "atkCd": 0.8,
+      "move": 2.4,
       "skill": {
-        "cd": 99,
+        "cd": 5.0,
+        "mult": 2.0,
+        "kind": "charge",
+        "dash": 2.0,
+        "stun": 0.4
+      },
+      "int": 3,
+      "roles": [
+        "bruiser"
+      ],
+      "dmg": "phys",
+      "def": 8,
+      "res": 4,
+      "art": "hobgoblin",
+      "body": "normal",
+      "tier": 0,
+      "enemy": true,
+      "line": ""
+    },
+    "e_guard": {
+      "role": "melee",
+      "hp": 430,
+      "atk": 1,
+      "range": 1.0,
+      "atkCd": 1.0,
+      "move": 1.8,
+      "skill": {
+        "cd": 6.0,
+        "mult": 1.0,
+        "kind": "taunt",
+        "radius": 2.0,
+        "sec": 2.5,
+        "cut": 0.3
+      },
+      "int": 4,
+      "roles": [
+        "tank"
+      ],
+      "dmg": "phys",
+      "def": 18,
+      "res": 10,
+      "frontCut": 0.5,
+      "art": "bigfur",
+      "body": "brute",
+      "tier": 0,
+      "enemy": true,
+      "line": ""
+    },
+    "e_collector": {
+      "role": "melee",
+      "hp": 190,
+      "atk": 2,
+      "range": 1.0,
+      "atkCd": 0.6,
+      "move": 3.2,
+      "skill": {
+        "cd": 5.0,
+        "mult": 2.2,
+        "kind": "leap",
+        "reach": 5.0
+      },
+      "int": 6,
+      "roles": [
+        "assassin"
+      ],
+      "dmg": "phys",
+      "def": 3,
+      "res": 4,
+      "steal": 0.1,
+      "ambush": true,
+      "art": "vampbat",
+      "body": "small",
+      "tier": 0,
+      "enemy": true,
+      "line": ""
+    },
+    "e_croupier": {
+      "role": "ranged",
+      "hp": 170,
+      "atk": 2,
+      "range": 4.4,
+      "atkCd": 1.0,
+      "move": 1.9,
+      "skill": {
+        "cd": 6.0,
+        "mult": 2.0,
+        "kind": "fire",
+        "behind": 1.0,
+        "burnSec": 3.0,
+        "burnDps": 0.35
+      },
+      "int": 5,
+      "roles": [
+        "mage"
+      ],
+      "dmg": "magic",
+      "def": 3,
+      "res": 8,
+      "art": "archdevil",
+      "body": "small",
+      "tier": 0,
+      "enemy": true,
+      "line": ""
+    },
+    "e_sniper": {
+      "role": "ranged",
+      "hp": 150,
+      "atk": 3,
+      "range": 6.5,
+      "atkCd": 1.6,
+      "move": 1.6,
+      "skill": {
+        "cd": 7.0,
+        "mult": 3.0,
+        "kind": "spear",
+        "pierce": 1,
+        "len": 1.0
+      },
+      "int": 7,
+      "roles": [
+        "marksman"
+      ],
+      "dmg": "phys",
+      "def": 2,
+      "res": 4,
+      "snipe": true,
+      "art": "boneknight",
+      "body": "small",
+      "tier": 0,
+      "enemy": true,
+      "line": ""
+    },
+    "e_medic": {
+      "role": "mid",
+      "hp": 200,
+      "atk": 1,
+      "range": 2.4,
+      "atkCd": 1.0,
+      "move": 2.0,
+      "skill": {
+        "cd": 5.0,
+        "mult": 3.0,
+        "kind": "mend",
+        "radius": 2.5,
+        "selfBurn": 0.0
+      },
+      "int": 5,
+      "roles": [
+        "healer"
+      ],
+      "dmg": "magic",
+      "def": 4,
+      "res": 8,
+      "art": "flameram",
+      "body": "small",
+      "tier": 0,
+      "enemy": true,
+      "line": ""
+    },
+    "e_bomber": {
+      "role": "melee",
+      "hp": 150,
+      "atk": 1,
+      "range": 1.0,
+      "atkCd": 0.9,
+      "move": 3.0,
+      "skill": {
+        "cd": 99.0,
         "mult": 1.0
       },
+      "int": 2,
+      "roles": [],
+      "dmg": "magic",
+      "def": 2,
+      "res": 2,
+      "fuse": true,
+      "blast": {
+        "r": 1.5,
+        "mult": 14.0
+      },
+      "art": "emberlamb",
+      "body": "small",
       "tier": 0,
-      "minion": true,
-      "structure": true,
-      "install": true,
-      "int": 1,
+      "enemy": true,
+      "line": ""
+    },
+    "e_summoner": {
+      "role": "mid",
+      "hp": 220,
+      "atk": 1,
+      "range": 3.0,
+      "atkCd": 1.0,
+      "move": 1.8,
+      "skill": {
+        "cd": 6.0,
+        "mult": 1.0,
+        "kind": "grave",
+        "minion": "guest",
+        "minionSec": 8.0,
+        "max": 3
+      },
+      "int": 5,
+      "roles": [
+        "summoner"
+      ],
+      "dmg": "magic",
+      "def": 4,
+      "res": 6,
+      "art": "drummer",
+      "body": "small",
+      "tier": 0,
+      "enemy": true,
+      "line": ""
+    },
+    "e_brute": {
+      "role": "melee",
+      "hp": 650,
+      "atk": 4,
+      "range": 1.1,
+      "atkCd": 1.1,
+      "move": 2.0,
+      "skill": {
+        "cd": 5.0,
+        "mult": 2.4,
+        "kind": "charge",
+        "dash": 2.5,
+        "stun": 0.8,
+        "knock": 1.0,
+        "quake": 1.2,
+        "quakeMult": 0.8
+      },
+      "int": 4,
+      "roles": [
+        "tank"
+      ],
+      "dmg": "phys",
+      "def": 14,
+      "res": 8,
+      "art": "ogre",
+      "body": "brute",
+      "ult": {
+        "kind": "quake",
+        "radius": 1.8,
+        "enemies": 2,
+        "mult": 2.5,
+        "stun": 1.2
+      },
+      "tier": 0,
+      "enemy": true,
+      "line": ""
+    },
+    "mb_enforcer": {
+      "role": "melee",
+      "hp": 5200,
+      "atk": 4,
+      "range": 1.3,
+      "atkCd": 1.1,
+      "move": 1.5,
+      "skill": {
+        "cd": 99.0,
+        "mult": 1.0
+      },
+      "tier": 3,
+      "int": 6,
       "roles": [],
       "dmg": "phys",
-      "def": 20,
-      "res": 40
+      "def": 16,
+      "res": 16,
+      "enemy": true,
+      "mid": true,
+      "line": "",
+      "art": "ogre",
+      "body": "giant",
+      "pattern": {
+        "every": 4.5,
+        "seq": [
+          "slam",
+          "summon",
+          "slam",
+          "sweep"
+        ],
+        "warnSec": 1.4,
+        "slamMult": 3.0,
+        "slamStun": 1.0,
+        "sweepMult": 2.2,
+        "adds": "e_thug",
+        "addN": 2,
+        "enrageSec": 40.0,
+        "enrageAtk": 0.6,
+        "enrageHaste": 0.5
+      }
+    },
+    "mb_witch": {
+      "role": "melee",
+      "hp": 4600,
+      "atk": 4,
+      "range": 1.3,
+      "atkCd": 1.1,
+      "move": 1.5,
+      "skill": {
+        "cd": 99.0,
+        "mult": 1.0
+      },
+      "tier": 3,
+      "int": 6,
+      "roles": [],
+      "dmg": "phys",
+      "def": 16,
+      "res": 16,
+      "enemy": true,
+      "mid": true,
+      "line": "",
+      "art": "hellsheep",
+      "body": "giant",
+      "pattern": {
+        "every": 4.5,
+        "seq": [
+          "sweep",
+          "slam",
+          "summon",
+          "sweep"
+        ],
+        "warnSec": 1.4,
+        "slamMult": 3.0,
+        "slamStun": 1.0,
+        "sweepMult": 2.2,
+        "adds": "e_bomber",
+        "addN": 3,
+        "enrageSec": 40.0,
+        "enrageAtk": 0.6,
+        "enrageHaste": 0.5
+      }
+    },
+    "mb_conductor": {
+      "role": "melee",
+      "hp": 5000,
+      "atk": 4,
+      "range": 1.3,
+      "atkCd": 1.1,
+      "move": 1.5,
+      "skill": {
+        "cd": 99.0,
+        "mult": 1.0
+      },
+      "tier": 3,
+      "int": 6,
+      "roles": [],
+      "dmg": "phys",
+      "def": 16,
+      "res": 16,
+      "enemy": true,
+      "mid": true,
+      "line": "",
+      "art": "bandmaster",
+      "body": "giant",
+      "pattern": {
+        "every": 4.5,
+        "seq": [
+          "summon",
+          "slam",
+          "sweep",
+          "slam"
+        ],
+        "warnSec": 1.4,
+        "slamMult": 3.0,
+        "slamStun": 1.0,
+        "sweepMult": 2.2,
+        "adds": "e_summoner",
+        "addN": 1,
+        "enrageSec": 40.0,
+        "enrageAtk": 0.6,
+        "enrageHaste": 0.5
+      }
+    },
+    "mb_golem": {
+      "role": "melee",
+      "hp": 7000,
+      "atk": 5,
+      "range": 1.3,
+      "atkCd": 1.1,
+      "move": 1.5,
+      "skill": {
+        "cd": 99.0,
+        "mult": 1.0
+      },
+      "tier": 3,
+      "int": 6,
+      "roles": [],
+      "dmg": "phys",
+      "def": 16,
+      "res": 16,
+      "enemy": true,
+      "mid": true,
+      "line": "",
+      "art": "furgiant",
+      "body": "giant",
+      "pattern": {
+        "every": 5.5,
+        "seq": [
+          "slam",
+          "slam",
+          "sweep",
+          "summon"
+        ],
+        "warnSec": 1.4,
+        "slamMult": 3.6,
+        "slamStun": 1.0,
+        "sweepMult": 2.2,
+        "adds": "e_guard",
+        "addN": 2,
+        "enrageSec": 40.0,
+        "enrageAtk": 0.6,
+        "enrageHaste": 0.5
+      }
+    },
+    "mb_dealer": {
+      "role": "melee",
+      "hp": 5600,
+      "atk": 5,
+      "range": 1.3,
+      "atkCd": 1.1,
+      "move": 1.5,
+      "skill": {
+        "cd": 99.0,
+        "mult": 1.0
+      },
+      "tier": 3,
+      "int": 6,
+      "roles": [],
+      "dmg": "phys",
+      "def": 16,
+      "res": 16,
+      "enemy": true,
+      "mid": true,
+      "line": "",
+      "art": "balrog",
+      "body": "giant",
+      "pattern": {
+        "every": 4.0,
+        "seq": [
+          "sweep",
+          "summon",
+          "sweep",
+          "slam"
+        ],
+        "warnSec": 1.4,
+        "slamMult": 3.0,
+        "slamStun": 1.0,
+        "sweepMult": 2.2,
+        "adds": "e_collector",
+        "addN": 2,
+        "enrageSec": 40.0,
+        "enrageAtk": 0.6,
+        "enrageHaste": 0.5
+      }
+    },
+    "boss_changer": {
+      "role": "melee",
+      "hp": 9000,
+      "atk": 5,
+      "range": 1.3,
+      "atkCd": 1.1,
+      "move": 1.5,
+      "skill": {
+        "cd": 99.0,
+        "mult": 1.0
+      },
+      "tier": 3,
+      "int": 6,
+      "roles": [],
+      "dmg": "phys",
+      "def": 16,
+      "res": 16,
+      "enemy": true,
+      "line": "",
+      "art": "ogre",
+      "body": "giant",
+      "pattern": {
+        "every": 4.5,
+        "seq": [
+          "slam",
+          "sweep",
+          "summon",
+          "slam",
+          "sweep"
+        ],
+        "warnSec": 1.4,
+        "slamMult": 3.0,
+        "slamStun": 1.0,
+        "sweepMult": 2.2,
+        "adds": "e_croupier",
+        "addN": 2,
+        "enrageSec": 70.0,
+        "enrageAtk": 0.6,
+        "enrageHaste": 0.5
+      },
+      "boss": true
+    },
+    "boss_vault": {
+      "role": "melee",
+      "hp": 12000,
+      "atk": 5,
+      "range": 1.3,
+      "atkCd": 1.1,
+      "move": 1.5,
+      "skill": {
+        "cd": 99.0,
+        "mult": 1.0
+      },
+      "tier": 3,
+      "int": 6,
+      "roles": [],
+      "dmg": "phys",
+      "def": 16,
+      "res": 16,
+      "enemy": true,
+      "line": "",
+      "art": "ogre",
+      "body": "giant",
+      "pattern": {
+        "every": 5.0,
+        "seq": [
+          "slam",
+          "summon",
+          "slam",
+          "sweep"
+        ],
+        "warnSec": 1.4,
+        "slamMult": 3.5,
+        "slamStun": 1.0,
+        "sweepMult": 2.2,
+        "adds": "e_guard",
+        "addN": 2,
+        "enrageSec": 70.0,
+        "enrageAtk": 0.6,
+        "enrageHaste": 0.5
+      },
+      "boss": true
+    },
+    "boss_eye": {
+      "role": "melee",
+      "hp": 10000,
+      "atk": 6,
+      "range": 1.3,
+      "atkCd": 1.1,
+      "move": 1.5,
+      "skill": {
+        "cd": 99.0,
+        "mult": 1.0
+      },
+      "tier": 3,
+      "int": 6,
+      "roles": [],
+      "dmg": "phys",
+      "def": 16,
+      "res": 16,
+      "enemy": true,
+      "line": "",
+      "art": "ogre",
+      "body": "giant",
+      "pattern": {
+        "every": 4.0,
+        "seq": [
+          "sweep",
+          "sweep",
+          "summon",
+          "slam"
+        ],
+        "warnSec": 1.4,
+        "slamMult": 3.0,
+        "slamStun": 1.0,
+        "sweepMult": 2.2,
+        "adds": "e_sniper",
+        "addN": 2,
+        "enrageSec": 70.0,
+        "enrageAtk": 0.6,
+        "enrageHaste": 0.5
+      },
+      "boss": true
+    },
+    "boss_house": {
+      "role": "melee",
+      "hp": 14000,
+      "atk": 7,
+      "range": 1.3,
+      "atkCd": 1.1,
+      "move": 1.5,
+      "skill": {
+        "cd": 99.0,
+        "mult": 1.0
+      },
+      "tier": 3,
+      "int": 6,
+      "roles": [],
+      "dmg": "phys",
+      "def": 16,
+      "res": 16,
+      "enemy": true,
+      "line": "",
+      "art": "ogre",
+      "body": "giant",
+      "pattern": {
+        "every": 4.0,
+        "seq": [
+          "slam",
+          "sweep",
+          "summon",
+          "slam",
+          "sweep",
+          "summon"
+        ],
+        "warnSec": 1.4,
+        "slamMult": 3.0,
+        "slamStun": 1.0,
+        "sweepMult": 2.2,
+        "adds": "e_brute",
+        "addN": 1,
+        "enrageSec": 70.0,
+        "enrageAtk": 0.6,
+        "enrageHaste": 0.5
+      },
+      "boss": true
     }
   },
   "pips": {
@@ -1658,7 +2395,11 @@
     "pool": [
       "tower",
       "spikes",
-      "altar"
+      "altar",
+      "drum",
+      "banner",
+      "font",
+      "crystal"
     ],
     "types": {
       "tower": {
@@ -1684,11 +2425,6 @@
         "essencePer": 1,
         "maxPerBattle": 2
       },
-      "wall": {
-        "kind": "block",
-        "cost": 4,
-        "unit": "wall"
-      },
       "tar": {
         "kind": "trap",
         "cost": 4,
@@ -1698,27 +2434,41 @@
         "fireR": 1.2,
         "relight": 4.0
       },
-      "bars": {
-        "kind": "block",
+      "drum": {
+        "kind": "aura",
         "cost": 6,
-        "unit": "bars",
-        "rangedCut": 0.5
+        "radius": 1.6,
+        "haste": 0.3
+      },
+      "banner": {
+        "kind": "aura",
+        "cost": 6,
+        "radius": 1.6,
+        "power": 0.25
+      },
+      "font": {
+        "kind": "aura",
+        "cost": 6,
+        "radius": 1.6,
+        "healPerSec": 0.025
+      },
+      "crystal": {
+        "kind": "aura",
+        "cost": 6,
+        "radius": 1.6,
+        "mana": 0.8
       }
     },
     "_circusNote": "서커스 설치물 3종(기물 풀 문서): 돌벽·철창 방벽은 아군 편 구조물(적이 부숨, 말파스 체력 2배), 타르는 둔화 + 불붙으면 불바다(아몬이면 더 세게). 수치 초안.",
-    "_shopNote": "설치물은 상점에서 안 팔고 카드팩·전리품으로만(카드팩 설계 문서)."
+    "_shopNote": "설치물은 상점에서 안 팔고 카드팩·전리품으로만(카드팩 설계 문서).",
+    "_auraNote": "버프 건축물(2026-12-21 사용자: 벽은 고를 이유가 없어 지우고, 버프 주는 건축물이 쓸모 있다). 반경 안의 아군에게 계속: 전쟁 북 공격 속도, 피의 깃발 공격력, 성배 샘 초당 회복(최대 체력 비율), 기세 수정 필살기 기세 충전."
   },
   "ritual": {
-    "slots": 3,
-    "slotsWipe": 4,
-    "leftoverEssence": [
-      0,
-      1,
-      2
-    ],
-    "installRefund": 0.5,
-    "bufferFloors": 3,
-    "bufferFromFloor": 5
+    "_note": "2026-12-21 사용자 지시: 10층을 깨고 다음 맵에 가져가는 게 너무 많다. 인게임 것 대신 유닛 하나와 퍽 같은 유물 하나를 무작위로(아이작 느낌). 데려갈 유닛은 가진 유닛 중 무작위 하나(72악마 제외). 설치물·장비·소모품·금화는 남기지 않고, 정수는 남는다(72악마 공물). 새 맵은 그 맵 시리즈 시작 공통팩으로 시작한다.",
+    "heirs": 1,
+    "keepEssence": true,
+    "bufferFloors": 4,
+    "bufferFromFloor": 2
   },
   "perks": {
     "offer": 0,
@@ -2180,7 +2930,7 @@
       0.66,
       0.33
     ],
-    "guards": 1,
+    "guards": 2,
     "1": {
       "type": "bellboy",
       "at": [
@@ -2213,6 +2963,63 @@
       "guestMax": 10,
       "closeAfterSec": 20.0,
       "closeWarnSec": 2.0
+    },
+    "mid": {
+      "_note": "맵 5층 중간 보스(2026-12-21 사용자: 5층 단위로 피통이 큰 보스). 쓰러뜨리면 승리. 호위는 그 층 편성에서 guards명.",
+      "byMap": [
+        "mb_enforcer",
+        "mb_witch",
+        "mb_conductor",
+        "mb_golem",
+        "mb_dealer"
+      ],
+      "guards": 2,
+      "at": 0.8,
+      "timeSec": 90
+    },
+    "2": {
+      "type": "boss_changer",
+      "at": [
+        0,
+        0
+      ],
+      "atRel": [
+        0.82,
+        0.5
+      ]
+    },
+    "3": {
+      "type": "boss_vault",
+      "at": [
+        0,
+        0
+      ],
+      "atRel": [
+        0.82,
+        0.5
+      ]
+    },
+    "4": {
+      "type": "boss_eye",
+      "at": [
+        0,
+        0
+      ],
+      "atRel": [
+        0.82,
+        0.5
+      ]
+    },
+    "5": {
+      "type": "boss_house",
+      "at": [
+        0,
+        0
+      ],
+      "atRel": [
+        0.82,
+        0.5
+      ]
     }
   },
   "engineCaps": {
@@ -2259,19 +3066,19 @@
   "packs": {
     "_note": "하우스 팩(2026-12-20 사용자 지시: 상점을 없애고 하우스 팩이 상점 대신, 시리즈별로 나오는 카드가 다름). 팩마다 카드 여러 장, 사면 밀랍을 떼고 깐다. 정비 하우스 팩 탭 카운터에는 이번 맵 시리즈와 바로 앞 맵 시리즈가 놓인다. 에픽 = 에픽 기물. 둘 곳이 없거나 겹친 카드는 단련(temper)이나 정수.",
     "cost": 10,
-    "perFloor": 2,
+    "perFloor": 1,
     "rarity": [
       0.735,
       0.25,
       0.015
     ],
     "start": {
-      "_note": "시작 공통팩(사용자 지시: 시작에서 까면 함정·유닛 등이 한 번에). 5장 고정 구성, 1시리즈 풀. 에픽 보장 없음(예전 시작 팩 3장 중 에픽 1 보장은 뺌, 너무 쉬움).",
+      "_note": "시작 공통팩(맵마다 새로 하나). 유닛 3·설치물·소모품. 유닛은 혼 계약 상태로 온다. 시작 유닛 3마리를 없앤 대신(2026-12-21).",
       "cards": [
         "unit",
         "unit",
+        "unit",
         "install",
-        "material",
         "consumable"
       ],
       "series": 0
@@ -2283,13 +3090,13 @@
         30,
         40
       ],
-      "count": 2,
+      "count": 0,
       "rarity": [
         0.0,
         0.9,
         0.1
       ],
-      "countWipe": 3,
+      "countWipe": 0,
       "cards": 1
     },
     "pity": 25,
@@ -2303,13 +3110,15 @@
     "installs": [
       [
         "spikes",
-        "wall",
-        "tower"
+        "tower",
+        "drum",
+        "banner"
       ],
       [
         "tar",
-        "bars",
-        "altar"
+        "altar",
+        "font",
+        "crystal"
       ]
     ],
     "dupEssence": [
@@ -2324,9 +3133,9 @@
       0.22
     ],
     "house": {
-      "cards": 3,
+      "cards": 2,
       "firstKind": "unit",
-      "_note": "하우스 팩 3장: 첫 장은 ♠ 기물 보장, 나머지 둘은 kinds 무게로."
+      "_note": "하우스 팩 2장: 첫 장은 기물 보장, 나머지 하나는 kinds 무게로. 2026-12-21 사용자 지시(보상이 너무 많다): 3장 → 2장, 층당 2팩 → 1팩, 보스 뒤 간부 금고 팩 없앰."
     },
     "series": [
       {
@@ -2339,10 +3148,10 @@
         "installs": [
           [
             "spikes",
-            "wall"
+            "drum"
           ],
           [
-            "bars"
+            "banner"
           ]
         ],
         "mats": [
@@ -2368,7 +3177,8 @@
             "tower"
           ],
           [
-            "tar"
+            "tar",
+            "font"
           ]
         ],
         "mats": [
@@ -2390,11 +3200,12 @@
         ],
         "installs": [
           [
-            "wall",
+            "drum",
             "tar"
           ],
           [
-            "altar"
+            "altar",
+            "crystal"
           ]
         ],
         "mats": [
@@ -2418,11 +3229,12 @@
         "installs": [
           [
             "tower",
-            "tar"
+            "tar",
+            "banner"
           ],
           [
             "altar",
-            "bars"
+            "font"
           ]
         ],
         "mats": [
@@ -2441,13 +3253,15 @@
         "installs": [
           [
             "spikes",
-            "wall",
-            "tower"
+            "tower",
+            "drum",
+            "banner"
           ],
           [
             "tar",
-            "bars",
-            "altar"
+            "altar",
+            "font",
+            "crystal"
           ]
         ],
         "mats": [],
@@ -2618,6 +3432,181 @@
         3,
         5
       ]
+    }
+  },
+  "relics": {
+    "_note": "유물(아이작 아이템처럼 판을 바꾸는 패시브). 맵을 깰 때마다 아직 없는 것 중 무작위 하나. 런 끝까지 유지.",
+    "pool": [
+      "fang",
+      "heart",
+      "hourglass",
+      "mirror",
+      "shovel",
+      "bomb",
+      "chain",
+      "belt",
+      "dice",
+      "purse",
+      "thorns",
+      "rage",
+      "bell",
+      "ember",
+      "soulsack",
+      "encore"
+    ],
+    "types": {
+      "fang": {
+        "steal": 0.12
+      },
+      "heart": {
+        "hpCut": 0.2,
+        "atk": 0.35
+      },
+      "hourglass": {
+        "cdCut": 0.25,
+        "mana": 0.35
+      },
+      "mirror": {
+        "ratio": 0.5
+      },
+      "shovel": {
+        "hp": 0.5
+      },
+      "bomb": {
+        "r": 1.6,
+        "maxHp": 0.3
+      },
+      "chain": {
+        "ratio": 0.5,
+        "reach": 2.5
+      },
+      "belt": {
+        "hp": 1.0
+      },
+      "dice": {
+        "rolls": 1
+      },
+      "purse": {
+        "gold": 3
+      },
+      "thorns": {
+        "ratio": 0.35
+      },
+      "rage": {
+        "below": 0.5,
+        "haste": 0.45
+      },
+      "bell": {
+        "sec": 5.0,
+        "haste": 0.8
+      },
+      "ember": {
+        "sec": 2.0,
+        "dps": 0.3
+      },
+      "soulsack": {
+        "perKill": 0.06,
+        "max": 0.6
+      },
+      "encore": {
+        "extra": 1
+      }
+    }
+  },
+  "mana": {
+    "_note": "필살기 기세(오토체스의 마나 + 팀파이트 매니저의 판당 한 번 궁극기). 중급·상급·72악마·정예·보스는 기세가 차면 필살기를 판당 한 번 쓴다. 평타마다 perHit, 받은 피해 비율 × takenK, 초당 perSec. 가득 찬 뒤 좋은 때를 holdMaxSec까지 기다린다.",
+    "max": 100,
+    "perHit": 10,
+    "takenK": 60,
+    "perSec": 3,
+    "holdMaxSec": 3.0,
+    "eliteUlt": {
+      "kind": "quake",
+      "radius": 1.6,
+      "enemies": 2,
+      "mult": 2.0,
+      "stun": 0.8
+    }
+  },
+  "encounters": {
+    "_note": "층 편성(오토체스 크립 라운드처럼 층마다 위협이 다르고 대응법이 있다). 맵 안 1~4층은 하나, 6~9층은 둘을 섞는다. from = [맵 번호(0부터), 맵 안 층]. 섞기 무게 mix.",
+    "list": {
+      "brawl": {
+        "from": [
+          0,
+          1
+        ],
+        "mix": {
+          "e_thug": 3,
+          "e_guard": 1,
+          "e_croupier": 1
+        }
+      },
+      "ambush": {
+        "from": [
+          0,
+          2
+        ],
+        "mix": {
+          "e_collector": 3,
+          "e_thug": 1
+        }
+      },
+      "phalanx": {
+        "from": [
+          0,
+          3
+        ],
+        "mix": {
+          "e_guard": 3,
+          "e_croupier": 2,
+          "e_medic": 1
+        }
+      },
+      "artillery": {
+        "from": [
+          0,
+          4
+        ],
+        "mix": {
+          "e_croupier": 3,
+          "e_sniper": 2,
+          "e_guard": 1
+        }
+      },
+      "bombs": {
+        "from": [
+          0,
+          6
+        ],
+        "mix": {
+          "e_bomber": 3,
+          "e_thug": 1,
+          "e_croupier": 1
+        }
+      },
+      "debt": {
+        "from": [
+          1,
+          1
+        ],
+        "mix": {
+          "e_summoner": 2,
+          "e_guard": 1,
+          "e_sniper": 1
+        }
+      },
+      "execution": {
+        "from": [
+          0,
+          7
+        ],
+        "mix": {
+          "e_brute": 1,
+          "e_thug": 2,
+          "e_medic": 1
+        }
+      }
     }
   }
 }
