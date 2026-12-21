@@ -1102,6 +1102,8 @@
   "ledger.claim": "청구서 · {title}",
   "merge.hybridTag": "혼혈",
   "merge.hybrid": "혼혈 상급 · {name} (더 승급하지 않음)",
+  "merge.unseen": "처음 만드는 유닛 · 만들어야 정체가 드러난다",
+  "unit.unseen": "???",
   "contract.sealed": "봉인 · 마도서에서 해금 필요",
   "unlock.when.boss": "{act}막 보스 처치 · {n}층",
   "unlock.when.floors": "한 런에 {n}층 도달",

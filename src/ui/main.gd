@@ -34,6 +34,7 @@ class Mark:
 	var enemy := false
 	var pip := 0
 	var pip2 := 0
+	var sil := false  # 아직 못 써 본 유닛: 실루엣만
 
 	func _draw() -> void:
 		# 둥근 먹빛 바탕 + 편 색 테두리 위에 원화 초상. 그림이 없는 종류만 옛 글자 표식을 쓴다.
@@ -43,7 +44,9 @@ class Mark:
 		sb.set_corner_radius_all(int(size.x * 0.5))
 		sb.shadow_size = 0
 		draw_style_box(sb, Rect2(Vector2.ZERO, size))
-		if Art.has(kind):
+		if Art.has(kind) and sil:
+			Art.draw_silhouette(self, kind, Rect2(Vector2(-3, -5), size + Vector2(6, 8)), enemy, enemy)
+		elif Art.has(kind):
 			Art.draw_portrait(self, kind, Rect2(Vector2(-3, -5), size + Vector2(6, 8)), enemy, Color.WHITE, enemy)
 		else:
 			var font := T.FONT_TITLE
@@ -709,9 +712,9 @@ func _pip_text(pip: int, boost: int) -> String:
 
 
 ## 대기석·승급 창의 유닛 카드: 이름, 등급·역할, 남은 눈.
-func _roster_card(parent: Node, rect: Rect2, u: Dictionary, lit: bool) -> Panel:
+func _roster_card(parent: Node, rect: Rect2, u: Dictionary, lit: bool, sil: bool = false) -> Panel:
 	var type: String = u["type"]
-	var card := _unit_card(parent, rect, type, lit, u["pip"], u["pip2"])
+	var card := _unit_card(parent, rect, type, lit, u["pip"], u["pip2"], sil)
 	var info: Dictionary = Data.balance()["units"][type]
 	var role := Data.t("role." + info["role"])
 	if int(info["tier"]) > 0:
@@ -744,7 +747,7 @@ func _chip(parent: Node, text: String, pos: Vector2, bg: Color, fg: Color) -> vo
 
 
 ## 유닛 카드 한 장(대기석, 전투 중 상태 줄에서 같이 쓴다).
-func _unit_card(parent: Node, rect: Rect2, type: String, lit: bool, pip: int = 0, pip2: int = 0) -> Panel:
+func _unit_card(parent: Node, rect: Rect2, type: String, lit: bool, pip: int = 0, pip2: int = 0, sil: bool = false) -> Panel:
 	var card := Panel.new()
 	card.add_theme_stylebox_override("panel", T.box(T.INK_2, T.GOLD_BRIGHT if lit else T.STONE_2, 2 if lit else 1))
 	card.position = rect.position
@@ -760,9 +763,10 @@ func _unit_card(parent: Node, rect: Rect2, type: String, lit: bool, pip: int = 0
 	mark.size = Vector2(44, 44)
 	mark.pip = pip
 	mark.pip2 = pip2
+	mark.sil = sil
 	mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(mark)
-	_label(card, Data.t("unit.%s.name" % type), T.FONT_TITLE, 15, T.BONE, Vector2(58, 10))
+	_label(card, Data.t("unit.unseen") if sil else Data.t("unit.%s.name" % type), T.FONT_TITLE, 15, T.BONE, Vector2(58, 10))
 	return card
 
 
@@ -1930,12 +1934,17 @@ func _close_merge() -> void:
 	_merge.visible = false
 
 
-func _slot_box(parent: Node, u: Dictionary) -> void:
+func _slot_box(parent: Node, u: Dictionary, sil: bool = false) -> void:
 	var box := Control.new()
 	box.custom_minimum_size = Vector2(150, 70)
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(box)
-	_roster_card(box, Rect2(0, 0, 150, 70), u, false)
+	_roster_card(box, Rect2(0, 0, 150, 70), u, false, sil)
+
+
+## 승급 결과 이름. 아직 못 써 본 유닛(처음 만드는 변이·혼혈)은 만들기 전까지 "???".
+func _merge_name(type: String) -> String:
+	return Data.t("unit.unseen") if run.unseen(type) else Data.t("unit.%s.name" % type)
 
 
 func _refresh_merge() -> void:
@@ -1949,7 +1958,7 @@ func _refresh_merge() -> void:
 	var p := run.merge_preview(merge_a, merge_b, merge_keep, merge_pick)
 	var units: Dictionary = Data.balance()["units"]
 	var name_a := Data.t("unit.%s.name" % ua["type"])
-	var title := _label(_merge_col, Data.t("merge.title", {"a": name_a, "b": Data.t("unit.%s.name" % p["type"])}), T.FONT_TITLE, 22, T.GOLD_BRIGHT)
+	var title := _label(_merge_col, Data.t("merge.title", {"a": name_a, "b": _merge_name(p["type"])}), T.FONT_TITLE, 22, T.GOLD_BRIGHT)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 	var row := HBoxContainer.new()
@@ -1961,7 +1970,7 @@ func _refresh_merge() -> void:
 	var arrow := _label(row, "→", T.FONT_TITLE, 22, T.GOLD_BRIGHT)
 	arrow.custom_minimum_size = Vector2(24, 70)
 	arrow.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_slot_box(row, p)  # 눈을 아직 안 골랐으면 눈 없이 보인다
+	_slot_box(row, p, run.unseen(p["type"]))  # 눈을 아직 안 골랐으면 눈 없이 보인다. 처음 만드는 유닛은 실루엣
 
 	var opts: Array = p["options"]
 	if opts.size() > 1:  # 변이 조건을 채웠다: 일반 / 변이 중 고른다
@@ -1973,8 +1982,8 @@ func _refresh_merge() -> void:
 			var b := _button(mr, "small")
 			b.custom_minimum_size = Vector2(230, 44)
 			var is_mut := bool(units[o].get("mutation", false))
-			b.text = ("%s · %s" % [Data.t("merge.mutTag"), Data.t("unit.%s.name" % o)]) if is_mut else Data.t("unit.%s.name" % o)
-			b.tooltip_text = Data.t("unit.%s.skillDesc" % o)
+			b.text = ("%s · %s" % [Data.t("merge.mutTag"), _merge_name(o)]) if is_mut else _merge_name(o)
+			b.tooltip_text = "" if run.unseen(o) else Data.t("unit.%s.skillDesc" % o)
 			if o == str(p["type"]):
 				for st: String in ["normal", "hover", "pressed"]:
 					b.add_theme_stylebox_override(st, T.box(T.GOLD, T.GOLD_BRIGHT))
@@ -1985,9 +1994,9 @@ func _refresh_merge() -> void:
 				_sfx.play("click")
 				_refresh_merge())
 			btn_merge_pips.append(b)
-		_label(_merge_col, Data.t("unit.%s.skill" % p["type"]) + " · " + Data.t("unit.%s.skillDesc" % p["type"]), T.FONT_BODY, 13, T.BONE_DIM)
+		_label(_merge_col, Data.t("merge.unseen") if run.unseen(p["type"]) else Data.t("unit.%s.skill" % p["type"]) + " · " + Data.t("unit.%s.skillDesc" % p["type"]), T.FONT_BODY, 13, T.BONE_DIM)
 	elif bool(units[p["type"]].get("hybrid", false)):  # 혼혈 조합식(데블고블린: 서로 다른 계통 중급 2체 → 상급)
-		_label(_merge_col, Data.t("merge.hybrid", {"name": Data.t("unit.%s.name" % p["type"])}) + " · " + Data.t("unit.%s.skillDesc" % p["type"]), T.FONT_BODY, 13, T.GOLD_BRIGHT)
+		_label(_merge_col, Data.t("merge.hybrid", {"name": _merge_name(p["type"])}) + " · " + (Data.t("merge.unseen") if run.unseen(p["type"]) else Data.t("unit.%s.skillDesc" % p["type"])), T.FONT_BODY, 13, T.GOLD_BRIGHT)
 	var slots: Array = Data.balance()["merge"]["pipSlots"]
 	var before_int := maxi(ua["intel"], ub["intel"])
 	var sub := Data.t("merge.slots", {"a": int(slots[int(units[ua["type"]]["tier"])]), "b": p["slots"]}) + " · " + Data.t("merge.intel", {"a": before_int, "b": "%d %s" % [p["intel"], Data.t("intel.%d" % Battle.band_of(p["intel"]))]})

@@ -32,11 +32,15 @@ class Pic:
 	var kind := ""
 	var enemy := false
 	var dim := false
+	var sil := false  # 아직 못 써 본 유닛·72악마: 실루엣만
 
 	func _draw() -> void:
 		var named := Run.is_named(kind) if Data.balance()["units"].has(kind) else false
 		draw_style_box(T.box(Color(T.INK, 0.9), T.BLOOD if enemy else (T.GOLD_BRIGHT if named else T.STONE_2), 2 if named else 1), Rect2(Vector2.ZERO, size))
-		Art.draw_portrait(self, kind, Rect2(Vector2(8, 8), size - Vector2(16, 16)), enemy, Color(1, 1, 1, 0.35) if dim else Color.WHITE, enemy)
+		if sil:
+			Art.draw_silhouette(self, kind, Rect2(Vector2(8, 8), size - Vector2(16, 16)), enemy, enemy)
+		else:
+			Art.draw_portrait(self, kind, Rect2(Vector2(8, 8), size - Vector2(16, 16)), enemy, Color(1, 1, 1, 0.35) if dim else Color.WHITE, enemy)
 
 
 ## 주사위 눈 한 면(카드 귀퉁이).
@@ -521,6 +525,7 @@ func _build_contract(run) -> void:
 		var pic := Pic.new()
 		pic.kind = id
 		pic.dim = st["locked"]
+		pic.sil = run.unseen(id)
 		pic.position = Vector2(10, 10)
 		pic.size = Vector2(176, 108 + dy)
 		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -553,6 +558,7 @@ func _build_demon_panel(run, id: String) -> void:
 	var pic := Pic.new()
 	pic.kind = id
 	pic.dim = st["locked"]
+	pic.sil = run.unseen(id)
 	pic.position = Vector2(14, 14)
 	pic.size = Vector2(180, 186)
 	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
