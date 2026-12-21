@@ -45,8 +45,9 @@ func _ready() -> void:
 	_btn(row, "▶", func() -> void: _go(1))
 	var modes := HBoxContainer.new()
 	col.add_child(modes)
-	for m: String in ["enemy", "terrain", "erase"]:
-		_mode_btns[m] = _btn(modes, Data.t("editor.mode." + m), func() -> void: set_mode(m))
+	var names := {"enemy": Data.t("editor.mode.enemy"), "terrain": Data.t("editor.mode.terrain"), "erase": Data.t("editor.mode.erase")}
+	for m: String in names:
+		_mode_btns[m] = _btn(modes, names[m], func() -> void: set_mode(m))
 	_pick = OptionButton.new()
 	_pick.add_theme_font_override("font", T.FONT_BODY)
 	_pick.add_theme_font_size_override("font_size", 12)
