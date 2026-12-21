@@ -7,6 +7,7 @@ extends Node2D
 const Art := preload("res://src/ui/art.gd")
 const UNIT_SHADER := preload("res://src/ui/shaders/unit.gdshader")
 const SHADOW_SHADER := preload("res://src/ui/shaders/shadow.gdshader")
+const T := preload("res://src/ui/tokens.gd")
 
 var kind := ""
 var team := -1          # 0 아군, 1 적, -1 구경꾼
@@ -23,6 +24,8 @@ var _body: Node2D
 var _sprite: Sprite2D
 var _shadow: Sprite2D
 var _shadow_mat: ShaderMaterial
+var _foot: Sprite2D  # 아군 발밑 빛(영상 기술 8)
+static var _foot_tex: Texture2D
 var _art_face := 1.0
 var _scale := 1.0
 var _phase := 0.0
@@ -75,6 +78,14 @@ func setup(unit_kind: String, unit_team: int) -> void:
 	var pad: float = info["pad"]
 	_net_h = th - pad * 2.0
 	_scale = height / _net_h
+
+	if team == 0 and not is_static:
+		_foot = Sprite2D.new()
+		_foot.texture = _foot_texture()
+		var fm := CanvasItemMaterial.new()
+		fm.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+		_foot.material = fm
+		add_child(_foot)
 
 	_shadow = Sprite2D.new()
 	_shadow.texture = t
@@ -132,6 +143,7 @@ func setup(unit_kind: String, unit_team: int) -> void:
 		mat.set_shader_parameter("rim_col", Color(1.0, 0.25, 0.18, 0.2))
 	elif team == 0:
 		mat.set_shader_parameter("rim_col", Color(1.0, 0.84, 0.5, 0.14))
+		mat.set_shader_parameter("sat", T.ALLY_SAT)
 	_sprite.material = mat
 	_body.add_child(_sprite)
 	_apply(0.0)
@@ -326,3 +338,26 @@ func _apply(lift: float) -> void:
 	_shadow.skew = -0.5 * flip
 	_shadow.position = Vector2(lift * 0.25, 1.0)
 	_shadow_mat.set_shader_parameter("strength", 0.46 * (1.0 - _dissolve) * _alpha * shrink)
+	if _foot != null:
+		# 발밑에 납작한 빛 웅덩이. 숨쉬기에 맞춰 아주 조금 커졌다 작아진다
+		var w := height * 0.0105 * (1.0 + 0.04 * sin(_phase + float(Time.get_ticks_msec()) * 0.0018))
+		_foot.scale = Vector2(w, w * 0.36)
+		_foot.position = Vector2(0, -1.0)
+		_foot.modulate = Color(T.ALLY_FOOT, T.ALLY_FOOT.a * (1.0 - _dissolve) * _alpha * shrink)
+
+
+## 발밑 빛 무늬(가운데가 밝고 가장자리로 사라지는 원, 64px). 모든 아군이 나눠 쓴다.
+static func _foot_texture() -> Texture2D:
+	if _foot_tex == null:
+		var g := Gradient.new()
+		g.offsets = PackedFloat32Array([0.0, 0.45, 1.0])
+		g.colors = PackedColorArray([Color(1, 1, 1, 1), Color(1, 1, 1, 0.45), Color(1, 1, 1, 0)])
+		var gt := GradientTexture2D.new()
+		gt.gradient = g
+		gt.width = 64
+		gt.height = 64
+		gt.fill = GradientTexture2D.FILL_RADIAL
+		gt.fill_from = Vector2(0.5, 0.5)
+		gt.fill_to = Vector2(1.0, 0.5)
+		_foot_tex = gt
+	return _foot_tex

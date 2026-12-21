@@ -11,6 +11,9 @@ const GOLD := Color("c8a25a")          # 강조, 아군 테두리
 const GOLD_BRIGHT := Color("ecd08f")   # 올림 상태, 스킬
 const BLOOD := Color("a43a2c")         # 적
 const BLOOD_BRIGHT := Color("d9604c")  # 적 강조, 피해 숫자
+# 아군 구분(영상 기술 8: 플레이어 쪽은 채도를 조금 올리고 발밑에 옅은 빛. 적은 원래 색 그대로)
+const ALLY_SAT := 1.2                   # 아군 그림 채도 배율
+const ALLY_FOOT := Color(1.0, 0.78, 0.42, 0.42)  # 아군 발밑 빛(더하기 섞기, 알파 = 세기)
 
 ## 역할 묶음 색(딜 순위 막대·역할 표시): 앞줄(탱커·브루저) 파랑, 딜러(암살자·평타·스킬 원딜) 주황, 지원 보라.
 const ROLE_FRONT := Color("6f9fd8")

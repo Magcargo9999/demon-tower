@@ -11,6 +11,7 @@ const Pips := preload("res://src/logic/pips.gd")
 const Yacht := preload("res://src/logic/yacht.gd")
 const Gear := preload("res://src/logic/gear.gd")
 const Cards := preload("res://src/logic/cards.gd")
+const Levels := preload("res://src/logic/levels.gd")
 
 var seed_value: int
 var floor_no := 1
@@ -88,8 +89,9 @@ func _init(run_seed: int, run_setup: Dictionary = {}) -> void:
 
 ## 층의 적과 지형을 뽑고, 막힌 칸에 선 유닛·설치물을 비킨다.
 func _roll_floor() -> void:
-	enemies = Battle.roll_enemies(_floor_seed(), floor_no)
-	terrain = Battle.terrain_of(_floor_seed(), floor_no)
+	# 층 편집기로 손으로 짠 층이면 그걸로 바꾼다(src/logic/levels.gd).
+	enemies = Levels.enemies(floor_no, Battle.roll_enemies(_floor_seed(), floor_no))
+	terrain = Levels.terrain(floor_no, Battle.terrain_of(_floor_seed(), floor_no))
 	var blocked := Battle.Terrain.blocked_cells(terrain)
 	for u in roster:
 		if int(u["c"]) >= 0 and blocked.has(Vector2i(int(u["c"]), int(u["r"]))):
@@ -1252,6 +1254,17 @@ func unlocked_types(tier: int) -> Array:
 	if ok.is_empty():
 		ok = pool.filter(func(t: String) -> bool: return str(Data.balance()["units"][t].get("line", "")) in ["goblin", "skeleton", "devil"])
 	return ok if not ok.is_empty() else pool
+
+
+## 아직 한 번도 써 보지 못한 유닛·72악마(마도서에 없음, 이번 런에서도 아직 못 만듦). 화면에서 실루엣으로만 보인다.
+## 금지(마도서에 있지만 이번 런에서 뺀 것)는 이미 본 것이라 실루엣이 아니다.
+func unseen(type: String) -> bool:
+	if (meta_stats.get("made", []) as Array).has(type):
+		return false
+	for k in setup.get("locked", []):
+		if meta_key(str(k)) == type:
+			return true
+	return false
 
 
 static func meta_key(k: String) -> String:
