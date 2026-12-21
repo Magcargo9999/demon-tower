@@ -21,6 +21,7 @@ uniform vec4 rim_col : source_color = vec4(0.0);
 uniform float outline = 0.0;
 uniform vec4 outline_col : source_color = vec4(1.0, 0.85, 0.5, 1.0);
 uniform float fade = 1.0;
+uniform float sat = 1.0;               // 채도 배율(아군은 조금 올린다)
 
 uniform float lit = 1.0;
 uniform vec3 ambient = vec3(0.84, 0.83, 0.90);
@@ -124,6 +125,10 @@ void fragment() {
 	col += (vec3(1.0) - col) * clamp(over * 0.22, 0.0, 0.3) * lit;
 	float rim = pow(1.0 - nrm.z, 2.0);
 	col += rim_col.rgb * rim * rim_col.a * lit;
+	if (sat != 1.0) {
+		float lum = dot(col, vec3(0.299, 0.587, 0.114));
+		col = clamp(mix(vec3(lum), col, sat), 0.0, 1.0);
+	}
 	col = mix(col, flash_col.rgb, flash);
 	float a = c.a;
 	if (dissolve > 0.001) {

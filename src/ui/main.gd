@@ -18,6 +18,7 @@ const PrepTabs := preload("res://src/ui/prep_tabs.gd")
 const UnitView := preload("res://src/ui/unit_view.gd")
 const Inventory := preload("res://src/ui/inventory.gd")
 const CardDraw := preload("res://src/ui/card_draw.gd")
+const FloorEditor := preload("res://src/ui/floor_editor.gd")
 const VipTable := preload("res://src/meta/vip_table.tscn")
 const MetaSave := preload("res://src/meta/meta_save.gd")
 const CardBook := preload("res://src/meta/card3d.gd")
@@ -164,6 +165,7 @@ var _game: Control
 var _result: Control
 var _debug: PanelContainer
 var _debug_state: Label
+var _editor: PanelContainer  # 층 편집기(디버그 판에서 연다)
 var _strip: Control
 var _info: Panel
 var _score: Control
@@ -677,6 +679,9 @@ func _build_game() -> void:
 	btn_result = _button(col, "primary")
 	btn_result.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	btn_result.pressed.connect(func() -> void:
+		if _result.modulate.a < 0.99:  # 창이 떠오르는 중: 다 뜨면 누른다(행동 버퍼, 안 보이는 버튼을 실수로 누르지 않게)
+			_buffer(_try_result)
+			return
 		_sfx.play("click")
 		if run.phase in ["won", "lost"]:
 			_got_unit = ""
@@ -1062,6 +1067,26 @@ func _build_debug() -> void:
 	var note := _label(col, Data.t("debug.note"), T.FONT_BODY, 12, T.BONE_DIM)
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.custom_minimum_size.x = 208
+	var open_editor := _button(col, "small")
+	open_editor.text = Data.t("editor.open")
+	open_editor.pressed.connect(func() -> void: toggle_editor())
+	_editor = FloorEditor.new()
+	_editor.host = self
+	_editor.position = Vector2(1028, 124)  # 오른쪽 벽 앞(전장·디버그 판을 가리지 않게)
+	_editor.visible = false
+	_editor.changed.connect(func() -> void:
+		_refresh()
+		_arena.queue_redraw())
+	add_child(_editor)
+
+
+## 층 편집기 여닫기(정비 중에만).
+func toggle_editor(on: Variant = null) -> void:
+	var want: bool = (not _editor.visible) if on == null else bool(on)
+	_editor.visible = want and run != null and run.phase == "deploy"
+	if _editor.visible:
+		_drop_drag()
+		_editor.refresh()
 
 
 func _debug_slider(col: VBoxContainer, key: String, lo: float, hi: float, step: float, value: float, apply: Callable) -> void:
@@ -1247,6 +1272,8 @@ func _battle_track() -> String:
 ## 단계가 바뀔 때마다 화면 글자와 버튼 상태를 맞춘다.
 func _refresh() -> void:
 	var deploy := run.phase == "deploy"
+	if _editor.visible and not deploy:
+		_editor.visible = false
 	var r: Dictionary = Data.balance()["run"]
 	_floor.text = Data.t("hud.floor", {"n": run.floor_no})
 	var per := int(r["floorsPerMap"])
@@ -1575,6 +1602,9 @@ func _build_yacht() -> void:
 	btn_roll = _button(_yl, "primary", Vector2(330, 236))
 	btn_roll.custom_minimum_size = Vector2(300, 60)
 	btn_roll.pressed.connect(func() -> void:
+		if _dice3d.is_rolling():  # 아직 구르는 중: 다 멈추면 굴린다(행동 버퍼)
+			_buffer(_try_roll)
+			return
 		var held_before: Array = run.yacht.held.duplicate() if run != null and run.yacht != null else []
 		if run.yacht_roll():
 			_sfx.play("roll")
@@ -2112,6 +2142,8 @@ func _drop_drag() -> void:
 func _on_arena_input(event: InputEvent) -> void:
 	if run == null or run.phase != "deploy":
 		return
+	if _editor.visible and _editor.handle(event):
+		return
 	if not run.map_intro.is_empty() and event is InputEventMouseButton and event.pressed:
 		run.map_intro = {}  # 새 맵 소개 띠는 아무 곳이나 누르면 접힌다
 		_refresh()
@@ -2234,6 +2266,95 @@ func _crown_input(event: InputEvent) -> bool:
 	return false
 
 
+# ---------------------------------------------------------------- 행동 버퍼(영상 기술 1)
+# 받을 수 없는 순간(주사위가 구르는 중, 결과 창이 떠오르는 중, 전투 마지막 순간)에 누른 것을
+# 버리지 않고 기억했다가 받을 수 있게 되는 순간 실행한다. 셀레스트의 입력 버퍼와 같은 생각.
+# 끝이 정해진 연출이 끝나기를 기다리는 동안은 계속 기억하고, 그 밖에는 BUFFER_MAX초 지나면 버린다.
+# 스페이스·엔터 = 지금 화면의 주 행동(전투 시작 · 결과 다음 · 굴리기/받기 · 팩 다음 장).
+const BUFFER_MAX := 1.0
+var _buf_t := -1.0  # 남은 기억 시간(<0이면 기억한 것 없음)
+var _buf_act: Callable
+
+
+## 지금 받을 수 있으면 바로 하고, 아니면 기억해 둔다. act는 실행했으면 true를 돌려준다.
+func _buffer(act: Callable) -> void:
+	if act.call():
+		_buf_t = -1.0
+		return
+	_buf_act = act
+	_buf_t = BUFFER_MAX
+
+
+func _tick_buffer(delta: float) -> void:
+	if _buf_t < 0.0:
+		return
+	if not _busy():  # 끝이 정해진 연출(구르기·창 떠오르기) 동안은 기억 시간이 줄지 않는다
+		_buf_t -= delta
+	if _buf_act.call() or _buf_t < 0.0:
+		_buf_t = -1.0
+
+
+func _busy() -> bool:
+	return _dice3d.is_rolling() or (_result.visible and _result.modulate.a < 0.99)
+
+
+func _ready_btn(b: Button) -> bool:
+	return b != null and b.is_visible_in_tree() and not b.disabled
+
+
+func _try_roll() -> bool:
+	if _dice3d.is_rolling() or not _ready_btn(btn_roll):
+		return false
+	btn_roll.pressed.emit()
+	return true
+
+
+func _try_result() -> bool:
+	if _result.modulate.a < 0.99 or not _ready_btn(btn_result):
+		return false
+	btn_result.pressed.emit()
+	return true
+
+
+## 지금 화면의 주 행동 버튼(없으면 null).
+func _primary() -> Button:
+	if run == null or not _game.visible or _merge.visible:
+		return null
+	if _inv.btn_reveal_next.is_visible_in_tree():
+		return _inv.btn_reveal_next
+	if _inv.btn_reveal_close.is_visible_in_tree():
+		return _inv.btn_reveal_close
+	if _result.visible:
+		return btn_result
+	if run.phase == "yacht":
+		return btn_roll if run.yacht.can_roll() else btn_take
+	if run.phase == "deploy":
+		return btn_fight
+	return null
+
+
+func _try_primary() -> bool:
+	var b := _primary()
+	if b == btn_roll:
+		return _try_roll()
+	if b == btn_result:
+		return _try_result()
+	if b == btn_take and _dice3d.is_rolling():
+		return false
+	if not _ready_btn(b):
+		return false
+	b.pressed.emit()
+	return true
+
+
+func _input(event: InputEvent) -> void:
+	# 스페이스·엔터는 포커스 잡힌 버튼보다 먼저 주 행동으로 받는다(마지막에 누른 탭이 다시 눌리지 않게).
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER]:
+		if run != null and _game.visible and not (_editor != null and _editor.visible):
+			_buffer(_try_primary)
+			get_viewport().set_input_as_handled()
+
+
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not (event is InputEventKey and event.pressed and not event.echo):
 		return
@@ -2257,6 +2378,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 func _process(delta: float) -> void:
 	_tick_rings(delta)
+	_tick_buffer(delta)
 	if run == null:
 		return
 	if run.phase == "battle" and not paused:
