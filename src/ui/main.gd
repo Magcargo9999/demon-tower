@@ -1465,6 +1465,7 @@ func _refresh() -> void:
 		btn_result.text = Data.t("result.toYacht") if kind in ["wipe", "win", "lose"] else Data.t("result.%s.btn" % kind)
 		_build_choices()
 		btn_result.disabled = run.can_take() and _choice < 0
+		_fit_result_panel()
 		_rays.burst(1.0 if kind in ["wipe", "clear"] else (0.5 if kind == "win" else 0.0), T.GOLD_BRIGHT)
 		if not _result_was:
 			# 창이 툭 튀어나온다
@@ -1525,6 +1526,17 @@ func _update_battle_hud() -> void:
 
 
 ## 결과 창의 전리품(이겼을 때만 카드 3장 중 1). 하나를 눌러 고른 뒤 아래 버튼으로 확정한다. 안 고르면 넘기기(골드).
+## 결과 창 크기는 줄 수·전리품 카드에 따라 바뀐다. 아래 버튼이 화면 밖으로 넘치지 않게 내용에 맞춰 가운데로 옮긴다.
+func _fit_result_panel() -> void:
+	_result_panel.size = Vector2(480, 0)
+	var m := _result_panel.get_combined_minimum_size()
+	var w := maxf(m.x, 480.0)
+	var h := maxf(m.y, 460.0)
+	_result_panel.size = Vector2(w, h)
+	_result_panel.position = Vector2(roundf((1280.0 - w) * 0.5), clampf(roundf((720.0 - h) * 0.5), 8.0, 96.0))
+	_result_panel.pivot_offset = _result_panel.size * 0.5
+
+
 func _build_choices() -> void:
 	_clear(_choice_row)
 	btn_choices.clear()

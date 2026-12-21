@@ -376,35 +376,21 @@ func _yacht(first: bool) -> void:
 
 var _ritual_done := false
 
-## 계승 의식: 가진 것 둘을 칸에 올리고, 살 수 있는 퍽이 있으면 사고, 마친다. 그 뒤 새 맵 띠와 이어하기를 본다.
+## 유물 의식(막 끝): 무작위 유닛 하나와 유물 하나를 보여 주고, 마치면 새 막 띠와 이어하기를 본다.
 func _ritual() -> void:
 	var rt = _main._ritual
-	_expect(rt.visible, "보스 요트 뒤에 계승 의식 화면이 안 뜸")
-	# 디버그 패널(960 검증에서 켬)이 계승 의식의 가진 것 칸을 가려서, 의식 동안은 접는다
+	_expect(rt.visible, "보스 요트 뒤에 유물 의식 화면이 안 뜸")
+	# 디버그 패널(960 검증에서 켬)이 의식 화면을 가려서, 의식 동안은 접는다
 	var dbg: bool = _main.debug_on
 	_main.debug_on = false
 	_main._debug.visible = false
 	await _frames(3)
 	await _shot("6-계승의식")
-	var kept0: int = _main.run.keep.size()
-	await _click_button(rt.btn_items[0])
-	_expect(_main.run.keep.size() == kept0 + 1, "가진 것을 눌러도 계승 칸에 안 올라감")
-	if rt.btn_items.size() > 1:
-		await _click_button(rt.btn_items[1])
-	await _shot("6a-계승-데려갈것")
-	await _click_button(rt.btn_next)
-	_expect(rt.step == 2, "다음을 눌러도 둘째 단계로 안 감")  # 퍽은 이제 카드팩에서(간부 금고 팩)
-	for b: Button in rt.btn_perks:
-		if not b.disabled:
-			var g: int = _main.run.gold
-			await _click_button(b)
-			_expect(_main.run.gold < g, "퍽 사기 버튼이 눌리지 않음")
-			break
-	await _shot("6b-계승-고름")
+	_expect(not rt.btn_finish.disabled, "의식 마치기 버튼이 잠겨 있음")
+	var relics0: int = _main.run.relics.size()
+	var had_relic: bool = _main.run.relic_offer != ""
 	await _click_button(rt.btn_finish)
-	if _main.state()["phase"] == "ritual":  # 빈 칸이 있으면 한 번 묻는다
-		await _shot("6c-계승-빈칸확인")
-		await _click_button(rt.btn_finish)
+	_expect(_main.run.relics.size() == relics0 + (1 if had_relic else 0), "의식을 마쳐도 유물이 안 들어옴")
 	_expect(_main.state()["phase"] == "deploy" and rt.banner.visible, "의식을 마쳐도 새 맵 정비와 소개 띠가 안 뜸")
 	_expect(FileAccess.file_exists(_main.save_path), "새 맵에서 저장되지 않음")
 	await _frames(3)
