@@ -9,6 +9,7 @@ extends Control
 
 signal climb(setup: Dictionary)
 
+const UI := preload("res://src/ui/tokens.gd")  # 글꼴·색 (tokens.gd)
 const Card3D := preload("res://src/meta/card3d.gd")
 const Book3D := preload("res://src/meta/book3d.gd")
 const Fx := preload("res://src/ui/fx.gd")
@@ -388,7 +389,7 @@ func _build_props() -> void:
 	_label3d("VIP", 48, 0.006, Color(0.86, 0.68, 0.38), Vector3(6.4, 0.02, -2.35))
 	_chip_label = Label3D.new()
 	_chip_label.text = str(MetaSave.chips())
-	_chip_label.font = load("res://assets/fonts/Cinzel.ttf")
+	_chip_label.font = UI.FONT_NUM
 	_chip_label.font_size = 96
 	_chip_label.pixel_size = 0.006
 	_chip_label.modulate = Color(0.95, 0.78, 0.42)
@@ -401,7 +402,7 @@ func _build_props() -> void:
 func _label3d(txt: String, fs: int, px: float, col: Color, pos: Vector3, roman: bool = true) -> Label3D:
 	var l := Label3D.new()
 	l.text = txt
-	l.font = load("res://assets/fonts/Cinzel.ttf") if roman else load("res://assets/fonts/NanumMyeongjo-Bold.ttf")
+	l.font = UI.FONT_NUM if roman else UI.FONT_TITLE
 	l.font_size = fs
 	l.pixel_size = px
 	l.modulate = col
@@ -457,7 +458,7 @@ func _refresh_table() -> void:
 # ------------------------------------------------------------------ 겉 층(픽셀 FX·글·후처리)
 func _label(fs: int, col: Color, bold: bool = true) -> Label:
 	var l := Label.new()
-	l.add_theme_font_override("font", load("res://assets/fonts/NanumMyeongjo-Bold.ttf" if bold else "res://assets/fonts/NanumGothic-Regular.ttf"))
+	l.add_theme_font_override("font", UI.FONT_TITLE if bold else UI.FONT_BODY)
 	l.add_theme_font_size_override("font_size", fs)
 	l.add_theme_color_override("font_color", col)
 	l.add_theme_color_override("font_outline_color", Color(0.04, 0.02, 0.02, 0.9))
@@ -1023,7 +1024,7 @@ func open_vault() -> void:
 		e.rotation.x = PI / 2
 		var lb := Label3D.new()
 		lb.text = "%d" % MetaSave.price(suit)
-		lb.font = load("res://assets/fonts/Cinzel.ttf")
+		lb.font = UI.FONT_NUM
 		lb.font_size = 96
 		lb.pixel_size = 0.006
 		lb.modulate = Color(1.0, 0.84, 0.5)
@@ -1033,7 +1034,7 @@ func open_vault() -> void:
 		n.add_child(lb)
 		var nm := Label3D.new()
 		nm.text = MetaSave.rules()["envelope"]["label"][suit]
-		nm.font = load("res://assets/fonts/NanumMyeongjo-Bold.ttf")
+		nm.font = UI.FONT_TITLE
 		nm.font_size = 56
 		nm.pixel_size = 0.005
 		nm.modulate = Color(0.9, 0.82, 0.66)
@@ -1233,7 +1234,7 @@ func _receipt_line(left: String, right: String, y: float, total: bool = false) -
 	for side in 2:
 		var l := Label3D.new()
 		l.text = left if side == 0 else right
-		l.font = load("res://assets/fonts/NanumMyeongjo-Bold.ttf") if side == 0 else load("res://assets/fonts/Cinzel.ttf")
+		l.font = UI.FONT_TITLE if side == 0 else UI.FONT_NUM
 		l.font_size = 64 if total else 46
 		l.pixel_size = 0.0042
 		l.modulate = Color(0.92, 0.84, 0.7) if side == 0 else Color(1.0, 0.82, 0.45)
