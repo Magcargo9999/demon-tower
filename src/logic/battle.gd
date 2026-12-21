@@ -106,6 +106,8 @@ class Unit:
 	var mark_t := 0.0  # 사냥 표식 남은 초
 	var mark_amp := 0.0
 	var first_stun := 0.0  # 돌격(엘리고스·돌격 깃창): 첫 충돌 기절
+	var repay_t := 0.0  # 안드로말리우스 되갚기: 이 유닛이 다시 되갚아 받을 수 있을 때까지 남은 초
+	var cc_count := 0  # 이 유닛이 상대를 기절·속박시킨 횟수(뱀의 심판 대상 고르기)
 	var hits_n := 0  # 평타 횟수(연타 장갑)
 	var tick_a := 0.0  # 주기 효과 타이머(말파스 보호막, 성채 방패)
 	var epic := false
@@ -802,7 +804,7 @@ func _bellboy(dt: float, bd: Dictionary) -> void:
 				events.append({"type": "closing", "id": boss_id, "n": live.size()})
 				for a in units:
 					if a.alive and a.team == 0:
-						_stun(a, float(bd["stunSec"]) * live.size())
+						_stun(a, float(bd["stunSec"]) * live.size(), units[boss_id])
 				for bell in live:
 					_guests(bell, int(bd["guestsPerBell"]), bd)
 
@@ -821,7 +823,7 @@ func _resolve_warn(w: Dictionary, bd: Dictionary) -> void:
 		var r := int(floorf(a.y))
 		for cell: Array in w["cells"]:
 			if int(cell[0]) == c and int(cell[1]) == r:
-				_stun(a, float(bd["stunSec"]))
+				_stun(a, float(bd["stunSec"]), units[boss_id])
 				break
 
 
@@ -1449,6 +1451,25 @@ func _stun(t: Unit, sec: float, src: Unit = null) -> void:
 	if t.alive and sec > 0.0 and t.float_t <= 0.0:
 		t.stun = maxf(t.stun, sec)
 		events.append({"type": "stun", "id": t.id, "sec": sec})
+		if src != null:
+			src.cc_count += 1
+			_repay(t, sec, src, "stun")
+
+
+## 안드로말리우스 엔진(되갚기): 기절·속박을 당한 쪽 편에 안드로말리우스가 살아 있으면 건 적에게 같은 시간만큼 되돌린다.
+## 당한 유닛마다 engine.every초에 한 번. 되돌린 것은 다시 되돌아오지 않는다(src 없이 건다).
+func _repay(t: Unit, sec: float, src: Unit, cc: String) -> void:
+	if src == null or src == t or not src.alive or src.team == t.team or src.structure or t.repay_t > 0.0:
+		return
+	var an := _alive_engine(t.team, "repay")
+	if an == null:
+		return
+	t.repay_t = float(an.engine["every"])
+	if cc == "root":
+		src.rooted = maxf(src.rooted, sec)
+	elif src.float_t <= 0.0:
+		src.stun = maxf(src.stun, sec)
+	events.append({"type": "repay", "id": src.id, "from": t.id, "by": an.id, "cc": cc, "sec": sec})
 
 
 ## 스킬 한 방의 피해(눈 6 파멸 반영).
@@ -1624,6 +1645,8 @@ func _cast(u: Unit, t: Unit) -> void:
 				if e.alive and e.team != u.team and not e.structure and _dist(u, e) <= float(sk.get("radius", 1.5)):
 					e.rooted = maxf(e.rooted, sec)
 					events.append({"type": "root", "id": e.id, "sec": sec})
+					u.cc_count += 1
+					_repay(e, sec, u, "root")
 					_deal(u, e, _skill_dmg(u), true, "hit" if e == t else "splash")
 		"taunt":
 			_taunt(u)
@@ -1802,10 +1825,23 @@ func _try_ult(u: Unit) -> void:
 		"volley", "decree":
 			hit = foes
 			go = foes.size() >= int(ul["enemies"]) or (force and not foes.is_empty())
+		"coil":  # 뱀의 심판: 아군을 가장 많이 묶은 적, 없으면 공격이 가장 센 적
+			var pick: Unit = null
+			for e in foes:
+				if e.structure:
+					continue
+				if pick == null or e.cc_count > pick.cc_count or (e.cc_count == pick.cc_count and e.atk > pick.atk):
+					pick = e
+			if pick != null:
+				hit.append(pick)
+			go = pick != null and (float(u.hp) / u.max_hp < float(ul["when"]) or pick.cc_count >= int(ul["cc"]) or force)
 	if not go:
 		return
 	u.ult_used = true
-	events.append({"type": "ult", "id": u.id, "kind": str(ul["kind"])})
+	var ev := {"type": "ult", "id": u.id, "kind": str(ul["kind"])}
+	if str(ul["kind"]) == "coil":
+		ev["to"] = hit[0].id
+	events.append(ev)
 	match str(ul["kind"]):
 		"heal":
 			for a in friends:
@@ -1832,6 +1868,13 @@ func _try_ult(u: Unit) -> void:
 			for a in friends:
 				a.haste = float(ul["sec"])
 				a.haste_add = float(ul["haste"])
+		"coil":
+			for e in hit:
+				e.rooted = maxf(e.rooted, float(ul["root"]))
+				events.append({"type": "root", "id": e.id, "sec": float(ul["root"])})
+				e.mark_t = maxf(e.mark_t, float(ul["root"]))
+				e.mark_amp = maxf(e.mark_amp, float(ul["amp"]))
+				_deal(u, e, u.atk * float(ul["mult"]), true, "splash")
 
 
 ## 한 틱 진행한다.
@@ -1915,6 +1958,8 @@ func step() -> void:
 			u.spawn_safe -= dt
 		if u.res_down > 0.0:
 			u.res_down -= dt
+		if u.repay_t > 0.0:
+			u.repay_t -= dt
 		if u.mark_t > 0.0:
 			u.mark_t -= dt
 			if u.mark_t <= 0.0:

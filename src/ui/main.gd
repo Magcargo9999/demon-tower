@@ -2941,6 +2941,9 @@ func _battle_fx(e: Dictionary) -> void:
 			_sfx.play("taunt")
 		"root":
 			_arena._text(_arena._unit_screen(bt.units[e["id"]]) - Vector2(0, 80), Data.t("fx.root"), T.BONE, 13)
+		"repay":
+			_arena._text(_arena._unit_screen(bt.units[e["id"]]) - Vector2(0, 104), Data.t("fx.repay"), T.GOLD_BRIGHT, 17, 0.9, true)
+			_sfx.play("stun")
 		"blast":
 			_arena._text(_arena._unit_screen(bt.units[e["id"]]) - Vector2(0, 60), Data.t("fx.blast"), Color(1.0, 0.55, 0.2), 18, 0.9, true)
 			_arena.shake(0.2)

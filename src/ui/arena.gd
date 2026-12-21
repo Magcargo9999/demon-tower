@@ -1075,8 +1075,23 @@ func _effect_event(e: Dictionary, battle: Battle) -> void:
 			var p := _unit_screen(u)
 			_spawn_fx("poof", p - Vector2(0, 6), 1.8)
 			_trails.append({"a": p, "b": to_screen(u.dodge_to.x, u.dodge_to.y), "team": u.team, "t": 0.0, "life": 0.3})
+		"repay":  # 안드로말리우스 되갚기: 당한 아군 → 건 적으로 금빛 줄, 적 발밑 고리와 번쩍임
+			var from: Battle.Unit = battle.units[int(e["from"])]
+			var p := _unit_screen(u)
+			_links.append({"a": _unit_screen(from) - Vector2(0, 50), "b": p - Vector2(0, 50), "col": T.GOLD_BRIGHT, "t": 0.0, "life": 0.55, "w": 5.0})
+			_ring(p - Vector2(0, 4), T.GOLD_BRIGHT, 2, 52.0 * vs)
+			_light(p - Vector2(0, 40), T.GOLD_BRIGHT, 0.4, 160.0)
+			if v != null:
+				_spawn_fx("spark_ally", p - Vector2(0, v.top() - 6.0), 2.6)
+				v.hurt(p + Vector2(-30.0 if u.team == 1 else 30.0, 0), true, 1.2)
 		"ult":
 			_ult_fx(u, str(e["kind"]), battle)
+			if e.has("to"):  # 뱀의 심판: 시전자에서 대상까지 굵은 줄, 대상 발밑 겹고리
+				var tu: Battle.Unit = battle.units[int(e["to"])]
+				var q := _unit_screen(tu)
+				_links.append({"a": _unit_screen(u) - Vector2(0, 60), "b": q - Vector2(0, 40), "col": Color(0.45, 0.85, 0.5), "t": 0.0, "life": 0.9, "w": 9.0})
+				_ring(q - Vector2(0, 4), Color(0.45, 0.85, 0.5), 3, 70.0 * vs)
+				_spawn_fx("poof", q - Vector2(0, 6), 3.0)
 
 
 ## 퍼지는 고리 n겹(소리·충격파). 지름은 r까지.
