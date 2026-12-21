@@ -2,13 +2,13 @@
 
 importer="font_data_dynamic"
 type="FontFile"
-uid="uid://or3tv4pduhno"
-path="res://.godot/imported/NanumGothic-Bold.ttf-208b641adfd960885f5cba21ccd56c58.fontdata"
+uid="uid://ccffo385a4clc"
+path="res://.godot/imported/NotoSansSymbols2-Regular.ttf-7788f1b789d60481fa956b02b4581693.fontdata"
 
 [deps]
 
-source_file="res://assets/fonts/NanumGothic-Bold.ttf"
-dest_files=["res://.godot/imported/NanumGothic-Bold.ttf-208b641adfd960885f5cba21ccd56c58.fontdata"]
+source_file="res://assets/fonts/NotoSansSymbols2-Regular.ttf"
+dest_files=["res://.godot/imported/NotoSansSymbols2-Regular.ttf-7788f1b789d60481fa956b02b4581693.fontdata"]
 
 [params]
 

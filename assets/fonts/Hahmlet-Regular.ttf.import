@@ -2,13 +2,13 @@
 
 importer="font_data_dynamic"
 type="FontFile"
-uid="uid://cfgg05yusytt0"
-path="res://.godot/imported/NanumMyeongjo-Bold.ttf-41e992c78a729dc8e31292b213f8db13.fontdata"
+uid="uid://de1ox8mm5ylh0"
+path="res://.godot/imported/Hahmlet-Regular.ttf-235edfea1127f6aee162a1b26081d0f4.fontdata"
 
 [deps]
 
-source_file="res://assets/fonts/NanumMyeongjo-Bold.ttf"
-dest_files=["res://.godot/imported/NanumMyeongjo-Bold.ttf-41e992c78a729dc8e31292b213f8db13.fontdata"]
+source_file="res://assets/fonts/Hahmlet-Regular.ttf"
+dest_files=["res://.godot/imported/Hahmlet-Regular.ttf-235edfea1127f6aee162a1b26081d0f4.fontdata"]
 
 [params]
 

@@ -5,6 +5,7 @@ extends Node3D
 ## 가진 카드만(MetaSave) 진짜 3D 카드(card3d.gd)로 꽂혀 빛을 받는다. 없는 칸은 "?".
 ## 넘어가는 동안만 바탕+카드를 합친 그림(실행 중에 만들어 둠)으로 바꾼다.
 
+const UI := preload("res://src/ui/tokens.gd")  # 글꼴·색 (tokens.gd)
 const Card3D := preload("res://src/meta/card3d.gd")
 const SHEET := preload("res://src/meta/shaders/sheet.gdshader")
 const FOIL := preload("res://src/meta/shaders/foil.gdshader")
@@ -171,7 +172,7 @@ func _build() -> void:
 		# 끝을 제비꼬리처럼 자른 느낌: 끝에 작은 금 문양 표
 		var tag := Label3D.new()
 		tag.text = RIBBONS[i][0]
-		tag.font = load("res://assets/fonts/Cinzel.ttf") if i == 3 else load("res://assets/fonts/NanumMyeongjo-Bold.ttf")
+		tag.font = UI.FONT_NUM if i == 3 else UI.FONT_TITLE
 		tag.font_size = 64
 		tag.pixel_size = 0.0032 if i == 3 else 0.004
 		tag.modulate = Color(1.0, 0.84, 0.5)
@@ -233,7 +234,7 @@ func _on_page(uv: Vector2, side: int, lift: float) -> Vector3:
 func _flat_label(txt: String, fsize: int, px: float, col: Color, pos: Vector3, roman: bool = false) -> Label3D:
 	var l := Label3D.new()
 	l.text = txt
-	l.font = load("res://assets/fonts/Cinzel.ttf") if roman else load("res://assets/fonts/NanumMyeongjo-Bold.ttf")
+	l.font = UI.FONT_NUM if roman else UI.FONT_TITLE
 	l.font_size = fsize
 	l.pixel_size = px
 	l.modulate = col
@@ -275,7 +276,7 @@ func _place_cards(id: Variant, side: int) -> Array:
 			var tag := "×%d" % n if n < int(MetaSave.rules()["gild_copies"]) else "AVR"
 			var lb := Label3D.new()
 			lb.text = tag
-			lb.font = load("res://assets/fonts/Cinzel.ttf")
+			lb.font = UI.FONT_NUM
 			lb.font_size = 72
 			lb.pixel_size = 0.006
 			lb.modulate = Color(1.0, 0.84, 0.5)
