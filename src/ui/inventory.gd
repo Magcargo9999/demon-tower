@@ -255,7 +255,88 @@ func attach_to(idx: int) -> bool:
 	return true
 
 
-# ---------------------------------------------------------------- 팩 까기 창
+# ---------------------------------------------------------------- 팩 까기 창(밀랍 개봉)
+
+## 하우스 팩 그림: 검은 봉투 + 금박 테 + 시리즈 로마 숫자 + 붉은 밀랍 봉인.
+## crack(0~1) = 밀랍이 갈라져 조각이 튐, open(0~1) = 덮개가 위로 젖혀짐. 상점 탭 카운터와 개봉 창이 같이 쓴다.
+class SealPack:
+	extends Control
+	var series := 0
+	var src := "house"
+	var crack := 0.0
+	var open := 0.0
+	var press := 0.0  # 누르고 있는 동안 밀랍이 눌림(0~1)
+	var glow := 0.0
+	var dim := false
+
+	func _draw() -> void:
+		var w := size.x
+		var h := size.y
+		var body := Rect2(Vector2(0, h * 0.18), Vector2(w, h * 0.82))
+		var gold := Color(T.GOLD, 0.45 if dim else 1.0)
+		var paper := Color("1a1214") if src != "vault" else Color("141a16")
+		if glow > 0.0:
+			for k in 3:
+				draw_style_box(T.box(Color(0, 0, 0, 0), Color(T.GOLD_BRIGHT, glow * (0.3 - k * 0.08)), 6 + k * 4), body.grow(6 + k * 6))
+		# 덮개 안쪽(열리면 보임)
+		if open > 0.0:
+			var tip := Vector2(w / 2.0, body.position.y - h * 0.18 * open)
+			draw_colored_polygon(PackedVector2Array([body.position, Vector2(body.end.x, body.position.y), tip]), Color("0e0a0b"))
+		draw_style_box(T.box(paper, gold, 2), body)
+		# 금박 안쪽 테와 모서리 장식
+		var inner := body.grow(-8)
+		draw_rect(inner, Color(gold, 0.55), false, 1.0)
+		for cx in [inner.position.x, inner.end.x]:
+			for cy in [inner.position.y, inner.end.y]:
+				draw_circle(Vector2(cx, cy), 3.0, gold)
+		# 시리즈 로마 숫자(시작 공통팩 = "◆", 간부 금고 = "Ⅹ")
+		var label := "◆" if src == "start" else ("Ⅹ" if src == "vault" else Data.roman(series + 1))
+		var fs := int(h * 0.16)
+		draw_string(T.FONT_TITLE, Vector2(0, body.end.y - h * 0.12), label, HORIZONTAL_ALIGNMENT_CENTER, w, fs, Color(T.GOLD_BRIGHT, 0.5 if dim else 0.9))
+		# 덮개(닫힘: 아래로 접힌 삼각형, 열림: 위로 뒤집힘)
+		var flap_y := body.position.y + h * 0.36 * (1.0 - open * 2.0)
+		var flap := PackedVector2Array([body.position, Vector2(body.end.x, body.position.y), Vector2(w / 2.0, flap_y)])
+		draw_colored_polygon(flap, paper.lightened(0.05))
+		draw_polyline(PackedVector2Array([body.position, Vector2(w / 2.0, flap_y), Vector2(body.end.x, body.position.y)]), gold, 1.5)
+		# 밀랍 봉인(덮개 끝). 갈라지면 네 조각이 바깥으로 튀고 사라진다.
+		if crack >= 1.0:
+			return
+		var c := Vector2(w / 2.0, body.position.y + h * 0.36)
+		var r := w * 0.13 * (1.0 - press * 0.08)
+		var wax := Color("8e1b1b") if src != "vault" else Color("5b1a3a")
+		var a := 1.0 - crack
+		if crack <= 0.0:
+			_blob(c, r, wax, a)
+		else:
+			for q in 4:
+				var ang := PI / 4.0 + q * PI / 2.0
+				var off := Vector2(cos(ang), sin(ang)) * (r * 0.2 + crack * r * 2.2)
+				var pts := PackedVector2Array([c + off])
+				for k in 7:
+					var t := ang - PI / 4.0 + k * (PI / 2.0) / 6.0
+					pts.append(c + off + Vector2(cos(t), sin(t)) * r)
+				draw_colored_polygon(pts, Color(wax, a))
+			for k in 3:  # 금 간 줄
+				draw_line(c, c + Vector2(cos(k * 2.1), sin(k * 2.1)) * r * 1.2, Color(T.INK, a), 1.5)
+
+	func _blob(c: Vector2, r: float, wax: Color, a: float) -> void:
+		var pts := PackedVector2Array()
+		for k in 18:  # 가장자리가 울퉁불퉁한 밀랍
+			var t := k * TAU / 18.0
+			pts.append(c + Vector2(cos(t), sin(t)) * r * (1.0 + 0.08 * sin(t * 5.0 + 1.3)))
+		draw_colored_polygon(pts, Color(wax, a))
+		draw_arc(c, r * 0.72, 0, TAU, 28, Color(wax.lightened(0.25), a), 2.0)
+		draw_string(T.FONT_TITLE, c + Vector2(-r, r * 0.35), "♠", HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, int(r * 1.0), Color(wax.darkened(0.45), a))
+		draw_arc(c + Vector2(-r * 0.3, -r * 0.3), r * 0.25, PI, PI * 1.5, 8, Color(1, 1, 1, 0.25 * a), 2.0)  # 광택
+
+
+var _pack: SealPack
+var _seal_btn: Button
+var _faces: Array[CardFace] = []
+var _stage := ""  # "" 닫힘, "sealed" 밀랍 그대로, "cards" 카드 펼침
+var _queued := {}  # 사서 이미 깐(규칙상) 하우스 팩. 화면은 밀랍부터 보여 준다.
+var _cards: Array = []  # 지금 펼친 카드들
+
 
 func _build_reveal() -> void:
 	_reveal = Control.new()
@@ -264,7 +345,7 @@ func _build_reveal() -> void:
 	_reveal.visible = false
 	add_child(_reveal)
 	var dim := ColorRect.new()
-	dim.color = Color(0, 0, 0, 0.72)
+	dim.color = Color(0, 0, 0, 0.78)
 	dim.size = _reveal.size
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_reveal.add_child(dim)
@@ -272,122 +353,228 @@ func _build_reveal() -> void:
 	_reveal_title.add_theme_font_override("font", T.FONT_TITLE)
 	_reveal_title.add_theme_font_size_override("font_size", 28)
 	_reveal_title.add_theme_color_override("font_color", T.GOLD_BRIGHT)
-	_reveal_title.position = Vector2(0, 92)
+	_reveal_title.position = Vector2(0, 48)
 	_reveal_title.size = Vector2(1280, 40)
 	_reveal_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_reveal.add_child(_reveal_title)
-	_reveal_face = CardFace.new()
-	_reveal_face.position = Vector2(540, 150)
-	_reveal_face.size = Vector2(200, 290)
-	_reveal_face.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_reveal.add_child(_reveal_face)
+	_pack = SealPack.new()
+	_pack.position = Vector2(520, 130)
+	_pack.size = Vector2(240, 300)
+	_pack.pivot_offset = _pack.size / 2.0
+	_pack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_reveal.add_child(_pack)
+	_seal_btn = Button.new()  # 밀랍 자리 누름(누르고 있으면 눌림, 떼면 갈라짐)
+	_seal_btn.flat = true
+	_seal_btn.focus_mode = Control.FOCUS_NONE
+	_seal_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_seal_btn.position = _pack.position + Vector2(70, 120)
+	_seal_btn.size = Vector2(100, 100)
+	_seal_btn.button_down.connect(func() -> void:
+		_pack.press = 1.0
+		_pack.queue_redraw()
+		host._sfx.play("press"))
+	_seal_btn.pressed.connect(func() -> void: open_next())
+	_reveal.add_child(_seal_btn)
 	_reveal_note = Label.new()
 	_reveal_note.add_theme_font_override("font", T.FONT_BODY)
 	_reveal_note.add_theme_font_size_override("font_size", 14)
 	_reveal_note.add_theme_color_override("font_color", T.BONE)
-	_reveal_note.position = Vector2(0, 456)
-	_reveal_note.size = Vector2(1280, 40)
+	_reveal_note.position = Vector2(140, 456)
+	_reveal_note.size = Vector2(1000, 40)
+	_reveal_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_reveal_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_reveal.add_child(_reveal_note)
-	btn_reveal_next = host._button(_reveal, "primary", Vector2(440, 510))
+	btn_reveal_next = host._button(_reveal, "primary", Vector2(440, 520))
 	btn_reveal_next.size = Vector2(196, 52)
 	btn_reveal_next.pressed.connect(func() -> void: open_next())
-	btn_reveal_all = host._button(_reveal, "secondary", Vector2(648, 516))
+	btn_reveal_all = host._button(_reveal, "secondary", Vector2(648, 526))
 	btn_reveal_all.size = Vector2(150, 42)
-	btn_reveal_all.pressed.connect(func() -> void:
-		while not host.run.pending_packs.is_empty():
-			if host.run.open_pending().is_empty():
-				break
-		_shown = host.run.opened.size()
-		_show_last(true)
-		host._refresh())  # 버튼(닫기)과 가방 줄을 맞춘다
-	btn_reveal_close = host._button(_reveal, "primary", Vector2(542, 510))
+	btn_reveal_all.pressed.connect(func() -> void: open_next(true))
+	btn_reveal_close = host._button(_reveal, "primary", Vector2(542, 610))
 	btn_reveal_close.size = Vector2(196, 52)
 	btn_reveal_close.pressed.connect(func() -> void:
 		host.run.opened.clear()
-		_shown = 0
+		_cards.clear()
+		_queued = {}
+		_stage = ""
 		host._sfx.play("click")
 		host._refresh())
 
 
-## 팩 까기 창을 띄울지: 정비 중 안 깐 무료 팩이 있거나, 방금 깐 카드가 있으면.
+## 팩 까기 창을 띄울지: 정비 중 안 깐 무료 팩, 사서 아직 밀랍을 안 뗀 팩, 펼친 카드가 있으면.
 func _refresh_reveal() -> void:
 	var run = host.run
-	var want: bool = run != null and run.phase == "deploy" and (not run.pending_packs.is_empty() or not run.opened.is_empty())
+	var has_cards := _stage == "cards" and not _cards.is_empty()
+	var want: bool = run != null and run.phase == "deploy" and (not run.pending_packs.is_empty() or not _queued.is_empty() or has_cards)
 	_reveal.visible = want
 	if not want:
+		_stage = ""
 		return
+	if not has_cards:
+		_stage = "sealed"
+	var sealed := _stage == "sealed"
 	var left: int = run.pending_packs.size()
-	btn_reveal_next.visible = left > 0
-	btn_reveal_all.visible = left > 1
-	btn_reveal_close.visible = left == 0
-	btn_reveal_next.text = Data.t("pack.open", {"n": left})
+	_pack.visible = sealed
+	_seal_btn.visible = sealed
+	btn_reveal_next.visible = sealed
+	btn_reveal_all.visible = sealed and _queued.is_empty() and left > 1
+	btn_reveal_close.visible = not sealed
+	btn_reveal_next.text = Data.t("pack.unseal")
 	btn_reveal_all.text = Data.t("pack.openAll")
 	btn_reveal_close.text = Data.t("pack.done")
-	if run.opened.is_empty():
-		_reveal_title.text = Data.t("card.src." + str(run.pending_packs[0]))
-		_reveal_face.card = {}
-		_reveal_face.flip = 0.0
-		_reveal_face.queue_redraw()
-		_reveal_note.text = Data.t("pack.hint", {"n": left})
-	elif _shown != run.opened.size():
-		_shown = run.opened.size()
-		_show_last(false)
+	if sealed:
+		var src: String = str(_queued.get("src", "")) if not _queued.is_empty() else str(run.pending_packs[0])
+		var ser: int = int(_queued.get("series", 0)) if not _queued.is_empty() else (int(Cards.pk()["start"]["series"]) if src == "start" else Cards.series_of_floor(run.floor_no))
+		_pack.src = src
+		_pack.series = ser
+		_pack.crack = 0.0
+		_pack.open = 0.0
+		_pack.press = 0.0
+		_pack.scale = Vector2.ONE
+		_pack.rotation = 0.0
+		_pack.modulate.a = 1.0
+		_pack.queue_redraw()
+		_reveal_title.text = _pack_title(src, ser)
+		_reveal_note.text = Data.t("pack.sealHint", {"n": _pack_size(src)}) + ("" if left <= 1 or not _queued.is_empty() else "  ·  " + Data.t("pack.more", {"n": left}))
+		for f in _faces:
+			f.visible = false
 
 
-## 다음 무료 팩을 깐다.
-func open_next() -> void:
-	var c: Dictionary = host.run.open_pending()
-	if c.is_empty():
+func _pack_title(src: String, ser: int) -> String:
+	if src == "house":
+		return Data.t("pack.series.title", {"no": Data.roman(ser + 1), "name": Data.t("series.%s.name" % str(Cards.series(ser)["id"]))})
+	return Data.t("card.src." + src)
+
+
+func _pack_size(src: String) -> int:
+	var pd: Dictionary = Cards.pk()
+	match src:
+		"start":
+			return (pd["start"]["cards"] as Array).size()
+		"vault":
+			return int(pd["vault"].get("cards", 1))
+	return int(pd["house"]["cards"])
+
+
+## 밀랍을 뗀다: 사 둔 팩이면 그 팩, 아니면 무료 팩 하나(all이면 전부)를 까고 카드를 펼친다.
+func open_next(all := false) -> void:
+	var run = host.run
+	if _stage != "sealed":
 		return
+	var cards: Array = []
+	var src := ""
+	if not _queued.is_empty():
+		cards = _queued["cards"]
+		src = str(_queued["src"])
+		_queued = {}
+	else:
+		while not run.pending_packs.is_empty():
+			var p: Dictionary = run.open_pending()
+			if p.is_empty():
+				break
+			src = str(p["src"])
+			cards += p["cards"]
+			if not all:
+				break
+	if cards.is_empty():
+		return
+	_cards = cards
+	_stage = "cards"
+	_crack_then_fan()
 	host._refresh()
 
 
-## 상점 팩을 사서 바로 깐다(상점 탭 버튼).
-func buy_pack() -> bool:
-	var c: Dictionary = host.run.buy_pack()
-	if c.is_empty():
+## 상점 탭 카운터에서 하우스 팩을 산다. 카드는 규칙상 바로 들어오고, 화면은 밀랍 봉인부터.
+func buy_pack(series := -1) -> bool:
+	var p: Dictionary = host.run.buy_pack(series)
+	if p.is_empty():
 		host._sfx.play("deny")
 		return false
 	host._sfx.play("coin")
+	_queued = p
+	_stage = "sealed"
 	host._refresh()
 	return true
 
 
-func _show_last(all: bool) -> void:
+## 밀랍이 갈라지고 덮개가 열리며 카드가 부채꼴로 나와 한 장씩 뒤집힌다(에픽은 늦게, 금빛).
+func _crack_then_fan() -> void:
 	var run = host.run
-	var c: Dictionary = run.opened[-1]
-	_reveal_title.text = Data.t("card.src." + str(c.get("src", "shop"))) + ("" if run.opened.size() < 2 else "  ·  %d" % run.opened.size())
-	_reveal_face.card = c
-	var rar := int(c.get("rarity", 0))
-	var notes: PackedStringArray = [Data.t("card.suit." + str(c["suit"]))]
-	if int(c.get("essence", 0)) > 0:
-		notes.append(Data.t("card.essence", {"n": int(c["essence"])}))
-	elif str(c["kind"]) == "unit" and rar >= 2:
-		var key := str(Data.balance()["epics"]["keys"].get(str(c["id"]), ""))
-		if key != "":
-			notes.append(Data.t("pack.key", {"name": Data.t("unit.%s.name" % key) if Data.balance()["units"].has(key) else Data.t("pack.keyLater")}))
-	if all and run.opened.size() > 1:
-		var names: PackedStringArray = []
-		for k in run.opened.size() - 1:
-			names.append(CardDraw.card_name(run.opened[k]))
-		notes.append(Data.t("pack.alsoGot", {"list": ", ".join(names)}))
-	_reveal_note.text = "  ·  ".join(notes)
-	# 뒤집기: 뒷면 → 앞면, 에픽은 금빛 번쩍
-	_reveal_face.flip = 0.0
-	_reveal_face.glow = 0.0
-	_reveal_face.pivot_offset = _reveal_face.size / 2.0
-	_reveal_face.scale = Vector2(0.9, 0.9)
-	var tw := create_tween().set_parallel(true)
-	tw.tween_method(func(v: float) -> void:
-		_reveal_face.flip = v
-		_reveal_face.queue_redraw(), 0.0, 1.0, 0.42 if rar < 2 else 0.8).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	tw.tween_property(_reveal_face, "scale", Vector2.ONE, 0.36).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	if rar >= 1:
-		tw.tween_method(func(v: float) -> void:
-			_reveal_face.glow = v
-			_reveal_face.queue_redraw(), 0.0, 1.0 if rar >= 2 else 0.6, 0.5).set_delay(0.3)
+	_pack.visible = true
+	_pack.press = 0.0
 	host._sfx.play("pack_open")
-	if rar >= 2:
-		host._sfx.play("jackpot")
-		host._arena.shake(0.35)
+	var tw := create_tween()
+	tw.tween_method(func(v: float) -> void:
+		_pack.crack = v
+		_pack.rotation = sin(v * 30.0) * 0.03 * (1.0 - v)
+		_pack.queue_redraw(), 0.0, 1.0, 0.28)
+	tw.tween_method(func(v: float) -> void:
+		_pack.open = v
+		_pack.queue_redraw(), 0.0, 1.0, 0.22)
+	tw.tween_property(_pack, "modulate:a", 0.0, 0.25).set_delay(0.35)
+	while _faces.size() < _cards.size():
+		var f := CardFace.new()
+		f.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_reveal.add_child(f)
+		_faces.append(f)
+	var n := _cards.size()
+	var cw := 150.0 if n <= 5 else 118.0
+	var ch := cw * 1.45
+	var gap := 18.0
+	var total := n * cw + (n - 1) * gap
+	var x0 := (1280.0 - total) / 2.0
+	var best := 0
+	for i in _faces.size():
+		var f := _faces[i]
+		f.visible = i < n
+		if i >= n:
+			continue
+		var c: Dictionary = _cards[i]
+		var rar := int(c.get("rarity", 0))
+		best = maxi(best, rar)
+		f.card = c
+		f.flip = 0.0
+		f.glow = 0.0
+		f.size = Vector2(cw, ch)
+		f.pivot_offset = f.size / 2.0
+		var mid := float(i) - (n - 1) / 2.0
+		var dest := Vector2(x0 + i * (cw + gap), 150.0 + absf(mid) * 10.0)
+		f.position = _pack.position + _pack.size / 2.0 - f.size / 2.0
+		f.rotation = 0.0
+		f.scale = Vector2(0.4, 0.4)
+		f.modulate.a = 0.0
+		var d := 0.45 + i * 0.09
+		var ft := create_tween().set_parallel(true)
+		ft.tween_property(f, "position", dest, 0.32).set_delay(d).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		ft.tween_property(f, "rotation", mid * 0.05, 0.32).set_delay(d)
+		ft.tween_property(f, "scale", Vector2.ONE, 0.32).set_delay(d)
+		ft.tween_property(f, "modulate:a", 1.0, 0.15).set_delay(d)
+		var fd := d + 0.45 + i * 0.16 + (0.5 if rar >= 2 else 0.0)
+		ft.tween_method(func(v: float) -> void:
+			f.flip = v
+			f.queue_redraw(), 0.0, 1.0, 0.42 if rar < 2 else 0.8).set_delay(fd).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		if rar >= 1:
+			ft.tween_method(func(v: float) -> void:
+				f.glow = v
+				f.queue_redraw(), 0.0, 1.0 if rar >= 2 else 0.6, 0.5).set_delay(fd + 0.3)
+	if best >= 2:
+		get_tree().create_timer(1.6).timeout.connect(func() -> void:
+			host._sfx.play("jackpot")
+			host._arena.shake(0.35))
+	_reveal_title.text = _pack_title(src_of(_cards), int(_cards[0].get("series", Cards.series_of_floor(run.floor_no))))
+	var notes: PackedStringArray = []
+	for c: Dictionary in _cards:
+		if str(c.get("temper", "")) != "":
+			notes.append(Data.t("pack.temper", {"name": Data.t("unit.%s.name" % str(c["temper"]))}))
+		elif int(c.get("essence", 0)) > 0:
+			notes.append(Data.t("card.essence", {"n": int(c["essence"])}) + " (" + CardDraw.card_name(c) + ")")
+		elif str(c["kind"]) == "unit" and int(c.get("rarity", 0)) >= 2:
+			var key := str(Data.balance()["epics"]["keys"].get(str(c["id"]), ""))
+			if key != "":
+				notes.append(Data.t("pack.key", {"name": Data.t("unit.%s.name" % key) if Data.balance()["units"].has(key) else Data.t("pack.keyLater")}))
+	_reveal_note.position.y = 150.0 + ch + 40.0
+	_reveal_note.text = "  ·  ".join(notes) if not notes.is_empty() else Data.t("pack.gotN", {"n": n})
+
+
+static func src_of(cards: Array) -> String:
+	return str(cards[0].get("src", "house")) if not cards.is_empty() else "house"

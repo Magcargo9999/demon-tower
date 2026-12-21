@@ -413,6 +413,12 @@ func _spawn(team: int, src: Dictionary) -> void:
 		if combo["kind"] == "straight":
 			u.skill_cd *= 1.0 - float(Data.balance()["combos"]["straightCdCut"])
 		_apply_gear(u, src)
+		var lv := int(src.get("lv", 0))  # 중복 카드 단련: 체력·공격 근소 상승
+		if lv > 0:
+			var tm := 1.0 + float(Data.balance()["packs"]["temper"]["step"]) * lv
+			u.hp = roundi(u.hp * tm)
+			u.max_hp = u.hp
+			u.atk *= tm
 		u.chip_stack = int(src.get("chips", 0))
 		if u.chip_stack > 0:
 			u.atk *= 1.0 + float(d.get("killAtkStack", 0.0)) * u.chip_stack
