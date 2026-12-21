@@ -14,6 +14,10 @@
 | 웹판이 브라우저에서 열리는지 | `node test/web.js` |
 | 영상 원칙 개편 검사(짝 보정·꽝 방지·요트 추천·팩 띠, 수 초) | `godot --headless --path . --script res://test/principles.gd` |
 | 끌어 놓기 보정 화면 검사 | `xvfb-run -a godot --path <절대경로> --rendering-driver opengl3 --audio-driver Dummy --resolution 1280x720 --script res://test/snap_shot.gd` |
+| 영상 기술 검사(층 편집기 적용·보스 고정·저장 형식, 수 초) | `godot --headless --path . --script res://test/tech.gd` |
+| 층 편집기·행동 버퍼·아군 표시 화면 검사 | `xvfb-run -a godot --path <절대경로> --rendering-driver opengl3 --audio-driver Dummy --resolution 1280x720 --script res://test/editor_shot.gd` (`buffer_shot.gd`, `ally_shot.gd`도 같은 방식) |
+| 봇 플레이 녹화(실제 화면, GIF·MP4) | `xvfb-run -a godot --path <절대경로> --rendering-driver opengl3 --audio-driver Dummy --resolution 1280x720 --script res://test/record.gd -- --seed=7 --floors=2` → `test/rec/7.gif`, `7.mp4` |
+| 층 편집기 | 게임 안 F3 → 디버그 판 "층 편집기". 적·지형을 칸에 찍고 저장(이 기기), "JSON 복사" → `data/floors.json`에 붙이면 모두에게 적용 |
 | 원화 다듬기(배경 제거·노멀맵) | `python tools/process_art.py` (원본은 `assets/raw/units`, 종류별 설정은 `data/art.json`) |
 | 배경·설치물·앞 관람석·주사위·픽셀 FX 다시 그리기 | `python tools/make_bg.py`, `make_props.py`, `make_dice.py`, `make_fx.py` (시드 고정, 필요 패키지: numpy, opencv-python, scipy) |
 | 소리 시안 가져오기 | `python tools/sync_audio.py` (`/mnt/project-files/sound/v0.2/wav` → `assets/audio/*.ogg`, ffmpeg 필요) |
