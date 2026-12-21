@@ -60,6 +60,10 @@ static func kind_of(id: String) -> String:
 static var gilded: Array = []
 const GILD := 1.5
 
+## 짝 보정(보이지 않는 착한 속임수, 엑스컴식): 한 마리만 가진 유닛은 팩에서 PAIR배 잘 나온다.
+## Run.open_pack이 팩을 까기 직전에 채우고 다 깐 뒤 비운다. 승급("짝이 맞았다") 순간을 늘리려는 것.
+static var pairs: Array = []
+
 
 static func _pick(roll: Rng, pool: Array, banned: Array) -> String:
 	var ok: Array = []
@@ -70,12 +74,16 @@ static func _pick(roll: Rng, pool: Array, banned: Array) -> String:
 		ok = pool
 	if ok.is_empty():
 		return ""
-	if gilded.is_empty():
+	if gilded.is_empty() and pairs.is_empty():
 		return str(ok[roll.int_below(ok.size())])
 	var w := {}
 	for x in ok:
-		w[str(x)] = GILD if gilded.has(str(x)) else 1.0
+		w[str(x)] = (GILD if gilded.has(str(x)) else 1.0) * (pair_weight() if pairs.has(str(x)) else 1.0)
 	return _weighted(roll, w)
+
+
+static func pair_weight() -> float:
+	return float(pk().get("pairWeight", 1.0))
 
 
 static func _weighted(roll: Rng, w: Dictionary) -> String:

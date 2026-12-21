@@ -3100,6 +3100,9 @@
       "cards": 1
     },
     "pity": 25,
+    "pairWeight": 2.0,
+    "_pairNote": "짝 보정: 한 마리만 가진 유닛이 팩 ♠에서 pairWeight배 잘 나옴(안 보이게). 런 첫 하우스 팩의 첫 장은 가진 유닛의 짝을 보장(firstPair).",
+    "firstPair": true,
     "goldenChip": "yacht",
     "kinds": {
       "unit": 0.35,

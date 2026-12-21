@@ -41,6 +41,16 @@ func roll() -> bool:
 	return true
 
 
+## 추천대로 고정한다(굴린 뒤, 굴림이 남았을 때만).
+func hold_suggested() -> bool:
+	if rolled == 0 or rolls_left == 0:
+		return false
+	var s := suggest(dice)
+	for i in held.size():
+		held[i] = s[i]
+	return true
+
+
 func toggle(i: int) -> bool:
 	if rolled == 0 or rolls_left == 0 or i < 0 or i >= dice.size():
 		return false
@@ -114,6 +124,46 @@ static func near(d: Array, kind: String) -> bool:
 			if has(e, kind):
 				return true
 	return false
+
+
+## 추천 고정(통역사처럼: 플레이어가 "다음 족보를 노리고 싶다"는 뜻을 대신 읽는다).
+## 한 개만 바꾸면 되는 더 높은 족보가 있으면 그 하나만 다시 굴린다. 없으면 가장 많이 나온 눈(2개 이상)이나
+## 3칸 이상 이어진 눈을 남긴다. 이미 큰 족보(라지·요트)면 전부 고정. 결과 = 주사위마다 고정할지.
+static func suggest(d: Array) -> Array[bool]:
+	var out: Array[bool] = [false, false, false, false, false]
+	if d.has(0):
+		return out
+	var now := ORDER.find(best(d))
+	if now >= ORDER.find("large") and best(d) != "four":
+		out.fill(true)
+		return out
+	for k in range(ORDER.size() - 1, now, -1):
+		var kind: String = ORDER[k]
+		for i in d.size():
+			for v in range(1, 7):
+				var e := d.duplicate()
+				e[i] = v
+				if has(e, kind):
+					for j in d.size():
+						out[j] = j != i
+					return out
+	var c := _counts(d)
+	var top := main_pip(d)
+	if int(c[top]) >= 2:
+		for j in d.size():
+			out[j] = d[j] == top
+		return out
+	for start in range(1, 5):  # 3칸 이상 이어진 눈(같은 눈은 하나만)
+		if c.has(start) and c.has(start + 1) and c.has(start + 2):
+			var want := [start, start + 1, start + 2]
+			if c.has(start + 3):
+				want.append(start + 3)
+			for j in d.size():
+				if want.has(d[j]):
+					out[j] = true
+					want.erase(d[j])
+			return out
+	return out
 
 
 ## 가장 많이 나온 눈(같으면 큰 눈). 요트로 얻은 유닛이 이 눈을 단다.

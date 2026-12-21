@@ -12,6 +12,8 @@
 | 버전 올리고 같은 일 | `python tools/build.py --bump "바뀐 것 한 줄"` |
 | 규칙 검증과 봇만 | `godot --headless --path . --script res://test/verify.gd -- 3000` |
 | 웹판이 브라우저에서 열리는지 | `node test/web.js` |
+| 영상 원칙 개편 검사(짝 보정·꽝 방지·요트 추천·팩 띠, 수 초) | `godot --headless --path . --script res://test/principles.gd` |
+| 끌어 놓기 보정 화면 검사 | `xvfb-run -a godot --path <절대경로> --rendering-driver opengl3 --audio-driver Dummy --resolution 1280x720 --script res://test/snap_shot.gd` |
 | 원화 다듬기(배경 제거·노멀맵) | `python tools/process_art.py` (원본은 `assets/raw/units`, 종류별 설정은 `data/art.json`) |
 | 배경·설치물·앞 관람석·주사위·픽셀 FX 다시 그리기 | `python tools/make_bg.py`, `make_props.py`, `make_dice.py`, `make_fx.py` (시드 고정, 필요 패키지: numpy, opencv-python, scipy) |
 | 소리 시안 가져오기 | `python tools/sync_audio.py` (`/mnt/project-files/sound/v0.2/wav` → `assets/audio/*.ogg`, ffmpeg 필요) |
