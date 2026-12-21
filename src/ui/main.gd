@@ -18,6 +18,7 @@ const PrepTabs := preload("res://src/ui/prep_tabs.gd")
 const UnitView := preload("res://src/ui/unit_view.gd")
 const Inventory := preload("res://src/ui/inventory.gd")
 const CardDraw := preload("res://src/ui/card_draw.gd")
+const FloorEditor := preload("res://src/ui/floor_editor.gd")
 const VipTable := preload("res://src/meta/vip_table.tscn")
 const MetaSave := preload("res://src/meta/meta_save.gd")
 const CardBook := preload("res://src/meta/card3d.gd")
@@ -161,6 +162,7 @@ var _game: Control
 var _result: Control
 var _debug: PanelContainer
 var _debug_state: Label
+var _editor: PanelContainer  # 층 편집기(디버그 판에서 연다)
 var _strip: Control
 var _info: Panel
 var _score: Control
@@ -1058,6 +1060,26 @@ func _build_debug() -> void:
 	var note := _label(col, Data.t("debug.note"), T.FONT_BODY, 12, T.BONE_DIM)
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.custom_minimum_size.x = 208
+	var open_editor := _button(col, "small")
+	open_editor.text = Data.t("editor.open")
+	open_editor.pressed.connect(func() -> void: toggle_editor())
+	_editor = FloorEditor.new()
+	_editor.host = self
+	_editor.position = Vector2(1028, 124)  # 오른쪽 벽 앞(전장·디버그 판을 가리지 않게)
+	_editor.visible = false
+	_editor.changed.connect(func() -> void:
+		_refresh()
+		_arena.queue_redraw())
+	add_child(_editor)
+
+
+## 층 편집기 여닫기(정비 중에만).
+func toggle_editor(on: Variant = null) -> void:
+	var want: bool = (not _editor.visible) if on == null else bool(on)
+	_editor.visible = want and run != null and run.phase == "deploy"
+	if _editor.visible:
+		_drop_drag()
+		_editor.refresh()
 
 
 func _debug_slider(col: VBoxContainer, key: String, lo: float, hi: float, step: float, value: float, apply: Callable) -> void:
@@ -1243,6 +1265,8 @@ func _battle_track() -> String:
 ## 단계가 바뀔 때마다 화면 글자와 버튼 상태를 맞춘다.
 func _refresh() -> void:
 	var deploy := run.phase == "deploy"
+	if _editor.visible and not deploy:
+		_editor.visible = false
 	var r: Dictionary = Data.balance()["run"]
 	_floor.text = Data.t("hud.floor", {"n": run.floor_no})
 	var per := int(r["floorsPerMap"])
@@ -2102,6 +2126,8 @@ func _drop_drag() -> void:
 
 func _on_arena_input(event: InputEvent) -> void:
 	if run == null or run.phase != "deploy":
+		return
+	if _editor.visible and _editor.handle(event):
 		return
 	if not run.map_intro.is_empty() and event is InputEventMouseButton and event.pressed:
 		run.map_intro = {}  # 새 맵 소개 띠는 아무 곳이나 누르면 접힌다

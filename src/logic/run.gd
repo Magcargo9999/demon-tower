@@ -11,6 +11,7 @@ const Pips := preload("res://src/logic/pips.gd")
 const Yacht := preload("res://src/logic/yacht.gd")
 const Gear := preload("res://src/logic/gear.gd")
 const Cards := preload("res://src/logic/cards.gd")
+const Levels := preload("res://src/logic/levels.gd")
 
 var seed_value: int
 var floor_no := 1
@@ -88,8 +89,9 @@ func _init(run_seed: int, run_setup: Dictionary = {}) -> void:
 
 ## 층의 적과 지형을 뽑고, 막힌 칸에 선 유닛·설치물을 비킨다.
 func _roll_floor() -> void:
-	enemies = Battle.roll_enemies(_floor_seed(), floor_no)
-	terrain = Battle.terrain_of(_floor_seed(), floor_no)
+	# 층 편집기로 손으로 짠 층이면 그걸로 바꾼다(src/logic/levels.gd).
+	enemies = Levels.enemies(floor_no, Battle.roll_enemies(_floor_seed(), floor_no))
+	terrain = Levels.terrain(floor_no, Battle.terrain_of(_floor_seed(), floor_no))
 	var blocked := Battle.Terrain.blocked_cells(terrain)
 	for u in roster:
 		if int(u["c"]) >= 0 and blocked.has(Vector2i(int(u["c"]), int(u["r"]))):
