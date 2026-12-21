@@ -150,7 +150,7 @@ static func play_run(run_seed: int) -> Dictionary:
 		if run.phase == "battle":
 			out["problems"].append("%d층: %d틱이 지나도 전투가 끝나지 않음" % [run.floor_no, ticks])
 			break
-		out["battles"].append({"floor": run.floor_no, "ticks": ticks, "timeout": run.battle.wipe, "boss": run.battle.boss_no,
+		out["battles"].append({"floor": run.floor_no, "ticks": ticks, "timeout": run.battle.wipe, "boss": run.battle.boss_no, "mid": run.battle.mid_no,
 			"bossWin": run.battle.result == "win", "bossKill": run.battle.boss_no > 0 and run.battle.wipe, "cut": run.battle.boss_cut()})
 		if run.phase in ["won", "lost"]:
 			if run.can_take():
@@ -177,39 +177,16 @@ static func play_run(run_seed: int) -> Dictionary:
 			if run.gold < 0 or run.gold < g:
 				out["problems"].append("%d층: 요트 뒤 금화가 이상함 %d" % [run.floor_no, run.gold])
 			if run.phase == "ritual":
-				# 계승 의식: 유닛 1마리는 꼭, 나머지 칸은 무작위로. 가끔 퍽을 산다.
-				var units_before := run.roster.size()
-				if units_before > 0:
-					run.toggle_keep("u", rng.int_below(units_before))
-				for t in 12:
-					if rng.int_below(3) == 0 and not run.installs.is_empty():
-						run.toggle_keep("i", rng.int_below(run.installs.size()))
-					elif not run.roster.is_empty():
-						run.toggle_keep("u", rng.int_below(run.roster.size()))
-				if not run.can_finish_ritual():
-					run.keep.clear()
-					for i in run.roster.size():
-						if run.toggle_keep("u", i):
-							break
-				if run.keep.size() > run.ritual_slots:
-					out["problems"].append("%d층: 계승 칸을 넘게 골랐음" % run.floor_no)
+				# 계승 의식: 무작위 유닛 1체 + 유물 1개만 남는다. 남은 무료 팩부터 깐다.
 				while not run.pending_packs.is_empty():
 					if run.open_pending().is_empty():
 						break
 					out["packs"] = int(out.get("packs", 0)) + 1
-				for i in run.perk_offer.size():
-					if rng.int_below(3) == 0:
-						run.buy_perk(i)
-				var lo := run.leftover()
-				var e0 := run.essence
-				var kept_units := 0
-				for e in run.keep:
-					if e["k"] == "u":
-						kept_units += 1
+				var r0 := run.relics.size()
 				if not run.finish_ritual():
 					out["problems"].append("%d층: 계승 의식을 마칠 수 없음" % run.floor_no)
 					break
-				if run.roster.size() != kept_units or run.essence != e0 + lo["essence"] or run.phase != "deploy":
+				if run.roster.size() > 1 or run.relics.size() > r0 + 1 or run.phase != "deploy" or run.gold != 0:
 					out["problems"].append("%d층: 계승 뒤 상태가 맞지 않음" % run.floor_no)
 				var round_trip = Run.from_save(run.to_save())
 				if round_trip.floor_no != run.floor_no or round_trip.roster.size() != run.roster.size() or round_trip.gold != run.gold or round_trip.enemies.size() != run.enemies.size():
@@ -234,7 +211,7 @@ static func _exchange(run: Run, out: Dictionary) -> void:
 
 static func simulate(runs: int, first_seed: int = 1) -> Dictionary:
 	var tick_rate := float(Data.balance()["battle"]["tickRate"])
-	var rep := {"runs": runs, "problems": [], "battles": 0, "timeouts": 0, "clears": 0, "reached": {}, "lengths": [], "tempers": 0, "epics": 0, "bought": 0, "slots": 0, "demons": 0, "ults": 0, "essenceBought": 0, "melts": 0, "bossFights": 0, "bossWins": 0, "bossKills": 0, "bossCut": 0.0}
+	var rep := {"runs": runs, "problems": [], "battles": 0, "timeouts": 0, "clears": 0, "reached": {}, "lengths": [], "tempers": 0, "epics": 0, "bought": 0, "slots": 0, "demons": 0, "ults": 0, "essenceBought": 0, "melts": 0, "bossFights": 0, "bossWins": 0, "bossKills": 0, "bossCut": 0.0, "midFights": 0, "midWins": 0, "midCut": 0.0, "losses": 0}
 	for i in runs:
 		var r := play_run(first_seed + i)
 		for k: String in ["tempers", "epics", "bought", "slots", "demons", "ults", "essenceBought", "melts"]:
@@ -246,6 +223,12 @@ static func simulate(runs: int, first_seed: int = 1) -> Dictionary:
 			if bt["timeout"]:
 				rep["timeouts"] += 1
 			rep["lengths"].append(bt["ticks"] / tick_rate)
+			if not bt["bossWin"]:
+				rep["losses"] += 1
+			if int(bt.get("mid", 0)) > 0:
+				rep["midFights"] += 1
+				rep["midWins"] += 1 if bt["bossWin"] else 0
+				rep["midCut"] += float(bt["cut"])
 			if int(bt["boss"]) > 0:
 				rep["bossFights"] += 1
 				rep["bossWins"] += 1 if bt["bossWin"] else 0
@@ -283,6 +266,9 @@ static func report_markdown(rep: Dictionary) -> String:
 		"| 72악마 교환 / 궁극기 | %d / %d |" % [rep["demons"], rep["ults"]],
 		"| 10층 보스전 / 이김 / 처치 / 평균 깎은 체력 | %d / %s / %s / %s |" % [rep["bossFights"], _pct(rep["bossWins"], rep["bossFights"]), _pct(rep["bossKills"], rep["bossFights"]),
 			"%.0f%%" % (rep["bossCut"] * 100.0 / rep["bossFights"]) if rep["bossFights"] > 0 else "-"],
+		"| 5층 중간 보스전 / 이김 / 평균 깎은 체력 | %d / %s / %s |" % [rep["midFights"], _pct(rep["midWins"], rep["midFights"]),
+			"%.0f%%" % (rep["midCut"] * 100.0 / rep["midFights"]) if rep["midFights"] > 0 else "-"],
+		"| 진 전투 | %d (%s) |" % [rep["losses"], _pct(rep["losses"], rep["battles"])],
 		"", "## 판이 끝난 곳", "", "| 끝난 곳 | 판 수 | 비율 |", "|---|---|---|",
 	]
 	var keys: Array = rep["reached"].keys()

@@ -178,6 +178,7 @@ var _deselect_on_release := false
 var _press_pos := Vector2.ZERO
 var _floor: Label
 var _floor_max: Label
+var _relic_lbl: Label  # 가진 유물 수(마우스를 올리면 이름과 효과)
 var _gold: Label
 var _timer_fill: ColorRect
 var _ver: Label
@@ -430,6 +431,9 @@ func _build_game() -> void:
 	_gold.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_essence = _label(left, "", T.FONT_TITLE, 18, T.BLOOD_BRIGHT)
 	_essence.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_relic_lbl = _label(left, "", T.FONT_TITLE, 16, Color("b48ce0"))
+	_relic_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_relic_lbl.mouse_filter = Control.MOUSE_FILTER_STOP
 
 	btn_sound = _button(_game, "small", Vector2(1168, 18))
 	btn_sound.custom_minimum_size = Vector2(80, 34)
@@ -1232,6 +1236,12 @@ func _refresh() -> void:
 	_lives.text = Data.t("hud.lives", {"pips": _pips(run.lives, int(r["lives"]))})
 	_gold.text = Data.t("hud.gold", {"n": run.gold})
 	_essence.text = Data.t("hud.essence", {"n": run.essence})
+	_relic_lbl.visible = not run.relics.is_empty()
+	_relic_lbl.text = Data.t("hud.relics", {"n": run.relics.size()})
+	var tips: PackedStringArray = []
+	for id: String in run.relics:
+		tips.append(Data.t("relic.%s.name" % id) + " — " + Data.t("relic.%s.desc" % id))
+	_relic_lbl.tooltip_text = "\n".join(tips)
 	btn_sound.text = Data.t("hud.soundOn" if _sfx.on else "hud.soundOff")
 	_ver.text = Data.t("hud.seed", {"v": Data.meta()["version"], "seed": run.seed_value})
 	_ver.position = Vector2(848, 576)
@@ -1326,7 +1336,7 @@ func _refresh() -> void:
 			if run.battle.boss_no > 0 and not run.battle.puzzle:
 				lines.append(Data.t("result.bossCut", {"n": roundi(run.battle.boss_cut() * 100.0)}))
 			if run.is_boss_floor() and kind != "clear":
-				lines.append(Data.t("result.boss" if run.last_boss > 0 else "result.bossLost", {"g": run.last_boss, "e": int(r["bossEssence"]), "n": int(Data.balance()["ritual"]["slotsWipe" if run.boss_wipe else "slots"])}))
+				lines.append(Data.t("result.boss" if run.last_boss > 0 else "result.bossLost", {"g": run.last_boss, "e": int(r["bossEssence"]), "n": 1}))
 			lines.append(Data.t("result.gold", {"gold": run.last_gold}) + " · " + Data.t("result.rolls", {"n": run.yacht_rolls()}))
 			if run.can_take():
 				lines.append(Data.t("result.pickLoot"))
@@ -2974,6 +2984,16 @@ func _battle_fx(e: Dictionary) -> void:
 		"dodge":
 			_arena._text(_arena._unit_screen(bt.units[e["id"]]) - Vector2(0, 92), Data.t("fx.dodge"), T.BONE_DIM, 12, 0.6)
 			_sfx.play("dodge")
+		"enrage":
+			var eu := bt.units[e["id"]]
+			_arena._text(_arena._unit_screen(eu) - Vector2(0, 110), Data.t("battle.enrage"), T.BLOOD_BRIGHT, 30, 1.4, true)
+			_sfx.play("boss_phase")
+		"slam":
+			_sfx.play("blast")
+		"fuse":
+			_arena._text(_arena._unit_screen(bt.units[e["id"]]) - Vector2(0, 80), Data.t("fx.blast"), Color(1.0, 0.55, 0.2), 16, 0.7, true)
+		"soul":
+			_arena._text(_arena._unit_screen(bt.units[e["id"]]) - Vector2(0, 96), Data.t("battle.soul", {"n": e["n"]}), Color("b48ce0"), 14, 0.8)
 		"ult":
 			var u := bt.units[e["id"]]
 			_arena.burst(_arena._world.get_global_transform() * (_arena._unit_screen(u) - Vector2(0, 60)), Data.t("ult.%s.name" % str(e["kind"])), 40)
