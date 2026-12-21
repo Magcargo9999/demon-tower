@@ -12,9 +12,9 @@
     "devil",
     "bat",
     "ember",
-    "hobgoblin",
-    "boneknight",
-    "archdevil"
+    "piper",
+    "furling",
+    "hobgoblin"
    ]
   },
   {
@@ -24,14 +24,14 @@
    "folio": "II",
    "title": "유닛 · II",
    "slots": [
-    "vamp",
-    "sheep",
-    "batlord",
     "ogre",
-    "inferno",
+    "boneknight",
     "deathknight",
+    "archdevil",
     "balrog",
-    "roulette"
+    "vamp",
+    "batlord",
+    "sheep"
    ]
   },
   {
@@ -41,6 +41,24 @@
    "folio": "III",
    "title": "유닛 · III",
    "slots": [
+    "inferno",
+    "drummer",
+    "bandmaster",
+    "bigfur",
+    "furgiant",
+    "goblin_blood",
+    "skeleton_grave",
+    "devilgoblin"
+   ]
+  },
+  {
+   "id": "spade4",
+   "kind": "cards",
+   "suit": "spade",
+   "folio": "IV",
+   "title": "유닛 · IV",
+   "slots": [
+    "roulette",
     "ledger",
     "boss",
     "chipg",
@@ -99,6 +117,7 @@
    "from": 1,
    "title": "왕과 공작 · I–IX",
    "cards": {
+    "2": "agares",
     "7": "amon",
     "8": "barbatos",
     "9": "paimon"
@@ -112,6 +131,15 @@
    "cards": {
     "10": "buer",
     "15": "eligos"
+   }
+  },
+  {
+   "id": "lx28",
+   "kind": "seals",
+   "from": 28,
+   "title": "72악마 · XXVIII–XXXVI",
+   "cards": {
+    "29": "astaroth"
    }
   },
   {
@@ -131,15 +159,19 @@
   ],
   [
    "spade3",
-   "club1"
+   "spade4"
   ],
   [
-   "diamond1",
-   "heart1"
+   "club1",
+   "diamond1"
   ],
   [
-   "lx1",
-   "lx10"
+   "heart1",
+   "lx1"
+  ],
+  [
+   "lx10",
+   "lx28"
   ],
   [
    "lx37",

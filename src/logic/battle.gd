@@ -318,7 +318,7 @@ static func types_of_tier(tier: int) -> Array:
 	var out: Array = []
 	for k: String in Data.balance()["units"]:
 		var d: Dictionary = Data.balance()["units"][k]
-		if int(d["tier"]) == tier and not d.get("minion", false) and not d.get("named", false) and not d.get("boss", false) and not d.get("epic", false) and not d.get("mutation", false):
+		if int(d["tier"]) == tier and not d.get("minion", false) and not d.get("named", false) and not d.get("boss", false) and not d.get("epic", false) and not d.get("mutation", false) and not d.get("hybrid", false):
 			out.append(k)
 	return out
 

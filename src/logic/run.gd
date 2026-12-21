@@ -57,7 +57,7 @@ var golden_chip := false  # 요트 족보가 나오면 다음 팩 에픽 확정
 var bans: Array[String] = []  # 메인 화면에서 금지한 카드(이번 런 뽑기에서 뺌)
 var free_contracts := 0  # 시작 퍽 "외상 계약"
 var bonus_slots := 0  # 시작 퍽 "예약석"
-var meta_stats := {"floors": 0, "bosses": 0, "bound_only_floors": 0, "yacht_hands": 0, "no_demon_boss20": 0, "clean_streak": 0, "streak": 0, "demon_used": 0}  # 메인 화면 정산서·청구서용
+var meta_stats := {"floors": 0, "bosses": 0, "bound_only_floors": 0, "yacht_hands": 0, "no_demon_boss20": 0, "clean_streak": 0, "streak": 0, "demon_used": 0, "demons": 0, "made": []}  # 메인 화면 정산서·청구서용
 var heirloom := false  # 시작 퍽 "상속된 납 주사위"(첫 요트에서 한 번)
 var meta_pins: Array[String] = []  # 메인 화면에서 고정한 카드(1~10층 안 팩에 한 번씩 나옴)
 var setup := {}  # 메인 화면(VIP 테이블)에서 받은 런 설정 {perks, bans, pins}
@@ -324,6 +324,8 @@ func meta_result() -> Dictionary:
 	var out := {}
 	for k: String in ["floors", "bosses", "bound_only_floors", "yacht_hands", "no_demon_boss20", "clean_streak"]:
 		out[k] = int(meta_stats[k])
+	out["demons"] = int(meta_stats.get("demons", 0))
+	out["made"] = (meta_stats.get("made", []) as Array).duplicate()  # 이번 런에 처음 만들어 본 유닛(승급·변이·혼혈·72악마) → 메인 화면 해금 조건
 	out["run_end"] = phase if phase in ["over", "clear"] else "quit"
 	return out
 
@@ -520,7 +522,16 @@ func merge(a: int, b: int, keep: int = 0, pick: String = "") -> bool:
 		"saw": int(roster[a].get("saw", 0)) + int(ub.get("saw", 0)), "gear": ub.get("gear", []).duplicate(),
 		"lv": maxi(int(roster[a].get("lv", 0)), int(ub.get("lv", 0)))}
 	roster.remove_at(a)
+	_note_made(str(p["type"]))
 	return true
+
+
+## 이번 런에 만들어 본 유닛을 적는다(메인 화면 해금 조건: 변이·혼혈 발견, 상급 처음 만들기 등).
+func _note_made(type: String) -> void:
+	var made: Array = meta_stats.get("made", [])
+	if not made.has(type):
+		made.append(type)
+	meta_stats["made"] = made
 
 
 ## 혼 계약 값(골드). 등급마다 다르고 한 번 맺으면 영구다.
@@ -639,7 +650,7 @@ func yacht_take() -> bool:
 	if phase != "yacht" or yacht.rolled == 0:
 		return false
 	var p := yacht_preview()
-	var types: Array = Battle.types_of_tier(p["tier"])
+	var types: Array = unlocked_types(int(p["tier"]))
 	var roll := Rng.new(Rng.mix(_floor_seed(), 0x5e1))
 	for i in p["units"]:
 		roster.append(_unit(types[roll.int_below(types.size())], p["pip"], -1, _free_bench_slot()))
@@ -828,12 +839,13 @@ func demon_state(id: String) -> Dictionary:
 			have += 1
 		mats.append({"type": m, "idx": pick})
 	var locked := false
+	var sealed := bans.has(id)  # 메인 화면 마도서에서 아직 해금 안 됐거나 금지한 악마
 	for m: String in d["mats"]:
 		if not m.begins_with("*") and not Data.balance()["units"].has(m):
 			locked = true
 	var ess := int(d["essence"])
-	return {"mats": mats, "have": have, "essence": ess, "essence_ok": essence >= ess, "locked": locked,
-		"ready": phase == "deploy" and not locked and have == mats.size() and essence >= ess}
+	return {"mats": mats, "have": have, "essence": ess, "essence_ok": essence >= ess, "locked": locked or sealed, "sealed": sealed,
+		"ready": phase == "deploy" and not locked and not sealed and have == mats.size() and essence >= ess}
 
 
 ## 재료 칸 m에 이 유닛을 바칠 수 있나. "*tier2" = 상급 아무거나(에픽·72악마 제외).
@@ -865,6 +877,8 @@ func exchange(id: String) -> bool:
 	roster.append(u)
 	essence -= int(st["essence"])
 	last_demon = id
+	meta_stats["demons"] = int(meta_stats.get("demons", 0)) + 1
+	_note_made(id)
 	_save_layout()
 	return true
 
@@ -1207,7 +1221,7 @@ static func from_save(d: Dictionary) -> RefCounted:
 	run.heirloom = bool(d.get("heirloom", false))
 	var ms: Dictionary = d.get("meta", {})
 	for k: String in ms:
-		run.meta_stats[k] = int(ms[k])
+		run.meta_stats[k] = (ms[k] as Array).duplicate() if ms[k] is Array else int(ms[k])
 	Cards.gilded = (d.get("gilded", []) as Array).duplicate()
 	run.opened.clear()
 	run._roll_floor()
@@ -1253,10 +1267,7 @@ func _start_perk(k: String) -> void:
 			for i in 2:
 				var slot := _free_bench_slot()
 				if slot >= 0:
-					var pool := Battle.lesser_types()
-					var ok: Array = pool.filter(func(t: String) -> bool: return not bans.has(t))
-					if ok.is_empty():
-						ok = pool
+					var ok := unlocked_types(0)
 					roster.append(_unit(str(ok[roll.int_below(ok.size())]), 1 + roll.int_below(6), -1, slot))
 		"ace":  # 숨긴 에이스: 요트 아이템 1개
 			var pool: Array = Cards.consumable_pool(0).filter(func(id: String) -> bool: return not is_battle_item(id))
@@ -1278,6 +1289,16 @@ const META_MAP := {
 	"dealer": "epic_dealer", "keeper": "epic_keeper", "cage": "bars", "upgrade": "",
 	"prepaid": "", "regular": "", "ace": "", "credit": "", "reserved": "", "heirloom": "", "banseal": "", "pinseal": "",
 }
+
+
+## 이번 런에 나와도 되는 그 등급 일반 유닛(메인 화면에서 해금 안 된 것·금지한 것은 bans에 들어 있다).
+## 하급·중급은 기본 계통(고블린·해골·데블)이 늘 열려 있어 비지 않는다. 혹시 비면 기본 계통으로.
+func unlocked_types(tier: int) -> Array:
+	var pool: Array = Battle.types_of_tier(tier)
+	var ok: Array = pool.filter(func(t: String) -> bool: return not bans.has(t))
+	if ok.is_empty():
+		ok = pool.filter(func(t: String) -> bool: return str(Data.balance()["units"][t].get("line", "")) in ["goblin", "skeleton", "devil"])
+	return ok if not ok.is_empty() else pool
 
 
 static func meta_key(k: String) -> String:

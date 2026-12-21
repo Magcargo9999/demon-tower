@@ -10,6 +10,8 @@ extends RefCounted
 ##   MetaSave.pins()         1~10층 사이에 반드시 한 번 나올 카드 키들
 ##   MetaSave.perks()        시작 퍽(♥ 카드 키)
 ##   MetaSave.settle(stats)  런 끝 정산. vip_table.settle(stats)가 이걸 부르고 연출까지 한다
+##   MetaSave.unlock_of(key)  이 카드를 여는 해금 항목(없으면 {} = 처음부터 열림·봉투 카드)
+##   MetaSave.unlock_text(u)  해금 조건 한 줄(마도서 빈 칸·계약서·정산서에 같은 문구)
 
 const Data := preload("res://src/data.gd")
 const Packs := preload("res://src/meta/packs.gd")
@@ -19,6 +21,7 @@ static var path := "user://meta.json"
 static var _d: Dictionary = {}
 static var _rules: Dictionary = {}
 static var _pages: Dictionary = {}
+static var _unlocks: Dictionary = {}
 static var _rng := RandomNumberGenerator.new()
 ## 시험·시안용: 비어 있지 않으면 다음 봉투는 이 키들로 나온다(앞에서부터 하나씩 꺼냄).
 static var script_next: Array = []
@@ -36,12 +39,20 @@ static func pages() -> Dictionary:
 	return _pages
 
 
+static func unlocks() -> Dictionary:
+	if _unlocks.is_empty():
+		_unlocks = JSON.parse_string(FileAccess.get_file_as_string("res://data/unlocks.json"))
+	return _unlocks
+
+
 static func data() -> Dictionary:
 	if _d.is_empty():
 		if FileAccess.file_exists(path):
 			var v: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
 			if v is Dictionary and int((v as Dictionary).get("v", 0)) == 1:
 				_d = v
+				if _migrate():
+					save()
 		if _d.is_empty():
 			_d = fresh()
 			save()
@@ -51,11 +62,115 @@ static func data() -> Dictionary:
 static func fresh() -> Dictionary:
 	var st: Dictionary = rules()["starter"]
 	var b := {}
-	for k: String in st["cards"]:
+	for k: String in st["cards"] + unlocks()["base"]["cards"]:
 		b[k] = 1
 	return {"v": 1, "chips": int(st["chips"]), "climbed": 0, "runs": 0, "binder": b, "pity": 0, "opened": 0,
 		"envelopes": (st["envelopes"] as Array).duplicate(), "loadout": {"perks": [], "bans": [], "pins": []},
-		"claims": {}, "claims_done": [], "bosses": 0, "pages_done": []}
+		"claims": {}, "claims_done": [], "bosses": 0, "pages_done": [], "unlocked": []}
+
+
+## 예전 저장(해금 표 전)을 맞춘다: 기본 카드를 채우고, 계통 카드를 한 장이라도 가졌으면 그 계통을 통째로 연다.
+## 바뀐 것이 있으면 true.
+static func _migrate() -> bool:
+	var b: Dictionary = _d["binder"]
+	var changed := false
+	if not _d.has("unlocked"):
+		_d["unlocked"] = []
+		changed = true
+	for k: String in unlocks()["base"]["cards"]:
+		if int(b.get(k, 0)) <= 0:
+			b[k] = 1
+			changed = true
+	for u: Dictionary in unlocks()["unlocks"]:
+		var any := false
+		for k: String in u["cards"]:
+			if int(b.get(k, 0)) > 0:
+				any = true
+		if not any:
+			continue
+		for k: String in u["cards"]:
+			if int(b.get(k, 0)) <= 0:
+				b[k] = 1
+				changed = true
+		if not (u["id"] in _d["unlocked"]):
+			_d["unlocked"].append(u["id"])
+			changed = true
+	return changed
+
+
+# ------------------------------------------------------------------ 해금(봉인 해제)
+## 이 카드를 여는 해금 항목. 처음부터 열린 카드·봉투로 모으는 카드(에픽·함정·도구·특전)는 {}.
+static func unlock_of(k: String) -> Dictionary:
+	for u: Dictionary in unlocks()["unlocks"]:
+		if k in u["cards"]:
+			return u
+	return {}
+
+
+## 해금 조건 한 줄. 문구는 strings.json unlock.when.*
+static func unlock_text(u: Dictionary) -> String:
+	var w: Dictionary = u.get("when", {})
+	if w.has("card"):
+		return Data.t("unlock.when.card", {"name": str(Cards.cards().get(str(w["card"]), {}).get("n", w["card"]))})
+	if w.has("made"):
+		return Data.t("unlock.when.made", {"name": Data.t("unit.%s.name" % str(w["made"]))})
+	if w.has("madeTier"):
+		return Data.t("unlock.when.madeTier", {"tier": Data.t("tier.%d" % int(w["madeTier"]))})
+	var need := int(w.get("need", 0))
+	match str(w.get("stat", "")):
+		"floors":
+			if need % 10 == 0:
+				return Data.t("unlock.when.boss", {"act": need / 10, "n": need})
+			return Data.t("unlock.when.floors", {"n": need})
+		"demons":
+			return Data.t("unlock.when.demon1") if need <= 1 else Data.t("unlock.when.demons", {"n": need})
+	return ""
+
+
+## 해금 항목의 이름(정산서·배너): 계통이면 "박쥐 계통", 하나짜리면 그 카드 이름.
+static func unlock_name(u: Dictionary) -> String:
+	if str(u.get("kind", "")) == "line":
+		return Data.t("unlock.line", {"name": str(Cards.cards()[u["cards"][0]]["n"])})
+	return str(Cards.cards()[u["cards"][0]]["n"])
+
+
+## 조건을 채웠나. stats = 런 정산 값(floors, demons, made...). 런 밖에서 부르면 stats = {} (카드 조건만 본다).
+static func _met(u: Dictionary, stats: Dictionary) -> bool:
+	var w: Dictionary = u.get("when", {})
+	if w.has("card"):
+		return copies(str(w["card"])) > 0
+	var made: Array = stats.get("made", [])
+	if w.has("made"):
+		return made.has(str(w["made"]))
+	if w.has("madeTier"):
+		for t: String in made:
+			var d: Dictionary = Data.balance()["units"].get(t, {})
+			if int(d.get("tier", -1)) == int(w["madeTier"]) and not d.get("epic", false):
+				return true
+		return false
+	if w.has("stat"):
+		return int(stats.get(str(w["stat"]), 0)) >= int(w["need"])
+	return false
+
+
+## 조건을 채운 항목을 연다(카드를 마도서에 넣음). 새로 연 항목 목록 [{id, name, text, cards:[add_card 결과]}].
+## 카드 열쇠(에픽 → 봉인 공작)는 연쇄로 열릴 수 있어 한 번 더 돈다.
+static func check_unlocks(stats: Dictionary) -> Array:
+	var out: Array = []
+	var done: Array = data()["unlocked"]
+	for _pass in 2:
+		for u: Dictionary in unlocks()["unlocks"]:
+			if u["id"] in done or not _met(u, stats):
+				continue
+			var got: Array = []
+			for k: String in u["cards"]:
+				if copies(k) <= 0:
+					got.append(add_card(k))
+			done.append(u["id"])
+			out.append({"id": u["id"], "name": unlock_name(u), "text": unlock_text(u), "kind": u["kind"], "cards": got, "keys": u["cards"]})
+	if not out.is_empty():
+		save()
+	return out
 
 
 static func save() -> void:
@@ -286,8 +401,9 @@ static func open_envelope() -> Dictionary:
 		hi = maxi(hi, int((Cards.cards()[k] as Dictionary)["r"]))
 	data()["pity"] = 0 if hi >= 3 else pb + 1
 	data()["opened"] = int(data()["opened"]) + 1
+	var ul := check_unlocks({})  # 열쇠 에픽이 들어오면 봉인 공작이 열린다
 	save()
-	return {"suit": suit, "cards": res, "pity_before": pb, "pity_after": pity(), "forced": force > 0}
+	return {"suit": suit, "cards": res, "pity_before": pb, "pity_after": pity(), "forced": force > 0, "unlocks": ul}
 
 
 static func price(suit: String) -> int:
@@ -364,5 +480,9 @@ static func settle(stats: Dictionary) -> Dictionary:
 	d["runs"] = int(d["runs"]) + 1
 	for e: String in envs:
 		(d["envelopes"] as Array).append(e)
+	# 봉인 해제: 이번 런 기록으로 채운 조건 → 다음 런부터 하우스 팩·72악마 교환에 나온다
+	var ul := check_unlocks(stats2)
+	for u: Dictionary in ul:
+		lines.append([Data.t("unlock.receipt", {"name": u["name"]}), 0, Data.t("unlock.receiptTag")])
 	save()
-	return {"lines": lines, "chips": total, "vip_before": vb, "vip_after": vip(), "envelopes": envs, "claims_done": done}
+	return {"lines": lines, "chips": total, "vip_before": vb, "vip_after": vip(), "envelopes": envs, "claims_done": done, "unlocks": ul}

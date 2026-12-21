@@ -130,11 +130,16 @@ func _run() -> void:
 		await _shot("19-climb")
 		await _wait(2.0)
 	if _want("settle"):
-		_t.settle({"floors": 35, "bosses": 2, "yacht_hands": 2, "bound_only_floors": 4, "clean_streak": 3, "run_end": "dead"})
+		_t.settle({"floors": 35, "bosses": 2, "yacht_hands": 2, "bound_only_floors": 4, "clean_streak": 3, "run_end": "dead", "demons": 1, "made": ["ogre", "goblin_blood"]})
 		await _wait(2.6)
 		await _shot("20-settle")
 		await _wait(1.4)
 		await _shot("21-settle-vip")
+		await _wait(1.6)
+		await _shot("21b-unlock-reveal")
+		while _t.mode != "settle":
+			await _wait(0.1)
+		await _shot("21c-settle-done")
 		_t.end_settle()
 		await _wait(1.5)
 		await _shot("22-main-after")

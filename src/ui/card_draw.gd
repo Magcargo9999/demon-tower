@@ -37,6 +37,8 @@ static func card_desc(c: Dictionary) -> String:
 				return Data.t("unit.%s.skillDesc" % id)
 			if d.get("mutation", false):
 				tier = Data.t("merge.mutTag") + " " + tier
+			elif d.get("hybrid", false):
+				tier = Data.t("merge.hybridTag") + " " + tier
 			return Data.t("ex.unitSub", {"tier": tier, "pip": int(c.get("pip", 0))})
 		"install":
 			return Data.t("inst.%s.short" % id)

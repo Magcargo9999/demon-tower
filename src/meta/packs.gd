@@ -5,12 +5,24 @@ extends RefCounted
 ## - III 이상 없이 열린 봉투가 pity(10)번 쌓이면 마지막 장이 III 이상 확정(장부 눈금)
 ## - 첫 봉투는 III 확정(starter.first_epic)
 ## 같은 등급 안에서는 아직 없는 카드가 두 배로 잘 나온다(초반 바인더가 빨리 찬다).
+## 해금 표(data/unlocks.json)로 여는 카드(유닛 계통·변이·혼혈·72악마)는 마도서에 들어온 뒤에만 봉투에 나온다(사본 = 단련).
+## 봉투로 처음 모으는 카드는 에픽 유닛과 함정·도구·특전뿐이다.
 
 const Cards := preload("res://src/meta/card3d.gd")
 
 
 ## rng: RandomNumberGenerator, owned: {key: copies}, force_min: 마지막 장 최소 등급(0이면 규칙대로)
+static var _owned: Dictionary = {}  # 이번 roll의 마도서 사본 수(잠긴 카드 거르기)
+static var _gated: Dictionary = {}  # 해금 표에 있는 카드 키 → true
+
+
 static func roll(suit: String, rules: Dictionary, rng: RandomNumberGenerator, owned: Dictionary, force_min: int = 0) -> Array:
+	_owned = owned
+	if _gated.is_empty():
+		var ul: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://data/unlocks.json"))
+		for u: Dictionary in (ul as Dictionary)["unlocks"]:
+			for k: String in u["cards"]:
+				_gated[k] = true
 	var env: Dictionary = rules["envelope"]
 	var w: Array = env["weights"].get(suit, [70, 25, 5, 0])
 	var n := int(env.get("cards", 3))
@@ -50,7 +62,7 @@ static func _pool(suit: String, r: int) -> Array:
 	var cs := Cards.cards()
 	for k: String in cs:
 		var d: Dictionary = cs[k]
-		if d["s"] == suit and int(d["r"]) == r:
+		if d["s"] == suit and int(d["r"]) == r and not (_gated.has(k) and int(_owned.get(k, 0)) <= 0):
 			out.append(k)
 	return out
 

@@ -54,6 +54,8 @@ func _initialize() -> void:
 	_check("72악마 엔진·변이·에픽·♦ 장비", _check_engines_gear)
 	_check("카드팩·전리품·장비 가방·변이 승급·소모품·서커스 설치물", _check_cards_items)
 	_check("메인 화면 설정: 시작 퍽 6종·금지·마도서에 없는 카드·금박·정산서 기록", _check_meta_setup)
+	_check("진화 트리: 승급 길·변이·혼혈·72악마 재료·역할군 유지·시리즈 에픽", _check_tree)
+	_check("해금 표: 기본 세트가 닫혀 있음·마도서 카드·잠긴 유닛이 팩·요트·교환에 안 샘", _check_unlocks)
 
 	var rep := {}
 	_check("봇 %d판: 막힘과 오류 없음" % runs, func() -> String:
@@ -704,8 +706,9 @@ func _check_skills() -> String:
 func _check_role_move() -> String:
 	var Battle := preload("res://src/logic/battle.gd")
 	var tr := int(Data.balance()["battle"]["tickRate"])
-	# 암살자(책략형): 앞줄 홉고블린을 지나 뒷줄 스켈레톤 등 뒤로 돌아가 친다, 뒤에서 치면 더 아프다
-	var bt := Battle.new(11, [_u("batimp", 2.5, 0.5, 9)], [_u("hobgoblin", 7.5, 3.5, 2), _u("skeleton", 10.5, 2.0, 2)])
+	# 암살자(책략형): 앞줄을 지나 뒷줄 스켈레톤 등 뒤로 돌아가 친다, 뒤에서 치면 더 아프다
+	# (앞줄은 역할 움직임이 없는 버퍼. 홉고블린은 2026-12-21 진화 트리 검수로 제어 역할이 되어 돌진으로 길을 막는다)
+	var bt := Battle.new(11, [_u("batimp", 2.5, 0.5, 9)], [_u("drummer", 7.5, 3.5, 2), _u("skeleton", 10.5, 2.0, 2)])
 	var hit_back := false
 	for i in tr * 6:
 		bt.step()
@@ -719,7 +722,7 @@ func _check_role_move() -> String:
 	var behind := b1._deal(b1.units[0], b1.units[1], 100.0, false)
 	_expect(behind > front, "뒤에서 친 피해가 더 크지 않음(%d, %d)" % [front, behind])
 	# 탱커: 뒷줄 데블에게 다가오는 적과 데블 사이에 선다
-	var b2 := Battle.new(13, [_u("boneknight", 3.5, 0.5, 9), _u("devil", 0.5, 2.5, 9)], [_u("hobgoblin", 6.5, 2.5, 2)])
+	var b2 := Battle.new(13, [_u("bigfur", 3.5, 0.5, 9), _u("devil", 0.5, 2.5, 9)], [_u("hobgoblin", 6.5, 2.5, 2)])
 	var between := false
 	for i in tr * 4:
 		b2.step()
@@ -814,7 +817,8 @@ func _check_synergy() -> String:
 			continue
 		_expect((lg["lines"] as Dictionary).has(str(d.get("line", ""))), "혈통 없음: " + t)
 		var rs: Array = d.get("roles", [])
-		_expect(rs.size() == (2 if d.get("named", false) or d.get("epic", false) else 1), "역할군 수가 맞지 않음: " + t)
+		var two: bool = d.get("named", false) or d.get("epic", false) or (int(d.get("tier", 0)) == 2 and not d.get("mutation", false))
+		_expect(rs.size() == (2 if two else 1), "역할군 수가 맞지 않음(하급·중급 1, 상급·에픽·72악마 2): " + t)
 	# 같은 유닛 두 마리는 하나로 센다
 	var c := Battle.synergy_count([{"type": "goblin"}, {"type": "goblin"}, {"type": "hobgoblin"}])
 	_expect(int(c["goblin"]["n"]) == 2 and int(c["goblin"]["level"]) == 2, "같은 유닛을 두 번 셈")
@@ -1387,7 +1391,7 @@ func _check_cards_items() -> String:
 		if m.roster[i]["type"] == "archdevil":
 			ai = i
 	_expect(Run.merge_result("hobgoblin", "archdevil") == "devilgoblin" and m.merge(hi, ai, 1) and m.roster.any(func(u: Dictionary) -> bool: return u["type"] == "devilgoblin"), "홉고블린+아크데블이 데블고블린이 안 됨")
-	_expect(Run.merge_result("goblin_blood", "hobgoblin") == "ogre" and Run.merge_result("devilgoblin", "hobgoblin") == "ogre" and Run.merge_result("skeleton_grave", "skeleton_grave") == "deathknight", "변이 → 상급 승급 길이 틀림")
+	_expect(Run.merge_result("goblin_blood", "hobgoblin") == "ogre" and Run.merge_result("devilgoblin", "hobgoblin") == "" and Run.merge_result("devilgoblin", "devilgoblin") == "" and Run.merge_result("skeleton_grave", "skeleton_grave") == "deathknight", "변이 → 상급 승급 길이 틀림")
 	_expect(Run.merge_result("epic_chip", "epic_chip") == "", "에픽이 승급됨")
 	# 요트 아이템
 	var y := Run.new(81)
@@ -1467,3 +1471,147 @@ func _check_meta_setup() -> String:
 	Run.new(1)  # 금박 무게를 비운다
 	_expect(Cards.gilded.is_empty(), "설정 없는 런이 금박 무게를 비우지 않음")
 	return "퍽 6종, 잠금 %d장" % run.bans.size()
+
+
+## 플레이어 유닛(적·보스·소환물·72악마 제외, 계통 있음).
+func _player_units() -> Array:
+	var out: Array = []
+	var u: Dictionary = Data.balance()["units"]
+	for k: String in u:
+		var d: Dictionary = u[k]
+		if not d.has("line") or d.get("minion", false) or d.get("boss", false) or d.get("enemy", false) or d.get("mid", false) or int(d["tier"]) >= 3:
+			continue
+		out.append(k)
+	return out
+
+
+## 진화 트리 검수(2026-12-21): 꼬인 곳이 다시 생기면 실패한다.
+func _check_tree() -> String:
+	var u: Dictionary = Data.balance()["units"]
+	var mu: Dictionary = Data.balance()["mutations"]
+	var n := 0
+	for k: String in _player_units():
+		var d: Dictionary = u[k]
+		if d.has("next"):
+			n += 1
+			var nx := str(d["next"])
+			_expect(u.has(nx), "%s의 승급 결과 %s가 없음" % [k, nx])
+			if not u.has(nx):
+				continue
+			_expect(int(u[nx]["tier"]) == int(d["tier"]) + 1, "%s(%d) → %s(%d): 한 단계 위가 아님" % [k, d["tier"], nx, u[nx]["tier"]])
+			_expect(str(u[nx].get("line", "")) == str(d["line"]), "%s → %s: 계통이 바뀜" % [k, nx])
+			if not d.get("mutation", false):
+				for r: String in d.get("roles", []):
+					_expect((u[nx].get("roles", []) as Array).has(r), "%s → %s: 역할군 %s를 잃음(승급하면 시너지가 깨짐)" % [k, nx, r])
+		if d.get("hybrid", false):
+			_expect(int(d["tier"]) == 2 and not d.has("next"), "혼혈 %s는 상급이고 더 승급하지 않아야 함" % k)
+		if d.get("epic", false):
+			_expect(not d.has("next"), "에픽 %s에 승급 길이 있음" % k)
+	for m: String in mu:
+		if not (mu[m] is Dictionary) or m == "upgrade":
+			continue
+		_expect(u.has(m), "변이·혼혈 %s가 유닛 표에 없음" % m)
+		if mu[m].has("from"):
+			_expect(u.has(str(mu[m]["from"])) and int(u[m]["tier"]) == int(u[str(mu[m]["from"])]["tier"]) + 1, "변이 %s: 재료 다음 단계가 아님" % m)
+		if mu[m].has("recipe"):
+			var rc: Array = mu[m]["recipe"]
+			_expect(u[m].get("hybrid", false) and str(u[rc[0]].get("line")) != str(u[rc[1]].get("line")) and int(u[rc[0]]["tier"]) + 1 == int(u[m]["tier"]),
+				"혼혈 %s: 서로 다른 계통 같은 등급 2체 → 한 단계 위가 아님" % m)
+			_expect(Run.merge_result(str(rc[0]), str(rc[1])) == m, "혼혈 %s 조합식이 승급 판정에서 안 나옴" % m)
+	for m: String in mu.get("upgrade", {}):
+		var to := str(mu["upgrade"][m])
+		_expect(u.has(m) and u.has(to) and str(u[to].get("line")) == str(u[m].get("line")) and int(u[to]["tier"]) == int(u[m]["tier"]) + 1, "변이 승급 %s → %s가 같은 계통 한 단계 위가 아님" % [m, to])
+	# 72악마: 재료가 있고, 혈통은 재료 계통 중 하나
+	var dm: Dictionary = Data.balance()["demons"]["types"]
+	for id: String in dm:
+		var mats: Array = dm[id]["mats"]
+		var lines: Array = []
+		for m: String in mats:
+			if m.begins_with("*"):
+				continue
+			_expect(u.has(m), "72악마 %s 재료 %s가 없음" % [id, m])
+			if u.has(m):
+				lines.append(str(u[m].get("line", "")))
+		if not lines.is_empty():
+			_expect(lines.has(str(u[id].get("line", ""))), "72악마 %s 혈통 %s가 재료 계통 %s 밖" % [id, u[id].get("line"), str(lines)])
+	# 시리즈 에픽은 그 시리즈 계통
+	for ser: Dictionary in Data.balance()["packs"]["series"]:
+		var sl: Array = ser.get("lines", [])
+		if sl.is_empty():
+			continue
+		for e: String in ser.get("epics", []):
+			_expect(sl.has(str(u[e].get("line", ""))), "시리즈 %s에 계통 밖 에픽 %s" % [ser["id"], e])
+	# 마도서 72악마 카드 열쇠 = balance 에픽 열쇠
+	var cards: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/cards.json"))
+	var keys: Dictionary = Data.balance()["epics"]["keys"]
+	for k: String in cards:
+		if cards[k].has("key"):
+			var id := Run.meta_key(k)
+			_expect(keys.has(id), "에픽 카드 %s의 런 키 %s에 열쇠 표가 없음" % [k, id])
+	return "승급 길 %d개" % n
+
+
+func _check_unlocks() -> String:
+	var MetaSave := preload("res://src/meta/meta_save.gd")
+	var Cards := preload("res://src/logic/cards.gd")
+	var cards: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/cards.json"))
+	var ul: Dictionary = MetaSave.unlocks()
+	var base: Array = ul["base"]["cards"]
+	var gated := {}
+	for e: Dictionary in ul["unlocks"]:
+		for k: String in e["cards"]:
+			_expect(cards.has(k), "해금 표 카드 %s가 마도서에 없음" % k)
+			_expect(not base.has(k), "%s가 기본이면서 해금 대상" % k)
+			_expect(not gated.has(k), "%s가 해금 항목 두 곳에 있음" % k)
+			gated[k] = true
+		_expect(MetaSave.unlock_text(e) != "", "해금 %s 조건 문구가 비었음" % e["id"])
+	# 플레이어 유닛과 72악마는 전부 마도서 카드가 있고, 기본이거나 해금 대상이다(어디서도 못 얻는 유닛 없음)
+	var binder_of := {}
+	for k: String in cards:
+		binder_of[Run.meta_key(k)] = k
+	for t: String in _player_units() + Run.demon_types():
+		_expect(binder_of.has(t), "유닛 %s에 마도서 카드가 없음" % t)
+		if binder_of.has(t):
+			var bk: String = binder_of[t]
+			_expect(base.has(bk) or gated.has(bk) or int(cards[bk]["r"]) == 3, "유닛 %s(%s)가 기본도 해금도 봉투 에픽도 아님" % [t, bk])
+	# 기본 세트는 닫혀 있다: 기본 유닛의 승급 결과·기본 72악마의 재료가 모두 기본
+	var base_ids: Array = base.map(func(k: String) -> String: return Run.meta_key(k))
+	for t: String in base_ids:
+		var d: Dictionary = Data.balance()["units"][t]
+		if d.has("next"):
+			_expect(base_ids.has(str(d["next"])), "기본 %s의 승급 결과 %s가 잠겨 있음" % [t, d["next"]])
+		if Data.balance()["demons"]["types"].has(t):
+			for m: String in Data.balance()["demons"]["types"][t]["mats"]:
+				_expect(m.begins_with("*") or base_ids.has(m), "기본 72악마 %s의 재료 %s가 잠겨 있음" % [t, m])
+	# 처음 시작한 사람(기본 카드만): 잠긴 유닛이 시작 팩·하우스 팩·요트·72악마 교환으로 새지 않는다
+	var locked: Array = []
+	for k: String in cards:
+		if gated.has(k) or int(cards[k]["r"]) == 3:
+			locked.append(k)
+	var leaks := 0
+	var seen := 0
+	for s in 40:
+		var run := Run.new(700 + s, {"locked": locked})
+		for f in [1, 12, 25, 33, 45]:
+			run.floor_no = f
+			for i in 3:
+				for c: Dictionary in run.open_pack("house")["cards"]:
+					if str(c.get("kind", "")) == "unit":
+						seen += 1
+						if run.bans.has(str(c["id"])):
+							leaks += 1
+		for u: Dictionary in run.roster:
+			if run.bans.has(str(u["type"])):
+				leaks += 1
+		for tier in 3:
+			for t: String in run.unlocked_types(tier):
+				if run.bans.has(t):
+					leaks += 1
+		for id: String in Run.demon_types():
+			var st := run.demon_state(id)
+			if run.bans.has(id):
+				_expect(st["sealed"] and not st["ready"], "잠긴 72악마 %s를 교환할 수 있음" % id)
+	_expect(leaks == 0, "잠긴 유닛이 %d번 샘" % leaks)
+	_expect(seen > 100, "시험 팩에서 유닛 카드가 너무 적음(%d)" % seen)
+	return "해금 항목 %d개, 기본 카드 %d장, 시험 유닛 카드 %d장 누수 0" % [(ul["unlocks"] as Array).size(), base.size(), seen]
+
