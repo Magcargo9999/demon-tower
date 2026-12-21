@@ -12,10 +12,27 @@ const GOLD_BRIGHT := Color("ecd08f")   # 올림 상태, 스킬
 const BLOOD := Color("a43a2c")         # 적
 const BLOOD_BRIGHT := Color("d9604c")  # 적 강조, 피해 숫자
 
-const FONT_TITLE: Font = preload("res://assets/fonts/NanumMyeongjo-Bold.ttf")
-const FONT_TITLE_LIGHT: Font = preload("res://assets/fonts/NanumMyeongjo-Regular.ttf")
-const FONT_BODY: Font = preload("res://assets/fonts/NanumGothic-Regular.ttf")
-const FONT_BODY_BOLD: Font = preload("res://assets/fonts/NanumGothic-Bold.ttf")
+## 글꼴(2026-12-21 사용자 선택: 시안 B + 블랙레터 카드). 라이선스는 assets/fonts/OFL-*.txt, 전부 SIL OFL 1.1.
+## 제목 = 함렛(날 선 세리프), 본문 = 프리텐다드, 카드 영문 = Pirata One(블랙레터), 숫자·로마 숫자 = Cinzel.
+const FONT_TITLE: Font = preload("res://assets/fonts/Hahmlet-ExtraBold.ttf")
+const FONT_TITLE_LIGHT: Font = preload("res://assets/fonts/Hahmlet-Regular.ttf")
+const FONT_BODY: Font = preload("res://assets/fonts/Pretendard-Regular.ttf")
+const FONT_BODY_BOLD: Font = preload("res://assets/fonts/Pretendard-SemiBold.ttf")
+const FONT_CARD: Font = preload("res://assets/fonts/PirataOne-Regular.ttf")    # 카드·팩 영문 제목(짧은 단어만)
+const FONT_NUM: Font = preload("res://assets/fonts/Cinzel.ttf")                # 칩·가격·로마 숫자
+const FONT_SYMBOL: Font = preload("res://assets/fonts/NotoSansSymbols2-Regular.ttf")
+
+
+## 빠진 글자 메우기. 한글 폰트들에 없는 기호(− ▴ ▾ ♛ ♦ ✓ …)는 기호 폰트가, 함렛에 없는 드문 한글 음절은
+## 프리텐다드가 그린다. 웹판은 시스템 폰트가 없어서 이 목록이 없으면 □로 나온다.
+static func _static_init() -> void:
+	var chain := {
+		FONT_TITLE: [FONT_BODY_BOLD, FONT_SYMBOL], FONT_TITLE_LIGHT: [FONT_BODY, FONT_SYMBOL],
+		FONT_BODY: [FONT_SYMBOL], FONT_BODY_BOLD: [FONT_SYMBOL],
+		FONT_CARD: [FONT_TITLE, FONT_SYMBOL], FONT_NUM: [FONT_TITLE, FONT_SYMBOL],
+	}
+	for f: Font in chain:
+		f.fallbacks = chain[f]
 
 const U := 8  # 간격 단위
 

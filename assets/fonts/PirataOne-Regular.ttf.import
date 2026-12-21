@@ -2,13 +2,13 @@
 
 importer="font_data_dynamic"
 type="FontFile"
-uid="uid://djr2n083ivkwj"
-path="res://.godot/imported/NanumMyeongjo-Regular.ttf-9db5ba482b2181009081166a00de0f12.fontdata"
+uid="uid://flokfiv6wjj0"
+path="res://.godot/imported/PirataOne-Regular.ttf-6b8bc6b65a8146f68fdd1dea30bf14c3.fontdata"
 
 [deps]
 
-source_file="res://assets/fonts/NanumMyeongjo-Regular.ttf"
-dest_files=["res://.godot/imported/NanumMyeongjo-Regular.ttf-9db5ba482b2181009081166a00de0f12.fontdata"]
+source_file="res://assets/fonts/PirataOne-Regular.ttf"
+dest_files=["res://.godot/imported/PirataOne-Regular.ttf-6b8bc6b65a8146f68fdd1dea30bf14c3.fontdata"]
 
 [params]
 

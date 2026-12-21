@@ -47,9 +47,10 @@ def font(name, size, weight=None):
 F_ROMAN = lambda s: font("Cinzel.ttf", s, 700)
 F_ROMAN_R = lambda s: font("Cinzel.ttf", s, 500)
 F_DECO = lambda s: font("CinzelDecorative-Bold.ttf", s)
-F_SERIF = lambda s: font("NanumMyeongjo-Bold.ttf", s)
-F_SANS = lambda s: font("NanumGothic-Regular.ttf", s)
-F_SANS_B = lambda s: font("NanumGothic-Bold.ttf", s)
+F_SERIF = lambda s: font("Hahmlet-ExtraBold.ttf", s)       # 한글 제목(함렛)
+F_SANS = lambda s: font("Pretendard-Regular.ttf", s)       # 본문(프리텐다드)
+F_SANS_B = lambda s: font("Pretendard-SemiBold.ttf", s)
+F_GOTH = lambda s: font("PirataOne-Regular.ttf", s)        # 카드 영문 낱말(블랙레터). 로마 숫자는 Cinzel 그대로
 
 
 def text_mask(txt, f, w=W, h=H, xy=(0, 0), anchor="la", spacing=0):
@@ -430,7 +431,7 @@ def back():
     mat.paint(disc, color=(0.035, 0.027, 0.024), metal=0.0, rough=0.5)
     em = place(symbol("emblem", (260, 338), stroke=2.4), W, H, W // 2 - 130, 120)
     mat.gold(em, 0.9)
-    mat.gold(text_mask("DOMVS · SIGILLVM", F_ROMAN_R(20), xy=(W / 2, 560), anchor="mm", spacing=5), 0.5)
+    mat.gold(text_mask("Domus · Sigillum", F_GOTH(30), xy=(W / 2, 560), anchor="mm", spacing=5), 0.5)
     mat.save("card_back")
     print("뒷면")
 
@@ -486,7 +487,7 @@ def envelope(suit, label, rn):
     emb = place(symbol("s-" + suit, (56, 56)), EW, EH, EW // 2 - 28, 226 - 28)
     wax(mat, EW / 2, 226, 64, SEAL_COL[suit], emb, seed=hash(suit) % 50)
     mat.gold(text_mask(label, F_SERIF(30), w=EW, h=EH, xy=(EW / 2, 340), anchor="mm", spacing=6), 0.6)
-    mat.gold(text_mask("DOMVS · SIGILLVM", F_ROMAN_R(18), w=EW, h=EH, xy=(EW / 2, 380), anchor="mm", spacing=6), 0.35)
+    mat.gold(text_mask("Domus · Sigillum", F_GOTH(26), w=EW, h=EH, xy=(EW / 2, 380), anchor="mm", spacing=6), 0.35)
     mat.gold(text_mask(rn, F_ROMAN(24), w=EW, h=EH, xy=(EW - 34, EH - 28), anchor="rm"), 0.5)
     mat.save("env_" + suit, 5.0)
     print("봉투", suit)
@@ -896,7 +897,7 @@ def receipt():
     mat.alpha = rrect(w, h, 0, 0, w - 1, h - 1, 6)
     mat.gold(rrect(w, h, 22, 22, w - 23, h - 23, 4, width=2), 0.5)
     mat.gold(rrect(w, h, 32, 32, w - 33, h - 33, 2, width=1), 0.3)
-    mat.gold(text_mask("MARKER", F_DECO(64), w=w, h=h, xy=(w / 2, 100), anchor="mm", spacing=4), 0.9)
+    mat.gold(text_mask("Marker", F_GOTH(84), w=w, h=h, xy=(w / 2, 100), anchor="mm", spacing=4), 0.9)
     mat.paint(text_mask("하우스 차용 정산서", F_SANS(20), w=w, h=h, xy=(w / 2, 152), anchor="mm"), color=MUTE)
     yy = np.zeros((h, w), np.float32)
     for k in range(6):

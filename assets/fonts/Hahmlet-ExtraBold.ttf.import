@@ -2,13 +2,13 @@
 
 importer="font_data_dynamic"
 type="FontFile"
-uid="uid://kncyikpt282k"
-path="res://.godot/imported/NanumGothic-Regular.ttf-c341778b694eaa84ce5137e4ac9fe2c9.fontdata"
+uid="uid://bw4i30dr8blwh"
+path="res://.godot/imported/Hahmlet-ExtraBold.ttf-4de9750906aa81dabbd6071e6f6cde8f.fontdata"
 
 [deps]
 
-source_file="res://assets/fonts/NanumGothic-Regular.ttf"
-dest_files=["res://.godot/imported/NanumGothic-Regular.ttf-c341778b694eaa84ce5137e4ac9fe2c9.fontdata"]
+source_file="res://assets/fonts/Hahmlet-ExtraBold.ttf"
+dest_files=["res://.godot/imported/Hahmlet-ExtraBold.ttf-4de9750906aa81dabbd6071e6f6cde8f.fontdata"]
 
 [params]
 
