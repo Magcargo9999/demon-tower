@@ -237,6 +237,7 @@ func _build_scout(run) -> void:
 			dm[1 if str(Data.balance()["units"][u["type"]].get("dmg", "phys")) == "magic" else 0] += 1
 	var mine_dmg: Label = host._label(_body, Data.t("scout.myDmg", {"p": dm[0], "m": dm[1]}), T.FONT_BODY, 13, T.GOLD_BRIGHT, Vector2(500, 52))
 	mine_dmg.size = Vector2(440, 18)
+	_tip(mine_dmg, Data.t("scout.dmgTip"))
 	var shown: int = mini(run.enemies.size(), 6)
 	for i in shown:
 		var e: Dictionary = run.enemies[i]
@@ -251,7 +252,7 @@ func _build_scout(run) -> void:
 		card.add_child(pic)
 		var info: Dictionary = Data.balance()["units"][type]
 		host._label(card, Data.t("unit.%s.name" % type), T.FONT_TITLE, 18, T.BONE, Vector2(136, 14))
-		host._label(card, Data.t("role." + info["role"]) + " · " + Data.t("dmg." + str(info.get("dmg", "phys"))), T.FONT_BODY, 13, T.BONE_DIM, Vector2(136, 40))
+		_tip(host._label(card, Data.t("role." + info["role"]) + " · " + Data.t("dmg." + str(info.get("dmg", "phys"))), T.FONT_BODY, 13, T.BONE_DIM, Vector2(136, 40)), Data.t("scout.dmgTip"))
 		var k := float(e.get("scale", 1.0))
 		var dv := roundi(float(info.get("def", 0)) * k)
 		var rv := roundi(float(info.get("res", 0)) * k)
@@ -273,7 +274,13 @@ func _build_scout(run) -> void:
 		var it: Dictionary = run.installs[i]
 		host._label(mine, Data.t("inst.%s.name" % it["type"]), T.FONT_BODY_BOLD, 14, T.BONE, Vector2(14, 44 + i * 64))
 		_wrap(host._label(mine, _inst_now(run, it["type"]), T.FONT_BODY, 12, T.BONE_DIM, Vector2(14, 66 + i * 64)), 252, 34)
-	host._label(_body, Data.t("scout.note"), T.FONT_BODY, 12, T.BONE_DIM, Vector2(32, 568))
+
+
+## 마우스를 올리면 풀이가 뜨는 글줄(매 판 보이면 피로한 규칙은 여기로 옮긴다).
+func _tip(l: Label, text: String) -> Label:
+	l.mouse_filter = Control.MOUSE_FILTER_PASS
+	l.tooltip_text = text
+	return l
 
 
 ## 설치물이 이번 층에서 하는 일 한 줄. 가시 함정은 적 지능 구간별로 밟는 수를 센다.
@@ -584,7 +591,6 @@ func _build_demon_panel(run, id: String) -> void:
 	btn_pin.pressed.connect(func() -> void:
 		host.run.toggle_pin(id)
 		host._refresh())
-	_wrap(host._label(_body, Data.t("contract.hint"), T.FONT_BODY, 12, T.BONE_DIM, Vector2(660, 484)), 280, 40)
 	btn_exchange = host._button(_body, "primary", Vector2(960, 476))
 	btn_exchange.custom_minimum_size = Vector2(288, 92)
 	btn_exchange.size = Vector2(288, 92)

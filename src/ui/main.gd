@@ -223,7 +223,7 @@ var merge_pick := ""
 var _yitems: Control  # 요트 화면 아이템 줄
 var _yitem := -1  # 쓰려고 고른 요트 아이템(run.items 번호)
 var _ydie := -1  # 고른 아이템이 쓸 주사위
-var _ylead := 1  # 납 주사위 방향(+1/−1)
+var _ylead := 1  # 납 주사위 방향(+1/-1)
 var btn_yitems: Array[Button] = []  # 승급 결과로 고른 변이(빈칸이면 일반)
 var btn_merge_ok: Button
 var btn_merge_cancel: Button
@@ -271,6 +271,9 @@ var _inv: Inventory  # 장비 가방·소모품 줄, 팩 까기 창, 카드 그�
 
 func _ready() -> void:
 	_read_params()
+	# 말풍선 도움말(tooltip)처럼 글꼴을 따로 안 준 곳도 본문 글꼴로. 웹판은 시스템 글꼴이 없어 이게 없으면 한글이 □로 나온다.
+	ThemeDB.fallback_font = T.FONT_BODY
+	ThemeDB.fallback_font_size = 14
 	get_tree().node_added.connect(_hook_press)  # 모든 버튼에 누름 반응(눌린 모양·고리·소리)
 	_build()
 	_show_title()
@@ -1592,7 +1595,7 @@ func _build_yacht() -> void:
 	_label(jp, Data.t("yacht.jackpot"), T.FONT_TITLE, 17, T.GOLD_BRIGHT, Vector2(14, 10))
 	btn_bet_down = _button(jp, "small", Vector2(14, 46))
 	btn_bet_down.custom_minimum_size = Vector2(52, 44)
-	btn_bet_down.text = "−"
+	btn_bet_down.text = "-"
 	btn_bet_down.pressed.connect(func() -> void: _bet(-1))
 	_bet_label = _label(jp, "0", T.FONT_TITLE, 24, T.BONE, Vector2(74, 50))
 	_bet_label.size = Vector2(120, 34)
@@ -1705,7 +1708,7 @@ func _build_yacht_items() -> void:
 			var d := 1 if k == 0 else -1
 			var lb := _button(_yitems, "small", Vector2(k * 92, y))
 			lb.custom_minimum_size = Vector2(84, 34)
-			lb.text = "+1" if d > 0 else "−1"
+			lb.text = "+1" if d > 0 else "-1"
 			lb.focus_mode = Control.FOCUS_NONE
 			if d == _ylead:
 				lb.add_theme_stylebox_override("normal", T.box(T.GOLD, T.GOLD_BRIGHT))

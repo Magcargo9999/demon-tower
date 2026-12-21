@@ -11,6 +11,7 @@ extends RefCounted
 ##   MetaSave.perks()        시작 퍽(♥ 카드 키)
 ##   MetaSave.settle(stats)  런 끝 정산. vip_table.settle(stats)가 이걸 부르고 연출까지 한다
 
+const Data := preload("res://src/data.gd")
 const Packs := preload("res://src/meta/packs.gd")
 const Cards := preload("res://src/meta/card3d.gd")
 
@@ -328,17 +329,17 @@ static func settle(stats: Dictionary) -> Dictionary:
 	var lines: Array = []
 	var total := 0
 	var c1 := floors * int(rl["chips"]["per_floor"])
-	lines.append(["오른 층 %d" % floors, c1])
+	lines.append([Data.t("ledger.floors", {"n": floors}), c1])
 	total += c1
 	if bosses > 0:
 		var c2 := bosses * int(rl["chips"]["per_boss"])
-		lines.append(["하우스 간부 %d명" % bosses, c2])
+		lines.append([Data.t("ledger.bosses", {"n": bosses}), c2])
 		total += c2
 	var envs: Array = []
 	var bf: Array = rl["boss_first_kill"]
 	for i in range(int(d["bosses"]), mini(bosses, bf.size())):
 		envs.append(bf[i])
-		lines.append(["간부 첫 처치 · %s" % rl["envelope"]["label"][bf[i]], 0])
+		lines.append([Data.t("ledger.bossFirst", {"label": rl["envelope"]["label"][bf[i]]}), 0])
 	d["bosses"] = maxi(int(d["bosses"]), bosses)
 	var done: Array = []
 	var stats2 := stats.duplicate()
@@ -353,11 +354,11 @@ static func settle(stats: Dictionary) -> Dictionary:
 			d["claims_done"].append(c["id"])
 			done.append(c["id"])
 			if c.has("chips"):
-				lines.append(["청구서 · " + c["title"], int(c["chips"])])
+				lines.append([Data.t("ledger.claim", {"title": c["title"]}), int(c["chips"])])
 				total += int(c["chips"])
 			if c.has("envelope"):
 				envs.append(c["envelope"])
-				lines.append(["청구서 · " + c["title"], 0])
+				lines.append([Data.t("ledger.claim", {"title": c["title"]}), 0])
 	d["chips"] = chips() + total
 	d["climbed"] = int(d["climbed"]) + floors
 	d["runs"] = int(d["runs"]) + 1

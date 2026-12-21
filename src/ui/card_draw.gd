@@ -32,13 +32,12 @@ static func card_desc(c: Dictionary) -> String:
 	match str(c.get("kind", "")):
 		"unit":
 			var d: Dictionary = Data.balance()["units"].get(id, {})
-			var tiers: Array[String] = ["하급", "중급", "상급"]
-			var tier: String = tiers[clampi(int(d.get("tier", 0)), 0, 2)]
+			var tier := Data.t("tier.%d" % clampi(int(d.get("tier", 0)), 0, 2))
 			if d.get("epic", false):
 				return Data.t("unit.%s.skillDesc" % id)
 			if d.get("mutation", false):
-				tier = "변이 " + tier
-			return "%s · 눈 %d" % [tier, int(c.get("pip", 0))]
+				tier = Data.t("merge.mutTag") + " " + tier
+			return Data.t("ex.unitSub", {"tier": tier, "pip": int(c.get("pip", 0))})
 		"install":
 			return Data.t("inst.%s.short" % id)
 		"gear":
