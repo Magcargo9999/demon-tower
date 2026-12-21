@@ -218,7 +218,7 @@
       "next": "archdevil",
       "int": 6,
       "roles": [
-        "engineer"
+        "mage"
       ],
       "dmg": "magic",
       "def": 3,
@@ -244,7 +244,7 @@
       "next": "ogre",
       "int": 3,
       "roles": [
-        "bruiser"
+        "control"
       ],
       "dmg": "phys",
       "def": 10,
@@ -271,7 +271,7 @@
       "next": "deathknight",
       "int": 5,
       "roles": [
-        "tank"
+        "marksman"
       ],
       "dmg": "phys",
       "def": 16,
@@ -327,6 +327,7 @@
       "line": "goblin",
       "int": 4,
       "roles": [
+        "control",
         "tank"
       ],
       "dmg": "phys",
@@ -355,6 +356,7 @@
       "line": "skeleton",
       "int": 6,
       "roles": [
+        "marksman",
         "summoner"
       ],
       "dmg": "phys",
@@ -381,7 +383,8 @@
       "line": "devil",
       "int": 8,
       "roles": [
-        "mage"
+        "mage",
+        "engineer"
       ],
       "dmg": "magic",
       "def": 8,
@@ -459,6 +462,7 @@
       "steal": 0.2,
       "body": "brute",
       "roles": [
+        "assassin",
         "marksman"
       ],
       "dmg": "phys",
@@ -548,6 +552,7 @@
       "int": 6,
       "body": "brute",
       "roles": [
+        "healer",
         "mage"
       ],
       "dmg": "magic",
@@ -635,7 +640,8 @@
       "int": 7,
       "body": "brute",
       "roles": [
-        "buffer"
+        "buffer",
+        "control"
       ],
       "dmg": "magic",
       "def": 6,
@@ -688,7 +694,7 @@
       "int": 3,
       "body": "brute",
       "roles": [
-        "control"
+        "tank"
       ],
       "dmg": "phys",
       "def": 16,
@@ -716,6 +722,7 @@
       "int": 4,
       "body": "giant",
       "roles": [
+        "tank",
         "bruiser"
       ],
       "dmg": "phys",
@@ -874,7 +881,7 @@
         "row": 0.6
       },
       "tier": 3,
-      "line": "goblin",
+      "line": "bat",
       "int": 9,
       "named": true,
       "roles": [
@@ -974,32 +981,33 @@
     },
     "devilgoblin": {
       "role": "mid",
-      "hp": 407,
-      "atk": 4,
+      "hp": 640,
+      "atk": 5,
       "range": 2.6,
       "atkCd": 1.0,
       "move": 1.9,
       "skill": {
-        "cd": 7.0,
+        "cd": 6.0,
         "mult": 1.0,
         "kind": "turret",
         "minion": "fireturret",
-        "minionSec": 10.0
+        "minionSec": 12.0
       },
-      "tier": 1,
+      "tier": 2,
       "line": "goblin",
-      "int": 6,
+      "int": 7,
       "roles": [
-        "engineer"
+        "engineer",
+        "mage"
       ],
       "dmg": "magic",
-      "def": 5,
-      "res": 12,
+      "def": 10,
+      "res": 14,
       "lines": [
         "goblin",
         "devil"
       ],
-      "mutation": true
+      "hybrid": true
     },
     "goblin_blood": {
       "role": "melee",
@@ -2165,7 +2173,7 @@
     "buffMax": 5
   },
   "mutations": {
-    "_note": "변이는 중급 자리(설계 명세 3절). 승급 때 일반/변이 고름. 능력치 = 대체 중급 × 1.1.",
+    "_note": "변이는 중급 자리(설계 명세 3절). 승급 때 일반/변이 고름. 능력치 = 대체 중급 × 1.1. 혼혈(hybrid)은 서로 다른 계통 중급 2체로 만드는 상급 자리, 더 승급하지 않는다(진화 트리 검수 2026-12-21).",
     "goblin_blood": {
       "from": "goblin",
       "killsAtLeast": 8
@@ -2183,8 +2191,7 @@
     },
     "upgrade": {
       "goblin_blood": "ogre",
-      "skeleton_grave": "deathknight",
-      "devilgoblin": "ogre"
+      "skeleton_grave": "deathknight"
     }
   },
   "epics": {
@@ -2322,7 +2329,7 @@
         ],
         "epics": [
           "epic_boss",
-          "epic_ledger"
+          "epic_chip"
         ]
       },
       {
@@ -2375,9 +2382,8 @@
           "m5"
         ],
         "epics": [
-          "epic_chip",
-          "epic_boss",
-          "epic_keeper"
+          "epic_ledger",
+          "epic_roulette"
         ]
       },
       {
