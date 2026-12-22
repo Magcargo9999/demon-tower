@@ -2467,7 +2467,7 @@
     "_note": "2026-12-21 사용자 지시: 10층을 깨고 다음 맵에 가져가는 게 너무 많다. 인게임 것 대신 유닛 하나와 퍽 같은 유물 하나를 무작위로(아이작 느낌). 데려갈 유닛은 가진 유닛 중 무작위 하나(72악마 제외). 설치물·장비·소모품·금화는 남기지 않고, 정수는 남는다(72악마 공물). 새 맵은 그 맵 시리즈 시작 공통팩으로 시작한다.",
     "heirs": 1,
     "keepEssence": true,
-    "bufferFloors": 4,
+    "bufferFloors": 2,
     "bufferFromFloor": 2
   },
   "perks": {
@@ -3532,7 +3532,7 @@
     }
   },
   "encounters": {
-    "_note": "층 편성(오토체스 크립 라운드처럼 층마다 위협이 다르고 대응법이 있다). 맵 안 1~4층은 하나, 6~9층은 둘을 섞는다. from = [맵 번호(0부터), 맵 안 층]. 섞기 무게 mix.",
+    "_note": "층 편성(오토체스 크립 라운드처럼 층마다 위협이 다르고 대응법이 있다). 맵 안 1~4층은 하나, 6~9층은 둘을 섞는다. from = [맵 번호(0부터), 맵 안 층]. 섞기 무게 mix. pool = easy(막 첫 두 층·쉼 층에서만) / hard(나머지), 레벨 시트가 고른다(슬레이 더 스파이어 쉬운 풀·어려운 풀). 그 층에 처음 열리는 편성은 풀과 상관없이 먼저 나온다. form = 적 진형(wall 벽·pincer 집게·battery 포대·rush 돌격·flank 측면).",
     "list": {
       "brawl": {
         "from": [
@@ -3543,7 +3543,9 @@
           "e_thug": 3,
           "e_guard": 1,
           "e_croupier": 1
-        }
+        },
+        "pool": "easy",
+        "form": "wall"
       },
       "ambush": {
         "from": [
@@ -3553,7 +3555,9 @@
         "mix": {
           "e_collector": 3,
           "e_thug": 1
-        }
+        },
+        "pool": "hard",
+        "form": "flank"
       },
       "phalanx": {
         "from": [
@@ -3564,7 +3568,9 @@
           "e_guard": 3,
           "e_croupier": 2,
           "e_medic": 1
-        }
+        },
+        "pool": "easy",
+        "form": "wall"
       },
       "artillery": {
         "from": [
@@ -3575,7 +3581,9 @@
           "e_croupier": 3,
           "e_sniper": 2,
           "e_guard": 1
-        }
+        },
+        "pool": "hard",
+        "form": "battery"
       },
       "bombs": {
         "from": [
@@ -3586,7 +3594,9 @@
           "e_bomber": 3,
           "e_thug": 1,
           "e_croupier": 1
-        }
+        },
+        "pool": "hard",
+        "form": "rush"
       },
       "debt": {
         "from": [
@@ -3597,7 +3607,9 @@
           "e_summoner": 2,
           "e_guard": 1,
           "e_sniper": 1
-        }
+        },
+        "pool": "hard",
+        "form": "pincer"
       },
       "execution": {
         "from": [
@@ -3608,8 +3620,161 @@
           "e_brute": 1,
           "e_thug": 2,
           "e_medic": 1
-        }
+        },
+        "pool": "hard",
+        "form": "wall"
       }
     }
+  },
+  "levelSheet": {
+    "_note": "레벨 시트(2026-12-21 레벨디자인 재조사). 막 하나 = 기승전결 한 바퀴: 도입(쉬운 풀) → 전개(어려운 풀·정예) → 5층 중간 보스(검문 1) → 쉼(쉬운 풀, 힘을 즐기는 층) → 비틀기(편성 2개 섞기) → 고비(정예 2) → 10층 보스(검문 2). 일반 적 강도 = maps[막].scale × floors[층].mul × mul, 막 첫 startFloors층은 × maps.startMul(계승 의식 뒤 힘이 작다). 중간 보스 몸 = 그 층 강도 × midMul, 막 보스 몸 = × bossMul. 적 수 = maps.count + floors.count(전장 칸까지). 정예 = floors.elites(0이면 0) + maps.elites. scale이 막마다 고르지 않은 건 전장 크기·적 수·함정이 막마다 달라서다. 값은 사람 수준 봇의 강도 시험 전투(test/difficulty.gd probe)로 targets에 맞춘다.",
+    "mul": 1.0,
+    "maps": [
+      {
+        "scale": 0.724,
+        "count": 4,
+        "elites": 0,
+        "midMul": 1.037,
+        "bossMul": 2.497,
+        "startMul": 1.187
+      },
+      {
+        "scale": 0.948,
+        "count": 5,
+        "elites": 0,
+        "midMul": 1.102,
+        "bossMul": 1.336,
+        "startMul": 0.58
+      },
+      {
+        "scale": 0.947,
+        "count": 6,
+        "elites": 0,
+        "midMul": 1.248,
+        "bossMul": 1.093,
+        "startMul": 0.96
+      },
+      {
+        "scale": 0.823,
+        "count": 7,
+        "elites": 1,
+        "midMul": 1.12,
+        "bossMul": 1.42,
+        "startMul": 1.162
+      },
+      {
+        "scale": 0.899,
+        "count": 8,
+        "elites": 1,
+        "midMul": 1.3,
+        "bossMul": 1.094,
+        "startMul": 1.083
+      }
+    ],
+    "floors": [
+      {
+        "beat": "도입",
+        "mul": 0.418,
+        "count": 0,
+        "elites": 0,
+        "pool": "easy",
+        "mix": 1
+      },
+      {
+        "beat": "도입",
+        "mul": 0.684,
+        "count": 0,
+        "elites": 0,
+        "pool": "easy",
+        "mix": 1
+      },
+      {
+        "beat": "전개",
+        "mul": 0.899,
+        "count": 1,
+        "elites": 0,
+        "pool": "hard",
+        "mix": 1
+      },
+      {
+        "beat": "전개",
+        "mul": 1.0,
+        "count": 1,
+        "elites": 1,
+        "pool": "hard",
+        "mix": 1
+      },
+      {
+        "beat": "중간 보스",
+        "mul": 1.0,
+        "count": 1,
+        "elites": 0,
+        "pool": "hard",
+        "mix": 1
+      },
+      {
+        "beat": "쉼",
+        "mul": 1.56,
+        "count": 1,
+        "elites": 0,
+        "pool": "easy",
+        "mix": 1
+      },
+      {
+        "beat": "비틀기",
+        "mul": 1.437,
+        "count": 2,
+        "elites": 1,
+        "pool": "hard",
+        "mix": 2
+      },
+      {
+        "beat": "비틀기",
+        "mul": 1.747,
+        "count": 2,
+        "elites": 1,
+        "pool": "hard",
+        "mix": 2
+      },
+      {
+        "beat": "고비",
+        "mul": 1.842,
+        "count": 2,
+        "elites": 2,
+        "pool": "hard",
+        "mix": 2
+      },
+      {
+        "beat": "보스",
+        "mul": 1.1,
+        "count": 1,
+        "elites": 0,
+        "pool": "hard",
+        "mix": 1
+      }
+    ],
+    "targets": {
+      "_note": "보통 봇(test/smart_bot.gd 1단계, 역할대로 배치)의 층별 목표 패배율(%, 막 안 1~10층) × 막 배율(mapMul). 이 목표면 보통 봇 런 완주 약 10~15%(슬더스 1 승천 0 런 승률 9%, 슬더스 2 16%). 고수 봇(2단계)은 이보다 조금 낫다.",
+      "normal": [
+        3,
+        4,
+        7,
+        9,
+        20,
+        4,
+        9,
+        11,
+        14,
+        30
+      ],
+      "mapMul": [
+        0.6,
+        0.8,
+        0.9,
+        1.0,
+        1.05
+      ]
+    },
+    "startFloors": 2
   }
 }

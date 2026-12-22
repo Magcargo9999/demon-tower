@@ -62,6 +62,7 @@ func _initialize() -> void:
 	_check("전투 개편(v.0.24): 필살기 기세·적 고유 기믹·편성·5층 중간 보스·유물·시작 공통팩", _check_overhaul)
 	_check("딜 순위: 준·받은 피해·회복 합계, 잡몹은 부른 유닛 몫, 1초 기록", _check_meter)
 	_check("역할 문장·위력: 모든 역할군에 그림, 승급·단련·계약이면 위력이 오름", _check_power)
+	_check("레벨 시트: 막 × 박자 강도·쉬운/어려운 편성 풀·적 진형", _check_level_sheet)
 
 	var rep := {}
 	_check("봇 %d판: 막힘과 오류 없음" % runs, func() -> String:
@@ -269,6 +270,10 @@ func _check_strings() -> String:
 		used["fx.roulette.%d" % n] = true
 	for n in 5:  # 맵별 방 이름(arena._follow_floor)
 		used["arena.room.%d" % n] = true
+	for id: String in Data.balance()["encounters"]["list"]:  # 적 진형 이름(정찰 탭)
+		var form := str(Data.balance()["encounters"]["list"][id].get("form", ""))
+		if form != "":
+			used["form.%s.name" % form] = true
 	for k: String in ["card.material", "card.gearItem", "card.consumable"]:
 		used[k] = true
 	var strings := Data.strings()
@@ -1777,3 +1782,54 @@ func _check_overhaul() -> String:
 	r.open_pending()
 	_expect(r.roster.size() == 3 and r.deployed_count() == 3 and r.roster.all(func(u) -> bool: return u["soul"]), "시작 공통팩 유닛이 계약 상태로 전장에 서지 않음")
 	return "필살기 %d회, 정면 피해 %d/%d" % [ults, front, back]
+
+
+## 레벨 시트(balance levelSheet): 50층 모두 강도가 양수, 쉬운 층은 쉬운 풀(그 층에 처음 열리는 편성만 예외),
+## 진형대로 적이 적 배치 구역 안 서로 다른 칸에, 보스 몸은 시트 배율대로.
+func _check_level_sheet() -> String:
+	var ls: Dictionary = Data.balance()["levelSheet"]
+	var per := int(Data.balance()["run"]["floorsPerMap"])
+	var list: Dictionary = Data.balance()["encounters"]["list"]
+	_expect(ls["floors"].size() == per and ls["maps"].size() == 5, "레벨 시트 층·막 수가 맞지 않음")
+	for id: String in list:
+		_expect(str(list[id].get("pool", "")) in ["easy", "hard"], "편성 %s의 풀이 easy/hard가 아님" % id)
+		_expect(str(list[id].get("form", "")) in ["wall", "pincer", "battery", "rush", "flank"], "편성 %s의 진형이 없음" % id)
+	var forms := {}
+	for f in range(1, 51):
+		var sh := Battle.sheet_of(f)
+		_expect(float(sh["scale"]) > 0.0 and int(sh["count"]) >= 1, "%d층 시트 강도·적 수가 이상함" % f)
+		for s in 3:
+			var seed := Rng.mix(0x1e5e + s, f)
+			var enc := Battle.encounter_of(seed, f)
+			var in_map := (f - 1) % per + 1
+			if str(sh["pool"]) == "easy":
+				for id: String in enc:
+					var fr: Array = list[id]["from"]
+					var fresh := int(fr[0]) == (f - 1) / per and int(fr[1]) == in_map
+					_expect(fresh or str(list[id]["pool"]) == "easy", "%d층(쉬운 층)에 어려운 편성 %s" % [f, id])
+			var foes := Battle.roll_enemies(seed, f)
+			var fd := Battle.field_of(f)
+			var cells := {}
+			for e: Dictionary in foes:
+				if e.has("boss") or e.has("mid") or str(e["type"]) == "bell" or Data.balance()["hazards"].has(str(e["type"])):
+					continue
+				var c := Vector2i(int(floorf(float(e["x"]))), int(floorf(float(e["y"]))))
+				_expect(c.x >= fd.x - fd.z and c.x < fd.x and c.y >= 0 and c.y < fd.y, "%d층 적이 적 배치 구역 밖 %s" % [f, str(c)])
+				_expect(not cells.has(c), "%d층 적 둘이 같은 칸 %s" % [f, str(c)])
+				cells[c] = true
+				_expect(absf(float(e["scale"]) - float(sh["scale"])) < 0.0001, "%d층 일반 적 강도가 시트와 다름" % f)
+			for e: Dictionary in foes:
+				if e.has("boss") or e.has("mid"):
+					_expect(absf(float(e["scale"]) - float(sh["scale"]) * float(sh["bossMul"])) < 0.0001, "%d층 보스 강도가 시트 배율과 다름" % f)
+			forms[Battle.formation_of(seed, f)] = true
+	# 집게 진형: 적이 위·아래 끝 쪽으로 갈라진다(가운데 줄이 비어 있음)
+	var roll := Rng.new(7)
+	var cells2: Array[Vector2i] = []
+	for c in range(8, 12):
+		for r in 6:
+			cells2.append(Vector2i(c, r))
+	var kinds: Array[String] = ["e_thug", "e_thug", "e_croupier", "e_croupier"]
+	var spots := Battle._form_cells(roll, "pincer", kinds, cells2, 12, 6, 4)
+	var ys: Array = spots.map(func(v: Vector2i) -> int: return v.y)
+	_expect(ys.min() <= 1 and ys.max() >= 4, "집게 진형이 위아래로 갈라지지 않음 %s" % str(ys))
+	return "막 5 × 층 10, 진형 %s" % ", ".join(forms.keys().filter(func(k: String) -> bool: return k != ""))

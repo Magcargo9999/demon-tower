@@ -226,6 +226,10 @@ static func roll_enemies(floor_seed: int, floor_no: int) -> Array[Dictionary]:
 		var cm: Array = r["enemyCountByMap"][mini(map_no, r["enemyCountByMap"].size() - 1)]
 		count = int(cm[0]) + roundi(float(int(cm[1]) - int(cm[0])) * float(mini(in_map, per - 1) - 1) / float(maxi(1, per - 2)))
 	var scale: float = float(r["enemyStartScale"]) + float(r["enemyScalePerFloor"]) * (eff - 1)
+	var sheet := sheet_of(floor_no)
+	if not sheet.is_empty():  # 레벨 시트: 막 × 막 안 층(박자)으로 강도·적 수·정예를 정한다
+		scale = float(sheet["scale"])
+		count = int(sheet["count"])
 	var fd := field_of(floor_no)
 	var fw: int = fd.x
 	var fh: int = fd.y
@@ -241,6 +245,8 @@ static func roll_enemies(floor_seed: int, floor_no: int) -> Array[Dictionary]:
 	if puzzle:
 		var el: Dictionary = r["elite"]
 		elites = 2 if in_map >= int(el["twoFrom"]) else (1 if in_map >= int(el["oneFrom"]) else 0)
+	if not sheet.is_empty():
+		elites = int(sheet["elites"])
 	var bn := boss_of_floor(floor_no)
 	var mid := mid_of_floor(floor_no)
 	var bs: Dictionary = Data.balance()["bosses"]
@@ -262,10 +268,8 @@ static func roll_enemies(floor_seed: int, floor_no: int) -> Array[Dictionary]:
 	for t: String in mix:
 		total += float(mix[t])
 	var out: Array[Dictionary] = []
-	for i in count:
-		if cells.is_empty():
-			break
-		var cell: Vector2i = cells.pop_at(roll.int_below(cells.size()))
+	var kinds: Array[String] = []
+	for i in mini(count, cells.size()):
 		var pick := roll.next() * total
 		var type: String = mix.keys()[0]
 		for t: String in mix:
@@ -273,6 +277,12 @@ static func roll_enemies(floor_seed: int, floor_no: int) -> Array[Dictionary]:
 			if pick <= 0.0:
 				type = t
 				break
+		kinds.append(type)
+	# 진형: 편성마다 적이 서는 모양이 정해져 있다(정찰에서 보고 배치를 바꾸게). 없으면 아무 칸.
+	var spots := _form_cells(roll, formation_of(floor_seed, floor_no) if bn == 0 and mid == "" else "", kinds, cells, fw, fh, dc)
+	for i in kinds.size():
+		var cell: Vector2i = spots[i]
+		var type: String = kinds[i]
 		# 적 지능은 층마다 흔들리고 맵이 깊어질수록 오른다. 함정을 살지 이걸 보고 정한다.
 		var spread := int(Data.balance()["ai"]["enemyIntelSpread"])
 		var intel := clampi(int(Data.balance()["units"][type]["int"]) + roll.int_below(spread * 2 + 1) - spread + map_no, 1, 10)
@@ -292,11 +302,12 @@ static func roll_enemies(floor_seed: int, floor_no: int) -> Array[Dictionary]:
 		var at := Vector2(float(bd["at"][0]), float(bd["at"][1]))
 		if bd.has("atRel"):
 			at = Vector2(float(fw) * float(bd["atRel"][0]), float(fh) * float(bd["atRel"][1]))
-		out.append({"type": bd["type"], "x": at.x, "y": at.y, "scale": scale, "intel": int(Data.balance()["units"][bd["type"]]["int"]), "boss": bn})
+		var boss_scale := scale * float(sheet.get("bossMul", 1.0))
+		out.append({"type": bd["type"], "x": at.x, "y": at.y, "scale": boss_scale, "intel": int(Data.balance()["units"][bd["type"]]["int"]), "boss": bn})
 		for p: Array in bd.get("bells", []):
 			out.append({"type": "bell", "x": float(p[0]), "y": float(p[1]), "scale": scale, "intel": 1})
 	elif mid != "":  # 맵 5층: 체력이 큰 중간 보스
-		out.append({"type": mid, "x": float(fw) * float(bs["mid"]["at"]), "y": float(fh) * 0.5, "scale": scale, "intel": int(Data.balance()["units"][mid]["int"]), "mid": map_no + 1})
+		out.append({"type": mid, "x": float(fw) * float(bs["mid"]["at"]), "y": float(fh) * 0.5, "scale": scale * float(sheet.get("bossMul", 1.0)), "intel": int(Data.balance()["units"][mid]["int"]), "mid": map_no + 1})
 	elif puzzle:
 		out.append_array(_roll_hazards(roll, map_no, in_map, fw, fh, dc, ter))
 	return out
@@ -324,10 +335,105 @@ static func encounter_of(floor_seed: int, floor_no: int) -> Array:
 	if fresh != "":
 		out.append(fresh)
 	var want := 2 if in_map >= 6 else 1
+	var sheet := sheet_of(floor_no)
+	if not sheet.is_empty():  # 레벨 시트: 쉬운 풀(막 첫 층·쉼)과 어려운 풀(슬레이 더 스파이어처럼), 섞는 편성 수
+		want = int(sheet["mix"])
+		var pool := str(sheet["pool"])
+		var narrowed: Array = avail.filter(func(id: String) -> bool: return str(list[id].get("pool", "hard")) == pool)
+		if not narrowed.is_empty():
+			avail = narrowed
 	while out.size() < mini(want, avail.size()):
 		var id: String = avail[roll.int_below(avail.size())]
 		if not out.has(id):
 			out.append(id)
+	return out
+
+
+## 레벨 시트(balance levelSheet): 이 층의 박자·강도·적 수·정예·편성 풀. 시트가 없으면 빈 사전(옛 직선 공식).
+## 강도 = 막 기준 강도(maps[m].scale) × 막 안 층 배율(floors[i].mul). 적 수 = 막 기준 + 층 가감(전장 칸 수까지).
+static func sheet_of(floor_no: int) -> Dictionary:
+	var ls: Dictionary = Data.balance().get("levelSheet", {})
+	if ls.is_empty():
+		return {}
+	var per := int(Data.balance()["run"]["floorsPerMap"])
+	var map_no := (floor_no - 1) / per
+	var in_map := (floor_no - 1) % per + 1
+	var mp: Dictionary = ls["maps"][mini(map_no, ls["maps"].size() - 1)]
+	var fl: Dictionary = ls["floors"][mini(in_map, ls["floors"].size()) - 1]
+	var start := float(mp.get("startMul", 1.0)) if in_map <= int(ls.get("startFloors", 2)) else 1.0  # 막 첫 층들: 계승 의식 뒤 힘이 다시 작다
+	return {"beat": str(fl["beat"]), "scale": float(mp["scale"]) * float(fl["mul"]) * start * float(ls.get("mul", 1.0)),
+		"count": maxi(1, int(mp["count"]) + int(fl.get("count", 0))), "elites": maxi(0, int(fl.get("elites", 0)) + int(mp.get("elites", 0)) if int(fl.get("elites", 0)) > 0 else 0),
+		"pool": str(fl.get("pool", "hard")), "mix": int(fl.get("mix", 1)), "bossMul": float(mp.get("midMul", 1.0)) if in_map * 2 == per else float(mp.get("bossMul", 1.0))}
+
+
+## 이 층 적의 진형(첫 편성의 form). 정찰 탭에 이름이 나온다.
+static func formation_of(floor_seed: int, floor_no: int) -> String:
+	var enc := encounter_of(floor_seed, floor_no)
+	if enc.is_empty():
+		return ""
+	return str(Data.balance()["encounters"]["list"][enc[0]].get("form", ""))
+
+
+## 진형대로 적이 설 칸을 고른다. kinds 순서대로 하나씩, 원하는 칸에서 가장 가까운 빈칸(cells에서 뺀다).
+## wall 벽: 근접 앞·원거리 뒤, 가운데 줄로 모임 / pincer 집게: 위·아래 끝으로 갈라짐 / battery 포대: 원거리가 뒷줄 전체에 퍼짐
+## rush 돌격: 전부 앞줄, 위아래로 넓게 / flank 측면: 근접이 맨 위·맨 아래 줄 앞쪽 / "" 아무 칸
+static func _form_cells(roll: Rng, form: String, kinds: Array[String], cells: Array[Vector2i], fw: int, fh: int, dc: int) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	if form == "":
+		for i in kinds.size():
+			out.append(cells.pop_at(roll.int_below(cells.size())))
+		return out
+	var front := fw - dc
+	var back := fw - 1
+	var mid_c := fw - dc + dc / 2
+	var center := float(fh - 1) * 0.5 + float(roll.int_below(3) - 1) * 0.5
+	var groups := [0, 0, 0]
+	var depth: Array[int] = []
+	for t: String in kinds:
+		var d: Dictionary = Data.balance()["units"][t]
+		var dep := 0 if str(d.get("role", "")) == "melee" else (2 if float(d.get("range", 1.0)) >= 3.0 else 1)
+		depth.append(dep)
+		groups[dep] += 1
+	var seen := [0, 0, 0]
+	for i in kinds.size():
+		if cells.is_empty():
+			break
+		var dep := depth[i]
+		var k: int = seen[dep]
+		seen[dep] += 1
+		var n: int = groups[dep]
+		var col: int = [front, mid_c, back][dep]
+		var row: float = center
+		match form:
+			"wall":
+				row = center + (float(k) - float(n - 1) * 0.5)
+			"pincer":
+				var side := 1.0 if (i % 2 == 0) else -1.0
+				row = center + side * (float(fh) * 0.5 - 1.0 - float(k / 2))
+			"battery":
+				if dep == 2:
+					row = (float(k) + 0.5) * float(fh) / float(n) - 0.5
+				else:
+					row = center + (float(k) - float(n - 1) * 0.5)
+			"rush":
+				col = front
+				row = (float(i) + 0.5) * float(fh) / float(kinds.size()) - 0.5
+			"flank":
+				if dep == 0:
+					col = front
+					row = 0.0 if (k % 2 == 0) else float(fh - 1)
+					row += (1.0 if k % 2 == 0 else -1.0) * float(k / 2)
+				else:
+					row = center + (float(k) - float(n - 1) * 0.5)
+		var want := Vector2i(clampi(col, front, back), clampi(roundi(row), 0, fh - 1))
+		var best := 0
+		var best_d := 1 << 30
+		for j in cells.size():
+			var dd: int = absi(cells[j].x - want.x) * 2 + absi(cells[j].y - want.y) * 3
+			if dd < best_d:
+				best_d = dd
+				best = j
+		out.append(cells.pop_at(best))
 	return out
 
 
