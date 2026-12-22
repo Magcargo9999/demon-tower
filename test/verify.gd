@@ -8,6 +8,9 @@ const Battle := preload("res://src/logic/battle.gd")
 const Run := preload("res://src/logic/run.gd")
 const Data := preload("res://src/data.gd")
 const Bot := preload("res://test/bot.gd")
+const MeterRows := preload("res://src/ui/meter_rows.gd")
+const Power := preload("res://src/logic/power.gd")
+const Tok := preload("res://src/ui/tokens.gd")
 
 const Y_KINDS := ["none", "triple", "small", "fullhouse", "large", "four", "yacht"]
 var _failed := 0
@@ -57,6 +60,8 @@ func _initialize() -> void:
 	_check("진화 트리: 승급 길·변이·혼혈·72악마 재료·역할군 유지·시리즈 에픽", _check_tree)
 	_check("해금 표: 기본 세트가 닫혀 있음·마도서 카드·잠긴 유닛이 팩·요트·교환에 안 샘", _check_unlocks)
 	_check("전투 개편(v.0.24): 필살기 기세·적 고유 기믹·편성·5층 중간 보스·유물·시작 공통팩", _check_overhaul)
+	_check("딜 순위: 준·받은 피해·회복 합계, 잡몹은 부른 유닛 몫, 1초 기록", _check_meter)
+	_check("역할 문장·위력: 모든 역할군에 그림, 승급·단련·계약이면 위력이 오름", _check_power)
 
 	var rep := {}
 	_check("봇 %d판: 막힘과 오류 없음" % runs, func() -> String:
@@ -1651,6 +1656,63 @@ func _check_unlocks() -> String:
 	_expect(not sr.unseen("devilgoblin"), "이번 런에서 만든 유닛이 여전히 실루엣")
 	_expect(seen > 100, "시험 팩에서 유닛 카드가 너무 적음(%d)" % seen)
 	return "해금 항목 %d개, 기본 카드 %d장, 시험 유닛 카드 %d장 누수 0" % [(ul["unlocks"] as Array).size(), base.size(), seen]
+
+func _check_meter() -> String:
+	var tr := int(Data.balance()["battle"]["tickRate"])
+	# 소환사(무덤 스켈레톤)·힐러(엠버램)·앞줄이 섞인 판을 끝까지 돌린다
+	var b := Battle.new(41, [_u("skeleton_grave", 2.0, 2.0, 5, 1), _u("emberlamb", 1.5, 4.0, 5, 1), _u("ogre", 3.5, 3.0, 5, 1)], [_u("hobgoblin", 8.0, 2.0, 5), _u("hobgoblin", 8.0, 4.0, 5), _u("archdevil", 10.0, 3.0, 5)])
+	var guard := 0
+	while b.result == "" and guard < tr * 200:
+		b.step()
+		guard += 1
+	var sheet := b.ally_sheet()
+	var want := {"dealt": 0, "taken": 0, "healed": 0, "kills": 0}
+	var minions := 0
+	for u in b.units:
+		if u.team != 0 or u.hazard or (u.minion and u.owner < 0):
+			continue
+		minions += 1 if u.minion else 0
+		_expect(not u.minion or not b.units[u.owner].minion, "잡몹을 부른 유닛이 또 잡몹임")
+		for k: String in want:
+			want[k] = int(want[k]) + int(u.get(k))
+	var got := {"dealt": 0, "taken": 0, "healed": 0, "kills": 0}
+	for row in sheet:
+		_expect(not b.units[int(row["id"])].minion, "딜 순위에 잡몹이 따로 줄을 차지함")
+		for k: String in got:
+			got[k] = int(got[k]) + int(row[k])
+	_expect(got == want, "딜 순위 합계가 유닛 합과 다름(%s / %s)" % [got, want])
+	_expect(sheet.size() == 3, "딜 순위 줄 수가 출전 유닛 수와 다름(%d)" % sheet.size())
+	_expect(minions > 0, "소환사가 잡몹을 부르지 않아 합치기를 못 봄")
+	_expect(int(got["healed"]) > 0, "힐러 회복이 기록되지 않음")
+	_expect(b.timeline.size() == b.tick / tr, "1초 기록 수가 전투 시간과 다름(%d, %d틱)" % [b.timeline.size(), b.tick])
+	var last: Dictionary = b.timeline[-1] if not b.timeline.is_empty() else {}
+	for row in sheet:
+		var s: Array = last.get(int(row["id"]), [0, 0, 0])
+		_expect(int(s[0]) <= int(row["dealt"]), "누적 기록이 마지막 값보다 큼")
+	var rows := MeterRows.ranked(b, "dealt")
+	_expect(int(rows[0]["dealt"]) >= int(rows[-1]["dealt"]), "딜 순위가 큰 순서가 아님")
+	return "%d초, 잡몹 %d, 준 피해 %d, 회복 %d" % [b.timeline.size(), minions, int(got["dealt"]), int(got["healed"])]
+
+
+func _check_power() -> String:
+	var used := {}
+	for type: String in Data.balance()["units"]:
+		for r in Data.balance()["units"][type].get("roles", []):
+			used[str(r)] = true
+	for r: String in used:
+		_expect(Tok.ROLE_ICON.has(r), "역할 문장 그림이 없음: " + r)
+	for line: Array in [["goblin", "hobgoblin", "ogre"], ["skeleton", "boneknight", "deathknight"], ["devil", "archdevil", "balrog"]]:
+		var a := Power.of_type(line[0])
+		var b := Power.of_type(line[1])
+		var c := Power.of_type(line[2])
+		_expect(a > 0 and a < b and b < c, "승급할수록 위력이 오르지 않음: %s %d·%d·%d" % [line[0], a, b, c])
+	_expect(Power.of_type("goblin", 2) > Power.of_type("goblin"), "단련해도 위력이 그대로")
+	_expect(Power.of_type("goblin", 0, false) > Power.of_type("goblin"), "필멸 계약 공격 보너스가 위력에 안 들어감")
+	var b := Battle.new(5, [_u("ogre", 2.0, 3.0, 5, 1)], [_u("e_thug", 9.0, 3.0, 5)])
+	var live := Power.of_unit(b.units[0])
+	_expect(absi(live - Power.of_type("ogre")) <= maxi(3, Power.of_type("ogre") / 20), "전장 위력과 카드 위력이 너무 다름(%d, %d)" % [live, Power.of_type("ogre")])
+	return "역할 %d종, 고블린 %d → 오우거 %d" % [used.size(), Power.of_type("goblin"), Power.of_type("ogre")]
+
 
 func _check_overhaul() -> String:
 	var tr := int(Data.balance()["battle"]["tickRate"])

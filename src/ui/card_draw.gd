@@ -5,6 +5,7 @@ const T := preload("res://src/ui/tokens.gd")
 const Data := preload("res://src/data.gd")
 const Art := preload("res://src/ui/art.gd")
 const Gear := preload("res://src/logic/gear.gd")
+const Power := preload("res://src/logic/power.gd")
 
 const PIP_COL := [Color("e9dfc8"), Color("c9453a"), Color("6aa0d8"), Color("7fb069"), Color("b8b8c8"), Color("d8a24a"), Color("8e5fc4")]
 
@@ -59,6 +60,7 @@ static func draw_icon(ci: CanvasItem, c: Dictionary, rect: Rect2) -> void:
 			Art.draw_portrait(ci, id, rect)
 			if int(c.get("pip", 0)) > 0:
 				T.draw_pip(ci, rect.position + Vector2(rect.size.x - 4, 8), int(c["pip"]), 9.0)
+			draw_unit_tag(ci, id, rect.position + Vector2(2, 2), minf(9.0, rect.size.x * 0.09))
 		"install":
 			var tex := Art.tex("props/" + id)
 			if tex != null:
@@ -96,3 +98,18 @@ static func draw_gear(ci: CanvasItem, id: String, at: Vector2, half: float) -> v
 		T.draw_pip(ci, o, b, h * 0.75)
 
 
+## 유닛 카드 왼쪽 위: 역할 문장(고리 = 등급 색) + 위력 숫자. 대기석·팩·전리품 카드가 같이 쓴다.
+static func draw_unit_tag(ci: CanvasItem, type: String, at: Vector2, r: float, lv: int = 0, soul: bool = true) -> void:
+	var d: Dictionary = Data.balance()["units"].get(type, {})
+	if d.is_empty():
+		return
+	var tier := int(d.get("tier", 0))
+	var x := at.x + r
+	for role in d.get("roles", []):
+		T.draw_role_badge(ci, Vector2(x, at.y + r), r, str(role), tier)
+		x += r * 2.0 + 2.0
+	var tx := Data.t("power.n", {"n": Power.of_type(type, lv, soul)})
+	var fs := int(clampf(r * 1.3, 10.0, 13.0))
+	var base := Vector2(x - r + 2.0, at.y + r + fs * 0.36)
+	ci.draw_string_outline(T.FONT_BODY_BOLD, base, tx, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(T.INK, 0.9))
+	ci.draw_string(T.FONT_BODY_BOLD, base, tx, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, T.tier_color(tier))

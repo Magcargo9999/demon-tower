@@ -18,6 +18,9 @@ const PrepTabs := preload("res://src/ui/prep_tabs.gd")
 const UnitView := preload("res://src/ui/unit_view.gd")
 const Inventory := preload("res://src/ui/inventory.gd")
 const CardDraw := preload("res://src/ui/card_draw.gd")
+const Meter := preload("res://src/ui/meter.gd")
+const RoleBadge := preload("res://src/ui/role_badge.gd")
+const Power := preload("res://src/logic/power.gd")
 const FloorEditor := preload("res://src/ui/floor_editor.gd")
 const VipTable := preload("res://src/meta/vip_table.tscn")
 const MetaSave := preload("res://src/meta/meta_save.gd")
@@ -168,6 +171,9 @@ var _debug_state: Label
 var _editor: PanelContainer  # 층 편집기(디버그 판에서 연다)
 var _strip: Control
 var _info: Panel
+var _meter: Meter.Live  # 전황 칸의 딜 순위(전투·결과 때)
+var _record: Meter.Board  # 결과 창의 판 기록(R)
+var _meter_metric := 0  # 딜 순위 지표(준 피해·받은 피해·회복). 판이 바뀌어도 고른 것을 유지
 var _score: Control
 var _score_ally: Label
 var _score_enemy: Label
@@ -221,6 +227,7 @@ var btn_bet_down: Button
 var _essence: Label
 var btn_sound: Button
 var btn_result: Button
+var btn_record: Button  # 결과 창 "판 기록"
 var _merge: ColorRect
 var _merge_col: VBoxContainer
 var merge_a := -1
@@ -660,6 +667,15 @@ func _build_game() -> void:
 	panel.size = Vector2(480, 460)
 	panel.pivot_offset = Vector2(240, 230)
 	_result.add_child(panel)
+	btn_record = _button(_result, "small", Vector2(1012, 648))  # 오른쪽 아래(전투 때 배속 버튼 자리): 결과 창 높이를 건드리지 않는다
+	btn_record.custom_minimum_size = Vector2(236, 44)
+	btn_record.text = Data.t("record.btn")
+	btn_record.focus_mode = Control.FOCUS_NONE
+	btn_record.pressed.connect(_toggle_record)
+	_record = Meter.Board.new()
+	_record.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_record.visible = false
+	_result.add_child(_record)
 	var col := VBoxContainer.new()
 	col.alignment = BoxContainer.ALIGNMENT_CENTER
 	col.add_theme_constant_override("separation", 12)
@@ -754,7 +770,8 @@ func _chip(parent: Node, text: String, pos: Vector2, bg: Color, fg: Color) -> vo
 ## 유닛 카드 한 장(대기석, 전투 중 상태 줄에서 같이 쓴다).
 func _unit_card(parent: Node, rect: Rect2, type: String, lit: bool, pip: int = 0, pip2: int = 0, sil: bool = false) -> Panel:
 	var card := Panel.new()
-	card.add_theme_stylebox_override("panel", T.box(T.INK_2, T.GOLD_BRIGHT if lit else T.STONE_2, 2 if lit else 1))
+	var tier := int(Data.balance()["units"].get(type, {}).get("tier", 0))
+	card.add_theme_stylebox_override("panel", T.box(T.INK_2, T.GOLD_BRIGHT if lit else (T.STONE_2 if sil else Color(T.tier_color(tier), 0.8)), 2))  # 테 = 등급 색(시안 B)
 	card.position = rect.position
 	card.size = rect.size
 	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -772,13 +789,35 @@ func _unit_card(parent: Node, rect: Rect2, type: String, lit: bool, pip: int = 0
 	mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(mark)
 	_label(card, Data.t("unit.unseen") if sil else Data.t("unit.%s.name" % type), T.FONT_TITLE, 15, T.BONE, Vector2(58, 10))
+	if sil:  # 아직 못 써 본 유닛은 역할도 가린다
+		return card
+	var roles: Array = Data.balance()["units"][type].get("roles", [])
+	var badges := Control.new()  # 역할 문장: 초상 아래(고리 = 등급 색)
+	badges.position = Vector2(4, rect.size.y - 18)
+	badges.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badges.draw.connect(func() -> void:
+		for i in roles.size():
+			T.draw_role_badge(badges, Vector2(8 + i * 17, 8), 7.5, str(roles[i]), tier))
+	card.add_child(badges)
 	return card
 
 
 ## 오른쪽 위 중계 카드(전투·결과 때만).
 func _build_info() -> void:
+	if _meter != null and is_instance_valid(_meter):
+		_meter_metric = _meter.metric
 	_clear(_info)
+	_meter = null
 	_info.size = Vector2(280, 272)
+	if run != null and run.battle != null:  # 전투·결과: 위는 딜 순위, 아래는 최근 처치 두 줄
+		_meter = Meter.Live.new()
+		_meter.bt = run.battle
+		_meter.metric = _meter_metric
+		_meter.feed = _feed
+		_info.size.y = _meter.want_height()
+		_meter.size = _info.size
+		_info.add_child(_meter)
+		return
 	_label(_info, Data.t("feed.title"), T.FONT_TITLE, 17, T.BONE, Vector2(14, 10))
 	if _feed.is_empty():
 		_label(_info, Data.t("feed.empty"), T.FONT_BODY, 13, T.BONE_DIM, Vector2(14, 44))
@@ -801,6 +840,22 @@ func _build_tags() -> void:
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		l.add_theme_color_override("font_outline_color", T.INK)
 		l.add_theme_constant_override("outline_size", 4)
+		if Data.balance()["units"].get(e["type"], {}).get("hazard", false):
+			continue
+		var et := RoleBadge.new()  # 역할 문장 + 위력(층 배율 포함)
+		et.of_type(e["type"], 0, true, false)
+		et.power = Power.of_enemy(e)
+		et.fit()
+		et.position = head - Vector2(et.size.x * 0.5, 22)
+		_tags.add_child(et)
+	for u: Dictionary in run.roster:  # 출전한 아군도 같은 줄(단련·계약 반영)
+		if int(u["c"]) < 0:
+			continue
+		var at := RoleBadge.new()
+		at.of_type(u["type"], int(u.get("lv", 0)), bool(u.get("soul", true)))
+		var top := Arena.to_screen(float(u["c"]) + 0.5, float(u["r"]) + 0.5) - Vector2(0, float(Art.info(u["type"]).get("h", 80)) * Arena.vs + 26.0)
+		at.position = top - Vector2(at.size.x * 0.5, 0)
+		_tags.add_child(at)
 
 
 ## 누른 것의 정보 카드(롤체처럼 오른쪽에 뜬다): 그림, 이름, 수치·스킬·지능·눈·승급 경로, 보조 버튼과 "상세".
@@ -862,6 +917,15 @@ func _build_pop() -> void:
 			ch.size = Vector2(28, 28)
 			ch.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			frame.add_child(ch)
+	var rt := RoleBadge.new()  # 그림 칸 왼쪽 위: 역할 문장 + 첫 역할 이름 + 위력
+	rt.of_type(type, 0 if enemy else int(u.get("lv", 0)), true if enemy else bool(u.get("soul", true)))
+	if enemy:
+		rt.power = Power.of_enemy(u)
+	rt.names = true
+	rt.fit()
+	rt.position = Vector2(6, 6)
+	rt.tooltip_text = Data.t("power.tip")
+	frame.add_child(rt)
 	var nl := _label(_pop_body, Data.t("unit.%s.name" % type), T.FONT_TITLE, 20, T.BLOOD_BRIGHT if enemy else T.BONE, Vector2(14, 158))
 	if not enemy and not u["soul"]:
 		_chip(_pop_body, Data.t("soul.pact"), Vector2(22 + nl.get_minimum_size().x, 164), T.BLOOD, T.BONE)
@@ -934,7 +998,8 @@ func _card_text(text: String, color: Color, y: float, h: float) -> Label:
 ## 대기석 칸 하나: 받침 위에 기물(원화 전신)을 세우고, 결사·눈·이름은 작은 표로만.
 func _bench_fig(rect: Rect2, u: Dictionary, lit: bool) -> Panel:
 	var plate := Panel.new()
-	plate.add_theme_stylebox_override("panel", T.box(Color(T.INK_2, 0.9), T.GOLD_BRIGHT if lit else T.STONE_2, 2 if lit else 1))
+	var tier := int(Data.balance()["units"].get(u["type"], {}).get("tier", 0))
+	plate.add_theme_stylebox_override("panel", T.box(Color(T.INK_2, 0.9), T.GOLD_BRIGHT if lit else Color(T.tier_color(tier), 0.8), 2))  # 테 = 등급 색(시안 B)
 	plate.position = rect.position
 	plate.size = rect.size
 	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -945,6 +1010,11 @@ func _bench_fig(rect: Rect2, u: Dictionary, lit: bool) -> Panel:
 	fig.size = Vector2(80, 86)
 	fig.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	plate.add_child(fig)
+	var tag := Control.new()  # 역할 문장 + 위력(단련·계약 반영)
+	tag.position = Vector2(4, 6)
+	tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tag.draw.connect(func() -> void: CardDraw.draw_unit_tag(tag, u["type"], Vector2.ZERO, 7.0, int(u.get("lv", 0)), bool(u.get("soul", true))))
+	plate.add_child(tag)
 	if not u.get("soul", true):
 		_chip(plate, Data.t("soul.pact"), Vector2(4, -9), T.BLOOD, T.BONE)
 	var nl := _label(plate, Data.t("unit.%s.name" % u["type"]), T.FONT_BODY_BOLD, 11, T.BONE, Vector2(6, rect.size.y - 18))
@@ -1345,6 +1415,8 @@ func _refresh() -> void:
 	if run.phase in ["over", "clear"]:
 		_delete_save()
 	_result.visible = ended
+	if not ended:
+		_record.visible = false
 	if ended:
 		var kind := "clear"
 		if run.phase == "won":
@@ -1393,6 +1465,7 @@ func _refresh() -> void:
 		btn_result.text = Data.t("result.toYacht") if kind in ["wipe", "win", "lose"] else Data.t("result.%s.btn" % kind)
 		_build_choices()
 		btn_result.disabled = run.can_take() and _choice < 0
+		_fit_result_panel()
 		_rays.burst(1.0 if kind in ["wipe", "clear"] else (0.5 if kind == "win" else 0.0), T.GOLD_BRIGHT)
 		if not _result_was:
 			# 창이 툭 튀어나온다
@@ -1426,6 +1499,12 @@ func _update_battle_hud() -> void:
 				ehp += maxf(0.0, float(u.hp))
 				emax += float(u.max_hp)
 	_enemy_fill.visible = bt.puzzle
+	if _meter != null and is_instance_valid(_meter):
+		var hh := _meter.want_height()
+		if absf(hh - _info.size.y) > 0.5:  # 소환물이 새 줄을 만들면 칸을 늘린다
+			_info.size.y = hh
+			_meter.size = _info.size
+		_meter.queue_redraw()
 	if bt.puzzle and emax > 0.0:
 		_enemy_fill.size.x = 90.0 * ehp / emax
 	for pair: Array in [[_score_ally, shown[0]], [_score_enemy, shown[1]]]:
@@ -1447,6 +1526,17 @@ func _update_battle_hud() -> void:
 
 
 ## 결과 창의 전리품(이겼을 때만 카드 3장 중 1). 하나를 눌러 고른 뒤 아래 버튼으로 확정한다. 안 고르면 넘기기(골드).
+## 결과 창 크기는 줄 수·전리품 카드에 따라 바뀐다. 아래 버튼이 화면 밖으로 넘치지 않게 내용에 맞춰 가운데로 옮긴다.
+func _fit_result_panel() -> void:
+	_result_panel.size = Vector2(480, 0)
+	var m := _result_panel.get_combined_minimum_size()
+	var w := maxf(m.x, 480.0)
+	var h := maxf(m.y, 460.0)
+	_result_panel.size = Vector2(w, h)
+	_result_panel.position = Vector2(roundf((1280.0 - w) * 0.5), clampf(roundf((720.0 - h) * 0.5), 8.0, 96.0))
+	_result_panel.pivot_offset = _result_panel.size * 0.5
+
+
 func _build_choices() -> void:
 	_clear(_choice_row)
 	btn_choices.clear()
@@ -2362,6 +2452,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if k == KEY_F3:
 		debug_on = not debug_on
 		_debug.visible = debug_on and _game.visible
+	elif run != null and run.phase == "battle" and k == KEY_TAB and _meter != null:
+		_meter.cycle()  # 딜 순위 지표 바꾸기
+		_meter_metric = _meter.metric
+	elif run != null and _result.visible and (k == KEY_R or (k == KEY_ESCAPE and _record.visible)):
+		_toggle_record()
 	elif run != null and run.phase == "deploy" and not _merge.visible:
 		# 정비 탭: 1~6으로 바꾸고 Esc로 배치(전장)로 돌아온다
 		if k == KEY_ESCAPE and _tabs.confirm:
@@ -2704,7 +2799,15 @@ func _syn_row(key: String, c: Dictionary, a: Dictionary, y: float, h: float) -> 
 		hexc.draw_string(T.FONT_BODY_BOLD, Vector2(0, 19), str(n), HORIZONTAL_ALIGNMENT_CENTER, 26, 13, T.INK if on else T.BONE))
 	row.add_child(hexc)
 	var nm := _label(row, syn_name(key), T.FONT_BODY_BOLD, 13, T.BONE if on else T.BONE_DIM, Vector2(42, 5 if on else 7))
-	_label(row, Data.t("syn.axis." + str(c["axis"])), T.FONT_BODY, 10, T.BONE_DIM, Vector2(46 + nm.get_minimum_size().x, 8 if on else 10))
+	var ax := 46.0 + nm.get_minimum_size().x
+	if T.ROLE_ICON.has(key):  # 역할군 줄: 이름 옆에 역할 문장(전장·카드와 같은 그림)
+		var ic := Control.new()
+		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ic.position = Vector2(ax, (5.0 if on else 7.0) + 1.0)
+		ic.draw.connect(func() -> void: T.draw_role(ic, Vector2(7, 8), 14.0, key, T.role_color([key]), 1.5))
+		row.add_child(ic)
+		ax += 18.0
+	_label(row, Data.t("syn.axis." + str(c["axis"])), T.FONT_BODY, 10, T.BONE_DIM, Vector2(ax, 8 if on else 10))
 	var steps: Array = c["steps"]
 	var right := ""
 	if on:
@@ -3069,6 +3172,19 @@ func _build_clue(col: VBoxContainer) -> void:
 	_clue_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_clue_text.custom_minimum_size = Vector2(330, 0)
 	_clue.set_meta("grid", grid)
+
+
+## 결과 창의 판 기록(순위표 + 누적 그래프)을 열고 닫는다. R 키·버튼·닫기 버튼·Esc.
+func _toggle_record() -> void:
+	if _record.visible or run == null or run.battle == null:
+		_record.visible = false
+		return
+	_sfx.play("click")
+	if _meter != null and is_instance_valid(_meter):
+		_meter_metric = _meter.metric
+	_record.metric = _meter_metric
+	var secs := roundi(float(run.battle.tick) / float(Data.balance()["battle"]["tickRate"]))
+	_record.open(run.battle, Data.t("record.title"), _result_title.text + " · " + Data.t("record.sec", {"n": secs}))
 
 
 ## 4×6 작은 지도: 내 진영 칸마다 받은 피해(진할수록 많이), 가장 많이 맞은 칸은 테두리.
