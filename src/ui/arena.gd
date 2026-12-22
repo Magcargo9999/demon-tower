@@ -1542,6 +1542,8 @@ func _draw_ground(ci: CanvasItem) -> void:
 		for u in run.battle.units:
 			if u.alive or not _drawn.has(u.id):
 				continue
+			if not u.gone and not is_finite(u.respawn):  # 퍼즐식: 쓰러지면 부활하지 않는다(respawn = INF) → 부활 고리·초를 그리지 않는다
+				continue
 			if u.gone:
 				var m := to_screen(_drawn[u.id]["pos"].x, _drawn[u.id]["pos"].y)
 				ci.draw_line(m + Vector2(-10, -5), m + Vector2(10, 5), _a(T.BLOOD_BRIGHT, 0.8), 3.0, true)
@@ -1770,7 +1772,7 @@ func _draw_over(ci: CanvasItem) -> void:
 		for u in run.battle.units:
 			if not _drawn.has(u.id) or not _views.has("b%d" % u.id) or u.alive:
 				continue
-			if not u.gone:
+			if not u.gone and is_finite(u.respawn):
 				var foot := to_screen(Battle.respawn_x(u.team, field_w), u.home_y)
 				_text_center(ci, T.FONT_BODY_BOLD, foot - Vector2(0, 16), Data.t("battle.respawnShort", {"n": ceili(maxf(0.0, u.respawn))}), 14, T.GOLD_BRIGHT if u.team == 0 else T.BLOOD_BRIGHT, 4)
 	else:
@@ -1844,3 +1846,5 @@ func _draw_bar(ci: CanvasItem, v: UnitView, u: Battle.Unit, d: Dictionary, at: V
 		ci.draw_rect(Rect2(at + Vector2(0, 9), Vector2(w * minf(1.0, mr), 3)), _a(T.GOLD_BRIGHT, blink) if full else Color(0.72, 0.45, 1.0))
 	if u.pip > 0:
 		T.draw_pip(ci, at + Vector2(w + 12.0, 2.0), u.pip, 7.0)
+	if not (u.minion or u.hazard or u.structure or u.tile):  # 역할 문장(고리 = 등급 색): 체력 막대 왼쪽
+		T.draw_role_badge(ci, at + Vector2(-12.0, 3.0), 8.0, u.prole(), u.tier)

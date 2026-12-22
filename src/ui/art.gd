@@ -112,11 +112,12 @@ static func arena_meta() -> Dictionary:
 
 ## 카드·표식에 쓰는 작은 초상: rect 안에 비율을 지켜 그린다.
 ## 아직 못 써 본 유닛: 원화 모양만 먹빛으로, 가장자리에 흐린 금빛 테.
-static func draw_silhouette(ci: CanvasItem, kind: String, rect: Rect2, flip_h: bool = false, poly: bool = false) -> void:
-	var rim := Color(0.86, 0.66, 0.32, 0.32)
-	for o: Vector2 in [Vector2(-1.5, 0), Vector2(1.5, 0), Vector2(0, -1.5), Vector2(0, 1.5)]:
-		draw_portrait(ci, kind, Rect2(rect.position + o, rect.size), flip_h, rim, poly)
-	draw_portrait(ci, kind, rect, flip_h, Color(0.03, 0.02, 0.03), poly)
+## rim = 테 밝기(0이면 테 없이 새까맣게만).
+static func draw_silhouette(ci: CanvasItem, kind: String, rect: Rect2, flip_h: bool = false, poly: bool = false, rim: float = 0.32) -> void:
+	if rim > 0.0:
+		for o: Vector2 in [Vector2(-1.5, 0), Vector2(1.5, 0), Vector2(0, -1.5), Vector2(0, 1.5)]:
+			draw_portrait(ci, kind, Rect2(rect.position + o, rect.size), flip_h, Color(0.86, 0.66, 0.32, rim), poly)
+	draw_portrait(ci, kind, rect, flip_h, Color.BLACK, poly)
 
 
 static func draw_portrait(ci: CanvasItem, kind: String, rect: Rect2, flip_h: bool = false, modulate: Color = Color.WHITE, poly: bool = false) -> void:
