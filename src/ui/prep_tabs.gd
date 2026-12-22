@@ -37,8 +37,13 @@ class Pic:
 	func _draw() -> void:
 		var named := Run.is_named(kind) if Data.balance()["units"].has(kind) else false
 		draw_style_box(T.box(Color(T.INK, 0.9), T.BLOOD if enemy else (T.GOLD_BRIGHT if named else T.STONE_2), 2 if named else 1), Rect2(Vector2.ZERO, size))
-		if sil:
-			Art.draw_silhouette(self, kind, Rect2(Vector2(8, 8), size - Vector2(16, 16)), enemy, enemy)
+		if sil:  # 봉인된 72악마: 촛불 비친 바탕 위에 새까만 그림자(누군지 모르게)
+			var inner := Rect2(Vector2(3, 3), size - Vector2(6, 6))
+			draw_rect(inner, Color(0.42, 0.33, 0.22))
+			for k in 6:
+				var g := inner.grow(-float(k) * minf(inner.size.x, inner.size.y) * 0.07)
+				draw_rect(g, Color(0.78, 0.62, 0.38, 0.07))
+			Art.draw_silhouette(self, kind, Rect2(Vector2(8, 8), size - Vector2(16, 16)), enemy, enemy, 0.0)
 		else:
 			Art.draw_portrait(self, kind, Rect2(Vector2(8, 8), size - Vector2(16, 16)), enemy, Color(1, 1, 1, 0.35) if dim else Color.WHITE, enemy)
 
