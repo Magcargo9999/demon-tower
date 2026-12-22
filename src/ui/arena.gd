@@ -799,7 +799,8 @@ func _draw_top(ci: CanvasItem) -> void:
 		_text_center(ci, T.FONT_TITLE, at, _banner_text, size, _a(T.GOLD_BRIGHT, 1.0 - pow(k, 3.0)), 8)
 
 
-## 보스 층: 점수판 아래에 보스 이름과 긴 체력 막대(쓰러져 부활을 기다리는 동안은 비어 있다).
+## 보스 층: 위쪽 정보 줄 바로 아래에 보스 이름과 긴 체력 막대(쓰러져 부활을 기다리는 동안은 비어 있다).
+## 점수판은 위쪽 정보 줄 안으로 올라갔고, 막대도 얇게 붙여 전장 뒷줄을 덜 가린다(2026-12-22).
 func _draw_boss_bar(ci: CanvasItem) -> void:
 	if run == null or run.battle == null or run.phase != "battle" or intro > 0.0:
 		return
@@ -807,13 +808,13 @@ func _draw_boss_bar(ci: CanvasItem) -> void:
 		var bn := boss_of(u)
 		if bn <= 0 and not u.mid:
 			continue
-		var r := Rect2(430, 174, 420, 12)
+		var r := Rect2(400, 100, 480, 10)
 		var k := float(u.hp) / maxf(1.0, u.max_hp) if u.alive else 0.0
 		var lag: float = _drawn[u.id]["lag"] if _drawn.has(u.id) and u.alive else 0.0
 		var title := boss_name(bn) if bn > 0 else Data.t("unit.%s.name" % u.type)
 		if u.enraged and u.alive:
 			title += "  " + Data.t("battle.enrage")
-		_text_center(ci, T.FONT_TITLE, Vector2(640, 158), title, 18, T.BLOOD_BRIGHT if u.enraged else T.BONE, 5)
+		_text_center(ci, T.FONT_TITLE, Vector2(640, 86), title, 17, T.BLOOD_BRIGHT if u.enraged else T.BONE, 5)
 		ci.draw_rect(r.grow(3), Color(0.06, 0.04, 0.05, 0.85))
 		ci.draw_rect(Rect2(r.position, Vector2(r.size.x * lag, r.size.y)), _a(T.BONE, 0.55))
 		ci.draw_rect(Rect2(r.position, Vector2(r.size.x * k, r.size.y)), T.BLOOD_BRIGHT)
