@@ -161,6 +161,7 @@ var debug_speed := 1.0
 var fixed_seed := -1
 
 var _acc := 0.0
+var _held: Array = []  # 궁극기 모으기 동안 붙잡아 둔 같은 틱의 전투 이벤트
 var _arena: Arena
 var _sfx: Sfx
 var _title: Control
@@ -614,6 +615,7 @@ func _build_game() -> void:
 			sel_enemy = -1
 			_drop_drag()
 			_acc = 0.0
+			_held.clear()
 			paused = false
 			_feed.clear()
 			_arena.reset()
@@ -1283,6 +1285,7 @@ func _begin(r: Run) -> void:
 	selected = -1
 	sel_enemy = -1
 	_acc = 0.0
+	_held.clear()
 	paused = false
 	_feed.clear()
 	_drop_drag()
@@ -2480,23 +2483,22 @@ func _process(delta: float) -> void:
 		var b: Dictionary = Data.balance()["battle"]
 		var tick_len := 1.0 / float(b["tickRate"])
 		_arena.time_scale = float(SPEEDS[speed_idx]) * debug_speed
-		if _arena.hitstop <= 0.0 and _arena.intro <= 0.0:  # 시작 연출 동안은 전투를 세운다
+		if not _held.is_empty() and _arena.charge <= 0.0:  # 궁극기 모으기가 끝나면 붙잡아 둔 피해·처치를 터뜨린다
+			var held := _held.duplicate()
+			_held.clear()
+			for e in held:
+				_dispatch_event(e)
+		if _arena.hitstop <= 0.0 and _arena.charge <= 0.0 and _held.is_empty() and _arena.intro <= 0.0:  # 시작 연출 동안은 전투를 세운다
 			_acc += minf(delta, 0.1) * SPEEDS[speed_idx] * debug_speed
-		while _acc >= tick_len and run.phase == "battle":
+		while _acc >= tick_len and run.phase == "battle" and _held.is_empty():
 			_acc -= tick_len
 			run.tick()
 			for e in run.battle.events:
-				_arena.add_event(e, run.battle)
-				if e["type"] == "hit":
-					_sfx.play("skill" if e["skill"] else "hit_" + str(Data.balance()["units"][run.battle.units[e["from"]].type]["role"]))
-				elif e["type"] == "trap":
-					_sfx.play("skill")
-				elif e["type"] == "death":
-					_sfx.play("death")
-					_feed_kill(e)
-				else:
-					_battle_fx(e)
-			if _arena.hitstop > 0.0:  # 큰 타격의 순간 멈춤: 남은 틱은 다음 프레임으로 넘긴다
+				if _arena.charge > 0.0:  # 궁극기 모으는 중: 같은 틱의 나머지 이벤트는 터질 때까지 붙잡는다
+					_held.append(e)
+					continue
+				_dispatch_event(e)
+			if _arena.hitstop > 0.0 or _arena.charge > 0.0:  # 큰 타격의 순간 멈춤: 남은 틱은 다음 프레임으로 넘긴다
 				_acc = minf(_acc, tick_len)
 				break
 		_update_battle_hud()
@@ -2511,12 +2513,31 @@ func _process(delta: float) -> void:
 		if run.phase == "battle":
 			_sfx.music(_battle_track())
 		if run.phase != "battle":
+			for e in _held:  # 마지막 틱이 궁극기였으면 붙잡은 이벤트를 바로 보낸다
+				_dispatch_event(e)
+			_held.clear()
 			_arena.finale("lose" if run.phase in ["lost", "over"] else ("wipe" if run.battle.wipe else "win"))
 			_sfx.play("lose" if run.phase in ["lost", "over"] else ("wipe" if run.battle.wipe else "win"))
 			_refresh()
 	if debug_on:
 		_debug_state.text = Data.t("debug.state", {"seed": run.seed_value, "floor": run.floor_no, "tick": run.battle.tick if run.battle else 0, "phase": run.phase})
 
+
+
+## 전투 이벤트 하나를 연출·소리로 보낸다(궁극기 모으기 뒤에 늦게 보낼 때도 같은 길).
+func _dispatch_event(e: Dictionary) -> void:
+	if run == null or run.battle == null:
+		return
+	_arena.add_event(e, run.battle)
+	if e["type"] == "hit":
+		_sfx.play("skill" if e["skill"] else "hit_" + str(Data.balance()["units"][run.battle.units[e["from"]].type]["role"]))
+	elif e["type"] == "trap":
+		_sfx.play("skill")
+	elif e["type"] == "death":
+		_sfx.play("death")
+		_feed_kill(e)
+	else:
+		_battle_fx(e)
 
 # ---------------------------------------------------------------- 누름 반응
 

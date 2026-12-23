@@ -41,6 +41,8 @@ var drag_idx := -1  # 끌고 있는 유닛의 편성 번호
 var sel_inst := -1  # 고른 설치물 번호
 var drag_pos := Vector2.ZERO
 var hitstop := 0.0  # 큰 타격 때 잠깐 멈춤(초). main이 이 동안 전투 틱을 멈춘다
+var charge := 0.0   # 궁극기 모으기(초). main이 이 동안 전투 틱과 그 틱의 나머지 이벤트를 붙잡는다. 연출은 제 속도로 돈다
+var _ult_dim := 0.0  # 궁극기 모으는 동안 화면을 어둡게(post dim)
 var time_scale := 1.0  # 전투 배속(연출도 같이 빨라진다)
 signal partner_hover  # 합칠 짝 위에 끌어다 댔을 때(소리용)
 
@@ -373,6 +375,7 @@ func reset() -> void:
 	_drawn.clear()
 	_texts.clear()
 	_pending.clear()
+	charge = 0.0
 	_flashes.clear()
 	hitstop = 0.0
 	_trauma = 0.0
@@ -429,6 +432,10 @@ func _process(delta: float) -> void:
 	var frozen := hitstop > 0.0
 	if frozen:
 		hitstop = maxf(0.0, hitstop - delta)
+	if charge > 0.0:
+		charge = maxf(0.0, charge - delta)
+		frozen = false
+	_ult_dim = move_toward(_ult_dim, 0.5 if charge > 0.0 else 0.0, delta * (4.0 if charge > 0.0 else 1.8))
 	var dt := delta * (0.05 if frozen else clampf(time_scale, 1.0, 2.5))
 	if run == null or run.battle == null:
 		dt = delta
@@ -513,7 +520,7 @@ func _process(delta: float) -> void:
 	_post_mat.set_shader_parameter("flash_col", _flash_col)
 	_post_mat.set_shader_parameter("aberration", _aberration)
 	_post_mat.set_shader_parameter("frenzy", _frenzy)
-	_post_mat.set_shader_parameter("dim", 0.0)
+	_post_mat.set_shader_parameter("dim", _ult_dim)
 	_post_mat.set_shader_parameter("saturation", 1.0 - 0.75 * _desat)
 	_fog_mat.set_shader_parameter("time", _time)
 	_update_partners(delta)
@@ -1197,23 +1204,37 @@ func _ring(at: Vector2, col: Color, n: int, r: float) -> void:
 		_rings.append({"p": at, "col": col, "r": r, "t": -0.09 * i, "life": 0.55})
 
 
-## 72악마 궁극기: 시전자에게 빛 기둥과 화면 번쩍임, 종류별로 맞는 쪽 연출.
+## 72악마 궁극기(v.0.25): 모으기 → 터짐 두 박자.
+## 모으기 = 화면이 어두워지고 시전자에게 불티가 빨려 든다. 이 동안 charge가 전투 틱과 그 틱의 피해 이벤트를 붙잡는다(main).
+## 터짐 = 번쩍임·흔들림·바닥 충격파와 종류별 연출. 평타보다 확실히 커야 한다(평타는 작고 짧게).
 func _ult_fx(u: Battle.Unit, kind: String, battle: Battle) -> void:
 	var side := "ally" if u.team == 0 else "enemy"
 	var col := T.GOLD_BRIGHT if u.team == 0 else T.BLOOD_BRIGHT
 	var p := _unit_screen(u)
-	_spawn_fx("aura_" + side, p - Vector2(0, 30), 4.5)
-	_spawn_fx("summon_" + side, p - Vector2(0, 90), 3.0)
 	var big := u.named or u.mid or boss_of(u) > 0  # 72악마·보스는 화면을 크게, 중급·상급 필살기는 조금 작게
-	_light(p - Vector2(0, 60), col, 0.9 if big else 0.6, 420.0 if big else 260.0)
-	_flash = 0.4 if big else 0.2
-	_flash_col = col
-	_zoom_v += 0.7 if big else 0.35
-	_aberration = 0.008 if big else 0.004
+	var hold := 0.34 if big else 0.24   # 연출 시간(배속이 붙은 dt 기준)
+	charge = hold / clampf(time_scale, 1.0, 2.5)
+	_spawn_fx("aura_" + side, p - Vector2(0, 30), 4.5)
+	var g := _spawn_fx("ult_gather_" + side, p - Vector2(0, 60), 4.0 if big else 3.0)
+	g.glow_k = 1.4 if big else 1.0
+	_light(p - Vector2(0, 60), col, hold + 0.1, 140.0)
+	_zoom_v += 0.25
+	_focus = p - Vector2(0, 60)
+	_later(hold, _ult_burst.bind(u, kind, battle, p, big, side, col))
+
+
+func _ult_burst(u: Battle.Unit, kind: String, battle: Battle, p: Vector2, big: bool, side: String, col: Color) -> void:
+	_spawn_fx("summon_" + side, p - Vector2(0, 90), 3.0)
+	var sh := _spawn_fx("shock_" + side, p - Vector2(0, 4), 4.0 * vs if big else 3.0 * vs)
+	sh.glow_k = 1.2 if big else 0.8
+	_light(p - Vector2(0, 60), col, 0.9 if big else 0.6, 460.0 if big else 280.0)
+	_flash = 0.7 if big else 0.4
+	_flash_col = Color(1.0, 0.95, 0.85).lerp(col, 0.35)
+	_zoom_v += 0.8 if big else 0.4
+	_aberration = 0.009 if big else 0.004
 	if big:
 		_stop(0.08)
-	_focus = p - Vector2(0, 60)
-	shake(0.5 if big else 0.3)
+	shake(0.6 if big else 0.35)
 	var friends: Array = []
 	var foes: Array = []
 	for o in battle.units:
@@ -1233,7 +1254,10 @@ func _ult_fx(u: Battle.Unit, kind: String, battle: Battle) -> void:
 		"blast":
 			for i in foes.size():
 				var o: Battle.Unit = foes[i]
-				_spawn_fx("boom_" + side, _unit_screen(o) - Vector2(0, 40), 4.0, 0.0, 0.08 + 0.05 * i)
+				var crowd := 1.0 if foes.size() <= 2 else 0.8   # 여럿이 맞으면 터짐끼리 덮지 않게 조금 작게
+				var bb := _spawn_fx("ult_burst_" + side, _unit_screen(o) - Vector2(0, 40), (2.8 if big else 2.3) * crowd * vs, 0.0, 0.03 + 0.07 * i)
+				bb.glow_k = 1.3 if big else 1.0
+				_spawn_fx("shock_" + side, _unit_screen(o) - Vector2(0, 4), 2.6 * vs, 0.0, 0.03 + 0.05 * i)
 		"lance", "volley":
 			for i in foes.size():
 				var o: Battle.Unit = foes[i]
@@ -1250,7 +1274,7 @@ func _ult_fx(u: Battle.Unit, kind: String, battle: Battle) -> void:
 				_spawn_fx("aura_" + side, _unit_screen(a) - Vector2(0, 20), 2.4)
 		"quake":  # 땅울림: 발밑에서 충격파 고리 세 겹, 둘레 적에 먼지
 			_ring(p - Vector2(0, 6), Color(1.0, 0.7, 0.35), 3, 150.0 * vs)
-			_spawn_fx("boom_" + side, p - Vector2(0, 20), 4.2)
+			_spawn_fx("ult_burst_" + side, p - Vector2(0, 20), 3.8)
 			for o: Battle.Unit in foes:
 				if Vector2(o.x - u.x, o.y - u.y).length() <= 2.2:
 					_spawn_fx("poof", _unit_screen(o) - Vector2(0, 8), 2.4)
@@ -1285,10 +1309,11 @@ func add_hit(e: Dictionary, battle: Battle) -> void:
 	if role == "melee":
 		# 뻗은 끝(공격 동작 45%)에 맞춘다: 베기 궤적 두 겹(큰 것 + 반대 방향 작은 것)
 		wait = 0.17
-		var s := _spawn_fx("slash_" + side, m2 - dir.normalized() * 8.0, 5.0 if skill else 4.0, dir.angle(), 0.15)
+		var s := _spawn_fx("slash_" + side, m2 - dir.normalized() * 8.0, 5.0 if skill else 3.6, dir.angle(), 0.15)
 		s.flip_v = dir.x < 0.0
-		var s2 := _spawn_fx("slash_" + side, m2 + Vector2(0, -6), 3.6 if skill else 2.6, dir.angle() + 0.9, 0.2)
-		s2.flip_v = dir.x >= 0.0
+		if skill:  # 평타는 베기 한 줄만(v.0.25 정돈), 스킬만 반대 방향 두 번째 베기
+			var s2 := _spawn_fx("slash_" + side, m2 + Vector2(0, -6), 3.6, dir.angle() + 0.9, 0.2)
+			s2.flip_v = dir.x >= 0.0
 	elif role == "mid":
 		var t := _spawn_fx("thrust_" + side, (m1 + m2) / 2.0, 3.0, dir.angle(), 0.08)
 		t.scale = Vector2(maxf(1.5, dir.length() / 58.0), 4.0 if skill else 3.0)
@@ -1310,9 +1335,8 @@ func add_hit(e: Dictionary, battle: Battle) -> void:
 		if not is_instance_valid(tv):
 			return
 		tv.hurt(p1, skill, 1.6 if melee else 1.0)
-		_spawn_fx(("boom_" if skill else "spark_") + side, m2, 3.6 if melee else 3.0, randf() * TAU)
-		if melee and not skill:
-			_spawn_fx("poof", p2 - Vector2(0, 6), 2.0)   # 발밑 먼지
+		_spawn_fx(("boom_" if skill else "spark_") + side, m2, (3.6 if melee else 3.0) if skill else 2.4, randf() * TAU)
+		if melee and not skill:  # 발밑 먼지는 뺐다(v.0.25 정돈): 평타는 베기 + 작은 별 하나
 			_stop(0.035)
 			shake(0.18)
 			_light(m2, Color(1.0, 0.95, 0.85), 0.1, 120.0)

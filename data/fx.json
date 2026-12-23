@@ -4,98 +4,260 @@
   "w": 48,
   "h": 48,
   "fps": 30,
-  "loop": false
+  "loop": false,
+  "glow": [
+   1.0,
+   0.68,
+   0.28
+  ],
+  "gk": 0.55
  },
  "thrust_ally": {
   "frames": 5,
   "w": 64,
   "h": 16,
   "fps": 30,
-  "loop": false
+  "loop": false,
+  "glow": [
+   1.0,
+   0.68,
+   0.28
+  ],
+  "gk": 0.45
  },
  "spark_ally": {
   "frames": 5,
   "w": 32,
   "h": 32,
   "fps": 30,
-  "loop": false
+  "loop": false,
+  "glow": [
+   1.0,
+   0.68,
+   0.28
+  ],
+  "gk": 0.8
  },
  "boom_ally": {
   "frames": 8,
   "w": 64,
   "h": 64,
   "fps": 24,
-  "loop": false
+  "loop": false,
+  "glow": [
+   1.0,
+   0.68,
+   0.28
+  ],
+  "gk": 0.9
  },
  "bolt_ally": {
   "frames": 4,
   "w": 32,
   "h": 16,
   "fps": 16,
-  "loop": true
+  "loop": true,
+  "glow": [
+   1.0,
+   0.68,
+   0.28
+  ],
+  "gk": 0.6
  },
  "summon_ally": {
   "frames": 9,
   "w": 32,
   "h": 64,
   "fps": 18,
-  "loop": false
+  "loop": false,
+  "glow": [
+   1.0,
+   0.68,
+   0.28
+  ],
+  "gk": 0.7
  },
  "aura_ally": {
   "frames": 8,
   "w": 48,
   "h": 32,
   "fps": 20,
-  "loop": false
+  "loop": false,
+  "glow": [
+   1.0,
+   0.68,
+   0.28
+  ],
+  "gk": 0.5
+ },
+ "ult_burst_ally": {
+  "frames": 11,
+  "w": 80,
+  "h": 80,
+  "fps": 22,
+  "loop": false,
+  "glow": [
+   1.0,
+   0.68,
+   0.28
+  ],
+  "gk": 1.6
+ },
+ "ult_gather_ally": {
+  "frames": 8,
+  "w": 48,
+  "h": 48,
+  "fps": 28,
+  "loop": false,
+  "glow": [
+   1.0,
+   0.68,
+   0.28
+  ],
+  "gk": 1.1
+ },
+ "shock_ally": {
+  "frames": 8,
+  "w": 112,
+  "h": 48,
+  "fps": 24,
+  "loop": false,
+  "glow": [
+   1.0,
+   0.68,
+   0.28
+  ],
+  "gk": 0.9
  },
  "slash_enemy": {
   "frames": 6,
   "w": 48,
   "h": 48,
   "fps": 30,
-  "loop": false
+  "loop": false,
+  "glow": [
+   1.0,
+   0.28,
+   0.2
+  ],
+  "gk": 0.55
  },
  "thrust_enemy": {
   "frames": 5,
   "w": 64,
   "h": 16,
   "fps": 30,
-  "loop": false
+  "loop": false,
+  "glow": [
+   1.0,
+   0.28,
+   0.2
+  ],
+  "gk": 0.45
  },
  "spark_enemy": {
   "frames": 5,
   "w": 32,
   "h": 32,
   "fps": 30,
-  "loop": false
+  "loop": false,
+  "glow": [
+   1.0,
+   0.28,
+   0.2
+  ],
+  "gk": 0.8
  },
  "boom_enemy": {
   "frames": 8,
   "w": 64,
   "h": 64,
   "fps": 24,
-  "loop": false
+  "loop": false,
+  "glow": [
+   1.0,
+   0.28,
+   0.2
+  ],
+  "gk": 0.9
  },
  "bolt_enemy": {
   "frames": 4,
   "w": 32,
   "h": 16,
   "fps": 16,
-  "loop": true
+  "loop": true,
+  "glow": [
+   1.0,
+   0.28,
+   0.2
+  ],
+  "gk": 0.6
  },
  "summon_enemy": {
   "frames": 9,
   "w": 32,
   "h": 64,
   "fps": 18,
-  "loop": false
+  "loop": false,
+  "glow": [
+   1.0,
+   0.28,
+   0.2
+  ],
+  "gk": 0.7
  },
  "aura_enemy": {
   "frames": 8,
   "w": 48,
   "h": 32,
   "fps": 20,
-  "loop": false
+  "loop": false,
+  "glow": [
+   1.0,
+   0.28,
+   0.2
+  ],
+  "gk": 0.5
+ },
+ "ult_burst_enemy": {
+  "frames": 11,
+  "w": 80,
+  "h": 80,
+  "fps": 22,
+  "loop": false,
+  "glow": [
+   1.0,
+   0.28,
+   0.2
+  ],
+  "gk": 1.6
+ },
+ "ult_gather_enemy": {
+  "frames": 8,
+  "w": 48,
+  "h": 48,
+  "fps": 28,
+  "loop": false,
+  "glow": [
+   1.0,
+   0.28,
+   0.2
+  ],
+  "gk": 1.1
+ },
+ "shock_enemy": {
+  "frames": 8,
+  "w": 112,
+  "h": 48,
+  "fps": 24,
+  "loop": false,
+  "glow": [
+   1.0,
+   0.28,
+   0.2
+  ],
+  "gk": 0.9
  },
  "poof": {
   "frames": 8,
@@ -109,7 +271,13 @@
   "w": 16,
   "h": 32,
   "fps": 14,
-  "loop": false
+  "loop": false,
+  "glow": [
+   0.62,
+   0.42,
+   1.0
+  ],
+  "gk": 0.9
  },
  "flame": {
   "frames": 6,
@@ -130,7 +298,13 @@
   "w": 12,
   "h": 12,
   "fps": 12,
-  "loop": true
+  "loop": true,
+  "glow": [
+   1.0,
+   0.85,
+   0.4
+  ],
+  "gk": 0.5
  },
  "spear_ally": {
   "frames": 3,
@@ -151,6 +325,12 @@
   "w": 64,
   "h": 64,
   "fps": 20,
-  "loop": false
+  "loop": false,
+  "glow": [
+   1.0,
+   0.3,
+   0.25
+  ],
+  "gk": 0.8
  }
 }

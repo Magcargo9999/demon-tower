@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """픽셀 FX 시트를 만든다(평타·스킬·사망·부활·횃불 등). 그림 파일 없이 수식으로 그린다.
 규칙(pixelcore에서 가져온 것): 낮은 해상도에서 그리고 정수 배율로만 키운다, 색은 4~5단 램프만 쓴다,
-램프 사이는 바이어 디더로 잇는다, 난수는 시드 고정.
+난수는 시드 고정. v.0.25 정돈(A2안): 디더 점무늬를 빼고 램프 단을 또렷하게 끊는다. 빛 번짐은 그림에 굽지 않고
+게임이 가산 합성으로 얹는다(fx.json의 glow·gk → src/ui/fx.gd).
 결과: assets/processed/fx/<이름>.png (가로로 프레임을 이은 띠) + fx.json(프레임 수·크기·fps)
 """
 import json, math, os
@@ -30,19 +31,19 @@ RAMPS = {
 }
 
 
-def quant(v, ramp, cut=0.12):
-    """0~1 밝기 → 램프 색. cut 아래는 투명. 단 사이는 디더."""
+def quant(v, ramp, cut=0.12, dither=0.0):
+    """0~1 밝기 → 램프 색. cut 아래는 투명. dither>0이면 단 사이를 바이어 디더로 잇는다(기본 끔)."""
     h, w = v.shape
     cols = np.array([hexc(c) for c in RAMPS[ramp]], np.float32)
     n = len(cols)
     by = np.tile(BAYER, (h // 4 + 1, w // 4 + 1))[:h, :w]
     v = np.nan_to_num(v.astype(np.float32))
     x = np.clip((v - cut) / (1 - cut), 0, 0.9999) * n
-    idx = np.floor(x + (by - 0.5) * 0.9).astype(int)
+    idx = np.floor(x + (by - 0.5) * 0.9 * dither).astype(int)
     idx = np.clip(idx, 0, n - 1)
     out = np.zeros((h, w, 4), np.uint8)
     out[..., :3] = cols[idx]
-    out[..., 3] = np.where(v > cut + (by - 0.5) * 0.06, 255, 0)
+    out[..., 3] = np.where(v > cut + (by - 0.5) * 0.06 * dither, 255, 0)
     return out
 
 
@@ -313,11 +314,94 @@ def shards(ramp):
     return frames, 20
 
 
+def _blob(xx, yy, cx, cy, r, lobes, amp, ph):
+    ang = np.arctan2(yy - cy, xx - cx)
+    k = 1 + amp * (0.6 * np.sin(ang * lobes + ph) + 0.3 * np.sin(ang * (lobes * 2 - 1) + ph * 1.7))
+    return np.clip((r * k - np.hypot(xx - cx, yy - cy)) / 1.0, 0, 1)
+
+
+def ult_burst(ramp):
+    """궁극기 터짐: 꽃잎 모양 덩어리가 확 커졌다가 안쪽부터 비고 파편으로 흩어진다(평타 boom보다 크고 꽉 참)."""
+    W = H = 80; N = 11
+    xx, yy = grid(W, H)
+    r2 = np.random.default_rng(91)
+    bits = [(r2.random() * 6.28, 20 + r2.random() * 14, 1.2 + r2.random() * 1.4) for _ in range(14)]
+    frames = []
+    for f in range(N):
+        t = f / (N - 1)
+        R = 6 + 30 * (1 - (1 - min(1.0, t / 0.35)) ** 3)
+        hollow = np.clip((t - 0.2) / 0.55, 0, 1)
+        outer = _blob(xx, yy, 40, 40, R, 8, 0.22, 0.5)
+        mid = _blob(xx, yy, 40, 40, R * 0.7, 7, 0.28, 1.3)
+        core = _blob(xx, yy, 40, 40, R * 0.4, 6, 0.32, 2.1)
+        inner = _blob(xx, yy, 40, 40, R * 1.02 * hollow, 8, 0.2, 0.9)
+        v = (outer * 0.38 + mid * 0.3 + core * 0.32) * (1 - inner) * (1 - 0.45 * max(0.0, t - 0.6) / 0.4)
+        if t > 0.45:   # 파편
+            q = (t - 0.45) / 0.55
+            for (a, d, s) in bits:
+                cx = 40 + math.cos(a) * d * (1 + 0.5 * q); cy = 40 + math.sin(a) * d * (1 + 0.4 * q) + 10 * q * q
+                v = np.maximum(v, np.clip(1 - (np.abs(xx - cx) + np.abs(yy - cy)) / (s * (1 - 0.6 * q) + 0.4), 0, 1) * 0.8)
+        frames.append(quant(v, ramp, cut=0.08))
+    return frames, 22
+
+
+def ult_gather(ramp):
+    """궁극기 모으기: 불티가 소용돌이치며 가운데로 빨려 들고 심이 자란다(터지기 전 0.3초)."""
+    W = H = 48; N = 8
+    xx, yy = grid(W, H)
+    frames = []
+    for f in range(N):
+        t = f / (N - 1)
+        v = np.zeros((H, W), np.float32)
+        for i in range(10):
+            a = i * 0.628 + t * 1.6
+            d = 21 * (1 - t ** 0.8) + 2
+            cx = 24 + math.cos(a) * d; cy = 24 + math.sin(a) * d * 0.75
+            v = np.maximum(v, np.clip(1 - (np.abs(xx - cx) + np.abs(yy - cy)) / 1.6, 0, 1) * 0.85)
+            tx = 24 + math.cos(a - 0.25) * (d + 5); ty = 24 + math.sin(a - 0.25) * (d + 5) * 0.75
+            v = np.maximum(v, np.clip(1 - (np.abs(xx - tx) + np.abs(yy - ty)) / 1.1, 0, 1) * 0.45)
+        core = np.clip(1 - np.hypot(xx - 24, yy - 24) / (2 + 6 * t), 0, 1)
+        v = np.maximum(v, core ** 0.6)
+        frames.append(quant(v, ramp, cut=0.12))
+    return frames, 28
+
+
+def shock(ramp):
+    """궁극기 바닥 충격파: 납작한 타원 고리가 밖으로 퍼진다."""
+    W, H, N = 112, 48, 8
+    xx, yy = grid(W, H)
+    ang = np.arctan2((yy - 24) * 2.2, xx - 56)
+    frames = []
+    for f in range(N):
+        t = f / (N - 1)
+        r = 8 + 46 * (1 - (1 - t) ** 2.4)
+        e = np.hypot(xx - 56, (yy - 24) * 2.2)
+        wid = 4.5 * (1 - t) + 0.8
+        v = np.clip(1 - np.abs(e - r) / wid, 0, 1) * (0.8 + 0.2 * np.cos(ang * 12)) * (1 - t ** 2)
+        frames.append(quant(v, ramp, cut=0.2))
+    return frames, 24
+
+
+
 def save(name, frames, fps, info, loop=False):
     strip = np.concatenate(frames, axis=1)
     cv2.imwrite(os.path.join(OUT, name + ".png"), cv2.cvtColor(strip, cv2.COLOR_RGBA2BGRA))
     h, w = frames[0].shape[:2]
     info[name] = {"frames": len(frames), "w": w, "h": h, "fps": fps, "loop": loop}
+    g = GLOW.get(name.replace("_ally", "").replace("_enemy", ""))
+    if g:   # 게임이 가산 합성으로 얹는 빛 번짐: 색(팀 색이면 팀별)과 세기
+        col, gk = g
+        if col is None:
+            col = TEAM_GLOW["enemy" if name.endswith("_enemy") else "ally"]
+        info[name]["glow"] = col
+        info[name]["gk"] = gk
+
+
+TEAM_GLOW = {"ally": [1.0, 0.68, 0.28], "enemy": [1.0, 0.28, 0.2]}
+# 이름 → (빛 색, 세기). 색 None = 팀 색. 평타는 약하게, 궁극기는 세게. 횃불·연기는 빛 없음(횃불은 따로 빛이 있다).
+GLOW = {"slash": (None, 0.55), "thrust": (None, 0.45), "spark": (None, 0.8), "boom": (None, 0.9), "bolt": (None, 0.6),
+        "summon": (None, 0.7), "aura": (None, 0.5), "ult_burst": (None, 1.6), "ult_gather": (None, 1.1), "shock": (None, 0.9),
+        "soul": ([0.62, 0.42, 1.0], 0.9), "shards": ([1.0, 0.3, 0.25], 0.8), "coin": ([1.0, 0.85, 0.4], 0.5)}
 
 
 def main():
@@ -331,6 +415,10 @@ def main():
         f, fps = bolt("fire" if team == "ally" else "soul"); save(f"bolt_{team}", f, fps, info, loop=True)
         f, fps = summon(ramp); save(f"summon_{team}", f, fps, info)
         f, fps = aura(ramp); save(f"aura_{team}", f, fps, info)
+        hot = "fire" if team == "ally" else "blood"
+        f, fps = ult_burst(hot); save(f"ult_burst_{team}", f, fps, info)
+        f, fps = ult_gather(hot); save(f"ult_gather_{team}", f, fps, info)
+        f, fps = shock(ramp); save(f"shock_{team}", f, fps, info)
     f, fps = poof(); save("poof", f, fps, info)
     f, fps = soul(); save("soul", f, fps, info)
     f, fps = flame(); save("flame", f, fps, info, loop=True)
