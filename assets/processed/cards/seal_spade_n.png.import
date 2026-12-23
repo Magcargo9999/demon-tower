@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bmbdc10m8v80p"
-path="res://.godot/imported/env_strip_n.png-358c50b9cb94d6c83cbc9a2bc6373007.ctex"
+uid="uid://djisf2qhf82k4"
+path="res://.godot/imported/seal_spade_n.png-ed2397c0dd52559a4331cba7d8140196.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/processed/cards/env_strip_n.png"
-dest_files=["res://.godot/imported/env_strip_n.png-358c50b9cb94d6c83cbc9a2bc6373007.ctex"]
+source_file="res://assets/processed/cards/seal_spade_n.png"
+dest_files=["res://.godot/imported/seal_spade_n.png-ed2397c0dd52559a4331cba7d8140196.ctex"]
 
 [params]
 
