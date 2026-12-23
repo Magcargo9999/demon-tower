@@ -486,7 +486,6 @@ def back():
 
 
 # ---------------------------------------------------------------- 봉투·밀랍
-EW, EH = 640, 436
 SEAL_COL = {"spade": (0.55, 0.09, 0.07), "club": (0.55, 0.09, 0.07), "diamond": (0.55, 0.09, 0.07), "heart": (0.55, 0.09, 0.07), "gold": (0.85, 0.62, 0.25)}
 
 
@@ -513,46 +512,92 @@ def wax(mat, cx, cy, rad, col, emb_mask=None, seed=1):
     return m
 
 
-def envelope(suit, label, rn):
-    mat = Mat(EW, EH, base=(0.06, 0.05, 0.045), rough=0.85)
-    n = noise(EW, EH, 90, 11, 4)
-    fib = blur(np.random.default_rng(4).random((EH, EW)).astype(np.float32), 0.6)
-    mat.alb[:] = np.array([0.075, 0.06, 0.055])[None, None, :] * (0.8 + 0.4 * n[..., None]) * (0.92 + 0.16 * fib[..., None])
-    mat.height += fib * 0.25 + n * 0.6
-    mat.alpha = rrect(EW, EH, 0, 0, EW - 1, EH - 1, 10)
-    # 덮개 접힌 선(삼각형) + 아래 접힌 그림자
-    im = Image.new("L", (EW, EH), 0)
-    dd = ImageDraw.Draw(im)
-    dd.line([(0, 0), (EW / 2, 250), (EW, 0)], fill=255, width=3)
-    fold = np.asarray(im, np.float32) / 255
-    mat.height -= blur(fold, 1.5) * 1.2
-    flap = np.zeros((EH, EW), np.float32)
-    im2 = Image.new("L", (EW, EH), 0)
-    ImageDraw.Draw(im2).polygon([(0, 0), (EW / 2, 250), (EW, 0)], fill=255)
-    flap = np.asarray(im2, np.float32) / 255
-    mat.alb *= (1 + 0.12 * flap[..., None])
-    mat.height += blur(flap, 6) * 0.8
-    mat.gold(blur(fold, 0.5) * 0.65, 0.2)
-    emb = place(symbol("s-" + suit, (56, 56)), EW, EH, EW // 2 - 28, 226 - 28)
-    wax(mat, EW / 2, 226, 64, SEAL_COL[suit], emb, seed=hash(suit) % 50)
-    mat.gold(text_mask(label, F_SERIF(30), w=EW, h=EH, xy=(EW / 2, 340), anchor="mm", spacing=6), 0.6)
-    mat.gold(text_mask("Domus · Sigillum", F_GOTH(26), w=EW, h=EH, xy=(EW / 2, 380), anchor="mm", spacing=6), 0.35)
-    mat.gold(text_mask(rn, F_ROMAN(24), w=EW, h=EH, xy=(EW - 34, EH - 28), anchor="rm"), 0.5)
-    mat.save("env_" + suit, 5.0)
-    print("봉투", suit)
+# ---------------------------------------------------------------- 포일 카드팩(메인화면에서 뜯는 봉투의 겉모습)
+PKW, PKH = 640, 1024
+PK_CRIMP = 60        # 위아래 봉합 띠 높이(px)
+PK_TEAR = 150        # 개봉선 높이(px, 위에서). pack3d.gd TEAR_V = PK_TEAR / PKH
+PACK_TONE = {        # 포일 바탕(위, 아래), 밀랍
+    "spade": ((0.30, 0.22, 0.42), (0.12, 0.09, 0.18), (0.58, 0.08, 0.09)),
+    "club": ((0.14, 0.36, 0.26), (0.06, 0.15, 0.11), (0.58, 0.08, 0.09)),
+    "diamond": ((0.17, 0.23, 0.48), (0.07, 0.09, 0.20), (0.58, 0.08, 0.09)),
+    "heart": ((0.56, 0.12, 0.20), (0.22, 0.05, 0.09), (0.86, 0.64, 0.26)),
+}
 
 
-def strip():
-    """봉투 위 뜯는 띠(점선)."""
-    w, h = EW, 48
-    mat = Mat(w, h, base=(0.08, 0.065, 0.06), rough=0.8)
-    fib = blur(np.random.default_rng(9).random((h, w)).astype(np.float32), 0.6)
-    mat.alb *= (0.9 + 0.2 * fib[..., None])
-    m = np.zeros((h, w), np.float32)
-    for x in range(20, w - 20, 16):
-        m[22:26, x:x + 9] = 1
-    mat.gold(m, 0.4)
-    mat.save("env_strip", 4.0)
+def pack(suit, label, rn):
+    """세로 포일 팩: 위아래 톱니 봉합 띠, 개봉선 점선, 가운데 시길 메달, 개봉선 위에 밀랍."""
+    w, h = PKW, PKH
+    top, bot, waxc = PACK_TONE[suit]
+    rules = json.load(open(os.path.join(ROOT, "data/meta_rules.json"), encoding="utf-8"))["envelope"]
+    mat = Mat(w, h, rough=0.34)
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    v = yy / (h - 1)
+    seed = 31 + sum(map(ord, suit))
+    crease = noise(w, h, 150, seed, 4)
+    streak = cv2.resize(noise(w, 4, 22, seed + 5, 3), (w, h), interpolation=cv2.INTER_CUBIC)   # 세로로 흐르는 필름 줄
+    streak = np.clip((streak - 0.35) * 2.2, 0, 1)
+    base = np.asarray(top, np.float32)[None, None, :] * (1 - v[..., None]) + np.asarray(bot, np.float32)[None, None, :] * v[..., None]
+    mat.alb[:] = base * (0.72 + 0.55 * streak[..., None] + 0.3 * crease[..., None])
+    mat.metal[:] = 0.82
+    mat.rough[:] = 0.26 + 0.2 * crease
+    mat.holo[:] = 0.10 + 0.16 * streak
+    g = guilloche(w, h, pitch=13, amp=6, wav=54, seed=seed % 7)
+    body = ((yy > PK_CRIMP) & (yy < h - PK_CRIMP)).astype(np.float32)
+    mat.paint(g * 0.35 * body, color=base * 1.9, rough=0.2)
+    mat.height += g * 0.1 * body
+    # 속에 든 카드 때문에 배가 부르고, 필름이 잘게 구겨져 있다
+    bx = np.clip(1 - np.abs(xx / (w - 1) * 2 - 1) ** 4, 0, 1)
+    by = np.clip(1 - np.abs((yy - PK_CRIMP) / (h - 2 * PK_CRIMP) * 2 - 1) ** 6, 0, 1)
+    mat.height += bx * by * 5.0 + crease * 2.4 + noise(w, h, 26, seed + 9, 2) * 0.5
+    # 봉합 띠: 가로 골 + 톱니 끝
+    band = 1 - body
+    rib = 0.5 + 0.5 * np.sin(yy * 2 * np.pi / 7.0)
+    mat.height += band * rib * 1.1 - band * 1.6
+    mat.alb *= (1 - band[..., None] * 0.25) * (1 + band[..., None] * 0.35 * rib[..., None])
+    mat.rough = mat.rough * (1 - band) + (0.4 + 0.15 * rib) * band
+    seam = np.exp(-((yy - PK_CRIMP) / 2.2) ** 2) + np.exp(-((yy - (h - PK_CRIMP)) / 2.2) ** 2)
+    mat.height -= seam * 1.4
+    tooth = np.abs(((xx / 14.0) % 1.0) - 0.5) * 2 * 9.0
+    mat.alpha = np.clip(np.minimum(yy - tooth, (h - 1 - yy) - tooth) + 0.5, 0, 1)
+    notch = np.clip(1 - (np.abs(yy - PK_TEAR) * 1.1 + xx) / 13.0, 0, 1)   # 왼쪽 끝 뜯는 자리
+    mat.alpha *= 1 - np.clip(notch * 3, 0, 1)
+    # 개봉선
+    dash = np.zeros((h, w), np.float32)
+    for x in range(22, w - 22, 18):
+        dash[PK_TEAR - 1:PK_TEAR + 2, x:x + 10] = 1
+    mat.gold(dash, 0.25, pale=True)
+    mat.height -= blur(dash, 2.5) * 0.5
+    # 금박 테두리와 시길 메달
+    y0, y1 = PK_TEAR + 34, h - PK_CRIMP - 26
+    mat.gold(rrect(w, h, 34, y0, w - 35, y1, 22, width=3.4), 0.6, holo=0.5)
+    mat.gold(rrect(w, h, 45, y0 + 11, w - 46, y1 - 11, 15, width=1.4), 0.35, pale=True, holo=0.3)
+    cx, cy, rad = w // 2, 470, 176
+    dist = np.sqrt((xx - cx) ** 2 + (yy - cy) ** 2)
+    disc = np.clip((rad - dist) / 2.0, 0, 1)
+    mat.paint(disc, color=np.asarray(bot, np.float32) * 0.55, metal=0.55, rough=0.42, holo=0.0)
+    mat.height -= blur(disc, 3.0) * 1.2
+    sg = place(symbol("sigil", (2 * rad - 20, 2 * rad - 20), stroke=2.4), w, h, cx - rad + 10, cy - rad + 10)
+    mat.gold(sg * 0.95, 0.5, holo=0.7)
+    mat.gold(np.clip(1 - np.abs(dist - rad) / 2.2, 0, 1), 0.6, holo=0.5)
+    mat.gold(np.clip(1 - np.abs(dist - rad + 9) / 1.0, 0, 1) * 0.8, 0.3, pale=True)
+    core = np.clip((66 - dist) / 2.0, 0, 1)
+    mat.paint(core, color=np.asarray(bot, np.float32) * 0.4, metal=0.4, rough=0.5)
+    mat.gold(place(symbol("s-" + suit, (92, 92)), w, h, cx - 46, cy - 46), 0.9, holo=0.85)
+    # 글
+    mat.gold(text_mask(label, F_SERIF(50), w=w, h=h, xy=(w / 2, 716), anchor="mm", spacing=8), 0.7, holo=0.3)
+    mat.gold(text_mask("Domus · Sigillum", F_GOTH(32), w=w, h=h, xy=(w / 2, 772), anchor="mm", spacing=6), 0.4, pale=True)
+    line = tr("vip.packLine", n=int(rules["cards"]), r=roman_n(int(rules["last_min"])))
+    mat.paint(text_mask(line, F_SANS_B(21), w=w, h=h, xy=(w / 2, 826), anchor="mm", spacing=2), color=GOLD_PALE * 0.85, metal=0.7, rough=0.35)
+    mat.gold(text_mask(rn, F_ROMAN(40), w=w, h=h, xy=(w - 66, y1 - 40), anchor="rm"), 0.6, holo=0.4)
+    mat.gold(place(symbol("s-" + suit, (40, 40)), w, h, 66, y1 - 60), 0.6, holo=0.4)
+    # 개봉선 위의 밀랍(뜯으면 둘로 갈라진다)
+    emb = place(symbol("s-" + suit, (46, 46)), w, h, cx - 23, PK_TEAR - 23)
+    m = wax(mat, cx, PK_TEAR, 54, waxc, emb, seed=seed % 50)
+    mat.holo *= 1 - m
+    if suit == "heart":
+        mat.metal = np.maximum(mat.metal, m * 0.85)
+    mat.save("pack_" + suit, 5.0)
+    print("팩", suit)
 
 
 def stamps():
@@ -1034,10 +1079,10 @@ if __name__ == "__main__":
         back()
         for k, d in CARDS.items():
             card(k, d)
-    if not only or "env" in only:
+    if not only or "env" in only or "pack" in only:      # pack = 팩만 다시 굽기
         for s, lab, rn in [("spade", "계약 봉투", "II"), ("club", "함정 봉투", "II"), ("diamond", "요트 봉투", "II"), ("heart", "하우스 봉투", "III")]:
-            envelope(s, lab, rn)
-        strip()
+            pack(s, lab, rn)
+    if not only or "env" in only:
         stamps()
     if not only or "table" in only:
         felt()
