@@ -17,10 +17,13 @@ func _initialize() -> void:
 		elif a.begins_with("--only="):
 			_only = a.get_slice("=", 1).split(",")
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(_out + "/frames"))
+	var ig := FileAccess.open(_out + "/.gdignore", FileAccess.WRITE)   # 캡처 그림을 Godot가 가져오기(import)하지 않게
+	if ig:
+		ig.close()
 	var ms: GDScript = load("res://src/meta/meta_save.gd")
 	ms.demo()
 	ms.script_next = [["devil", "vamp", "roulette"], ["credit", "ace", "reserved"], ["skeleton", "sheep", "paimon"]]
-	if "seal" in _only:   # IV 연출만 볼 때: 첫 팩에서 72악마가 나온다
+	if "seal" in _only:   # IV 연출만 볼 때: 첫 봉투에서 72악마가 나온다
 		ms.script_next = [["skeleton", "sheep", "paimon"], ["devil", "vamp", "roulette"], ["credit", "ace", "reserved"]]
 	_t = load("res://src/meta/vip_table.tscn").instantiate()
 	root.add_child(_t)
@@ -47,7 +50,7 @@ func _shot(label: String) -> void:
 	print("찍음: ", label)
 
 
-## 물건에 마우스를 올리고, 팩을 집어 개봉선을 끝까지 끌고, 세 장을 뒤집어 마도서에 넣는다.
+## 물건에 마우스를 올리고, 봉투를 집어 밀랍 봉인을 끝까지 끌어 올리고, 세 장을 뒤집어 마도서에 넣는다.
 func _tear(seal: bool) -> void:
 	var mm := InputEventMouseMotion.new()
 	mm.position = _t.screen_of(_t.STACK_AT + Vector3(-0.9, 1.5, -0.2))
@@ -62,12 +65,26 @@ func _tear(seal: bool) -> void:
 		_t.set_cut(t * t * (3.0 - 2.0 * t) * 0.98)
 		if k == 13:
 			await _shot("32-tearing")
+		elif "steps" in _only and k % 3 == 1:   # 봉인이 갈라지고 뚜껑이 젖혀지는 사이를 촘촘히
+			await _shot("32-step%02d" % k)
 		await _wait(0.034)
 	_t.set_cut(1.0)
-	await _wait(0.45)
-	await _shot("33-leak")
-	await _wait(1.7)
+	if "steps" in _only:
+		await _wait(0.12)
+		await _shot("33a-spring")
+		await _wait(0.33)
+		await _shot("33-leak")
+		for j in 5:                              # 카드가 봉투에서 올라오는 사이
+			await _wait(0.24)
+			await _shot("33b-rise%d" % j)
+		await _wait(0.5)
+	else:
+		await _wait(0.45)
+		await _shot("33-leak")
+		await _wait(1.7)
 	await _shot("34-fan")
+	if "steps" in _only:
+		return
 	_t.flip(0)
 	await _wait(0.8)
 	_t.flip(1)
