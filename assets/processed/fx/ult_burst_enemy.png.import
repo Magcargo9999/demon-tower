@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c0rdcvdl3pxmf"
-path="res://.godot/imported/aura_ally.png-e2dcbb48e86fe789dcf37fe89efe8261.ctex"
+uid="uid://cu275knxjt4cr"
+path="res://.godot/imported/ult_burst_enemy.png-28c6c44d9cfa13bf7cb30057f0867ccd.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/processed/fx/aura_ally.png"
-dest_files=["res://.godot/imported/aura_ally.png-e2dcbb48e86fe789dcf37fe89efe8261.ctex"]
+source_file="res://assets/processed/fx/ult_burst_enemy.png"
+dest_files=["res://.godot/imported/ult_burst_enemy.png-28c6c44d9cfa13bf7cb30057f0867ccd.ctex"]
 
 [params]
 

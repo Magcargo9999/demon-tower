@@ -1,16 +1,115 @@
 {
- "slash_ally": {
-  "frames": 6,
-  "w": 48,
-  "h": 48,
+ "hit_ally": {
+  "frames": 4,
+  "w": 25,
+  "h": 25,
   "fps": 30,
   "loop": false
  },
- "thrust_ally": {
+ "slash_ally": {
   "frames": 5,
-  "w": 64,
-  "h": 16,
+  "w": 36,
+  "h": 36,
   "fps": 30,
+  "loop": false
+ },
+ "claw_ally": {
+  "frames": 5,
+  "w": 30,
+  "h": 30,
+  "fps": 30,
+  "loop": false
+ },
+ "thump_ally": {
+  "frames": 4,
+  "w": 28,
+  "h": 28,
+  "fps": 30,
+  "loop": false
+ },
+ "bolt_ally": {
+  "frames": 4,
+  "w": 18,
+  "h": 11,
+  "fps": 16,
+  "loop": true
+ },
+ "spear_ally": {
+  "frames": 2,
+  "w": 44,
+  "h": 9,
+  "fps": 14,
+  "loop": true
+ },
+ "big_slash_ally": {
+  "frames": 7,
+  "w": 84,
+  "h": 84,
+  "fps": 26,
+  "loop": false
+ },
+ "rend_ally": {
+  "frames": 8,
+  "w": 64,
+  "h": 64,
+  "fps": 26,
+  "loop": false
+ },
+ "star_ally": {
+  "frames": 7,
+  "w": 60,
+  "h": 60,
+  "fps": 26,
+  "loop": false
+ },
+ "crash_ally": {
+  "frames": 7,
+  "w": 60,
+  "h": 60,
+  "fps": 26,
+  "loop": false
+ },
+ "fireball_ally": {
+  "frames": 4,
+  "w": 40,
+  "h": 24,
+  "fps": 16,
+  "loop": true
+ },
+ "burst_ally": {
+  "frames": 10,
+  "w": 72,
+  "h": 72,
+  "fps": 24,
+  "loop": false
+ },
+ "pillar_ally": {
+  "frames": 9,
+  "w": 30,
+  "h": 58,
+  "fps": 20,
+  "loop": false,
+  "foot": 5
+ },
+ "shock_ally": {
+  "frames": 9,
+  "w": 150,
+  "h": 70,
+  "fps": 24,
+  "loop": false
+ },
+ "shock_s_ally": {
+  "frames": 8,
+  "w": 92,
+  "h": 44,
+  "fps": 24,
+  "loop": false
+ },
+ "tangle_ally": {
+  "frames": 8,
+  "w": 56,
+  "h": 34,
+  "fps": 20,
   "loop": false
  },
  "spark_ally": {
@@ -18,48 +117,166 @@
   "w": 32,
   "h": 32,
   "fps": 30,
-  "loop": false
+  "loop": false,
+  "glow": [
+   1.0,
+   0.68,
+   0.28
+  ],
+  "gk": 0.8
  },
  "boom_ally": {
-  "frames": 8,
+  "frames": 9,
   "w": 64,
   "h": 64,
   "fps": 24,
-  "loop": false
- },
- "bolt_ally": {
-  "frames": 4,
-  "w": 32,
-  "h": 16,
-  "fps": 16,
-  "loop": true
+  "loop": false,
+  "glow": [
+   1.0,
+   0.68,
+   0.28
+  ],
+  "gk": 0.9
  },
  "summon_ally": {
-  "frames": 9,
-  "w": 32,
+  "frames": 10,
+  "w": 40,
   "h": 64,
   "fps": 18,
+  "loop": false,
+  "foot": 9,
+  "glow": [
+   1.0,
+   0.68,
+   0.28
+  ],
+  "gk": 0.7
+ },
+ "ult_burst_ally": {
+  "frames": 12,
+  "w": 116,
+  "h": 116,
+  "fps": 22,
   "loop": false
  },
- "aura_ally": {
-  "frames": 8,
-  "w": 48,
-  "h": 32,
-  "fps": 20,
+ "ult_gather_ally": {
+  "frames": 9,
+  "w": 72,
+  "h": 72,
+  "fps": 28,
+  "loop": false
+ },
+ "hit_enemy": {
+  "frames": 4,
+  "w": 25,
+  "h": 25,
+  "fps": 30,
   "loop": false
  },
  "slash_enemy": {
-  "frames": 6,
-  "w": 48,
-  "h": 48,
+  "frames": 5,
+  "w": 36,
+  "h": 36,
   "fps": 30,
   "loop": false
  },
- "thrust_enemy": {
+ "claw_enemy": {
   "frames": 5,
-  "w": 64,
-  "h": 16,
+  "w": 30,
+  "h": 30,
   "fps": 30,
+  "loop": false
+ },
+ "thump_enemy": {
+  "frames": 4,
+  "w": 28,
+  "h": 28,
+  "fps": 30,
+  "loop": false
+ },
+ "bolt_enemy": {
+  "frames": 4,
+  "w": 18,
+  "h": 11,
+  "fps": 16,
+  "loop": true
+ },
+ "spear_enemy": {
+  "frames": 2,
+  "w": 44,
+  "h": 9,
+  "fps": 14,
+  "loop": true
+ },
+ "big_slash_enemy": {
+  "frames": 7,
+  "w": 84,
+  "h": 84,
+  "fps": 26,
+  "loop": false
+ },
+ "rend_enemy": {
+  "frames": 8,
+  "w": 64,
+  "h": 64,
+  "fps": 26,
+  "loop": false
+ },
+ "star_enemy": {
+  "frames": 7,
+  "w": 60,
+  "h": 60,
+  "fps": 26,
+  "loop": false
+ },
+ "crash_enemy": {
+  "frames": 7,
+  "w": 60,
+  "h": 60,
+  "fps": 26,
+  "loop": false
+ },
+ "fireball_enemy": {
+  "frames": 4,
+  "w": 40,
+  "h": 24,
+  "fps": 16,
+  "loop": true
+ },
+ "burst_enemy": {
+  "frames": 10,
+  "w": 72,
+  "h": 72,
+  "fps": 24,
+  "loop": false
+ },
+ "pillar_enemy": {
+  "frames": 9,
+  "w": 30,
+  "h": 58,
+  "fps": 20,
+  "loop": false,
+  "foot": 5
+ },
+ "shock_enemy": {
+  "frames": 9,
+  "w": 150,
+  "h": 70,
+  "fps": 24,
+  "loop": false
+ },
+ "shock_s_enemy": {
+  "frames": 8,
+  "w": 92,
+  "h": 44,
+  "fps": 24,
+  "loop": false
+ },
+ "tangle_enemy": {
+  "frames": 8,
+  "w": 56,
+  "h": 34,
+  "fps": 20,
   "loop": false
  },
  "spark_enemy": {
@@ -67,56 +284,105 @@
   "w": 32,
   "h": 32,
   "fps": 30,
-  "loop": false
+  "loop": false,
+  "glow": [
+   1.0,
+   0.28,
+   0.2
+  ],
+  "gk": 0.8
  },
  "boom_enemy": {
-  "frames": 8,
+  "frames": 9,
+  "w": 64,
+  "h": 64,
+  "fps": 24,
+  "loop": false,
+  "glow": [
+   1.0,
+   0.28,
+   0.2
+  ],
+  "gk": 0.9
+ },
+ "summon_enemy": {
+  "frames": 10,
+  "w": 40,
+  "h": 64,
+  "fps": 18,
+  "loop": false,
+  "foot": 9,
+  "glow": [
+   1.0,
+   0.28,
+   0.2
+  ],
+  "gk": 0.7
+ },
+ "ult_burst_enemy": {
+  "frames": 12,
+  "w": 116,
+  "h": 116,
+  "fps": 22,
+  "loop": false
+ },
+ "ult_gather_enemy": {
+  "frames": 9,
+  "w": 72,
+  "h": 72,
+  "fps": 28,
+  "loop": false
+ },
+ "summon_soul": {
+  "frames": 10,
+  "w": 40,
+  "h": 64,
+  "fps": 18,
+  "loop": false,
+  "foot": 9
+ },
+ "burst_soul": {
+  "frames": 9,
   "w": 64,
   "h": 64,
   "fps": 24,
   "loop": false
  },
- "bolt_enemy": {
-  "frames": 4,
-  "w": 32,
-  "h": 16,
-  "fps": 16,
-  "loop": true
+ "dust": {
+  "frames": 8,
+  "w": 56,
+  "h": 24,
+  "fps": 20,
+  "loop": false,
+  "foot": 3
  },
- "summon_enemy": {
+ "poof": {
   "frames": 9,
-  "w": 32,
-  "h": 64,
+  "w": 48,
+  "h": 48,
   "fps": 18,
   "loop": false
  },
- "aura_enemy": {
-  "frames": 8,
-  "w": 48,
-  "h": 32,
-  "fps": 20,
-  "loop": false
- },
- "poof": {
-  "frames": 8,
-  "w": 48,
-  "h": 48,
-  "fps": 16,
-  "loop": false
- },
  "soul": {
-  "frames": 8,
+  "frames": 10,
   "w": 16,
   "h": 32,
   "fps": 14,
-  "loop": false
+  "loop": false,
+  "glow": [
+   0.62,
+   0.42,
+   1.0
+  ],
+  "gk": 0.9
  },
  "flame": {
   "frames": 6,
   "w": 16,
   "h": 24,
   "fps": 12,
-  "loop": true
+  "loop": true,
+  "foot": 2
  },
  "ember": {
   "frames": 4,
@@ -130,24 +396,29 @@
   "w": 12,
   "h": 12,
   "fps": 12,
-  "loop": true
- },
- "spear_ally": {
-  "frames": 3,
-  "w": 48,
-  "h": 12,
-  "fps": 18,
-  "loop": true
- },
- "spear_enemy": {
-  "frames": 3,
-  "w": 48,
-  "h": 12,
-  "fps": 18,
-  "loop": true
+  "loop": true,
+  "glow": [
+   1.0,
+   0.85,
+   0.4
+  ],
+  "gk": 0.5
  },
  "shards": {
-  "frames": 9,
+  "frames": 11,
+  "w": 64,
+  "h": 64,
+  "fps": 20,
+  "loop": false,
+  "glow": [
+   1.0,
+   0.3,
+   0.25
+  ],
+  "gk": 0.8
+ },
+ "shards_gold": {
+  "frames": 11,
   "w": 64,
   "h": 64,
   "fps": 20,

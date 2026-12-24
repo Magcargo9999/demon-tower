@@ -1,7 +1,7 @@
 extends Control
 ## 쿼터뷰 전장. 밤의 원형경기장 배경 위에 원화 유닛이 살아 움직인다.
 ## 층 구성(아래 → 위): 배경 그림 → 횃불·구경꾼 눈 → 바닥 표시(배치 칸·설치물·발밑 고리) → 유닛(발 위치 순)
-##   → 픽셀 FX → 안개 → 후처리(블룸·색 보정·비네트) → 체력 막대·숫자.
+##   → 도트 이펙트(fx_layer: 바닥층은 유닛 아래, 위층은 유닛 위) → 빛 번짐 → 안개 → 후처리(블룸·색 보정·비네트) → 체력 막대·숫자.
 ## 규칙 코드(src/logic)는 건드리지 않는다. 전투 이벤트(hit·death 등)를 받아 화면 연출로만 바꾼다.
 
 const T := preload("res://src/ui/tokens.gd")
@@ -11,6 +11,7 @@ const Battle := preload("res://src/logic/battle.gd")
 const Art := preload("res://src/ui/art.gd")
 const UnitView := preload("res://src/ui/unit_view.gd")
 const Fx := preload("res://src/ui/fx.gd")
+const FxLayer := preload("res://src/ui/fx_layer.gd")
 const POST_SHADER := preload("res://src/ui/shaders/post.gdshader")
 const FOG_SHADER := preload("res://src/ui/shaders/fog.gdshader")
 
@@ -41,6 +42,8 @@ var drag_idx := -1  # 끌고 있는 유닛의 편성 번호
 var sel_inst := -1  # 고른 설치물 번호
 var drag_pos := Vector2.ZERO
 var hitstop := 0.0  # 큰 타격 때 잠깐 멈춤(초). main이 이 동안 전투 틱을 멈춘다
+var charge := 0.0   # 궁극기 모으기(초). main이 이 동안 전투 틱과 그 틱의 나머지 이벤트를 붙잡는다. 연출은 제 속도로 돈다
+var _ult_dim := 0.0  # 궁극기 모으는 동안 화면을 어둡게(post dim)
 var time_scale := 1.0  # 전투 배속(연출도 같이 빨라진다)
 signal partner_hover  # 합칠 짝 위에 끌어다 댔을 때(소리용)
 
@@ -51,7 +54,7 @@ var intro := 0.0  # 전투 시작 연출이 남은 시간(초). main이 이 동�
 var _world: Node2D
 var _ground: DrawLayer
 var _units: Node2D
-var _fxl: Node2D
+var _px: FxLayer   # 도트 이펙트 화면
 var _over: DrawLayer
 var _post: ColorRect
 var _post_mat: ShaderMaterial
@@ -63,12 +66,8 @@ var _texts: Array[Dictionary] = []   # 떠오르는 숫자·글자
 var _pending: Array[Dictionary] = []  # 조금 뒤에 터질 타격 {t, fn}
 var _flashes: Array[Dictionary] = []  # 잠깐 번쩍이는 빛 {pos, col, t, life, r}
 var _zones: Array[Dictionary] = []    # 바닥 장판 {p(규칙 좌표), r, t, life, team}
-var _rows: Array[Dictionary] = []     # 줄 공격이 훑고 가는 빛 {y, team, t}
-var _trails: Array[Dictionary] = []   # 돌진 잔상 {a, b, team, t}
-var _rings: Array[Dictionary] = []   # 퍼지는 소리 고리(벨) {p, t, life, col, r}
 var _expired := {}                    # 시간이 다 돼 사라진 잡몹 id(처치 글자를 띄우지 않음)
 var _crowned := {}                    # 버퍼 왕관을 받은 유닛 id(버프가 남아 있는 동안 머리 위 왕관)
-var _links: Array[Dictionary] = []    # 잠깐 이어지는 빛줄(회복·버프·도발) {a, b, col, t, life}
 var _decor: Array[UnitView] = []
 var _bat: UnitView
 var _time := 0.0
@@ -142,12 +141,18 @@ func _ready() -> void:
 	_ground.fn = _draw_ground
 	_world.add_child(_ground)
 
+	_px = FxLayer.new()
+	_px.draw_ground = _draw_low
+	_px.draw_top = _draw_status
+	add_child(_px)
+	_world.add_child(_px.ground_view)
+
 	_units = Node2D.new()
 	_units.y_sort_enabled = true
 	_world.add_child(_units)
 
-	_fxl = Node2D.new()
-	_world.add_child(_fxl)
+	_world.add_child(_px.glow_view)   # 빛은 유닛과 바닥에만 얹고, 도트는 그 위에 또렷하게
+	_world.add_child(_px.top_view)
 
 	var fog := ColorRect.new()
 	fog.position = Vector2(0, 180)
@@ -316,7 +321,8 @@ func _follow_floor() -> void:
 		_grew = false
 		_notice_big = true
 		_notice_title = Data.t("arena.wider", {"w": field_w, "h": field_h})
-		_ring(PIVOT, T.GOLD_BRIGHT, 4, (field_w + field_h) * TW * 0.5 * vs)
+		for i in 3:
+			_shape({"kind": "ring", "p": PIVOT, "r": (field_w + field_h) * TW * 0.45 * vs, "w": 6, "life": 0.9, "t": -0.12 * i, "low": true})
 		_light(PIVOT, T.GOLD_BRIGHT, 0.6, 700.0)
 		_zoom_v += 0.6
 	elif not names.is_empty() and not same:
@@ -332,7 +338,7 @@ func _follow_floor() -> void:
 	var i := 0
 	for e: Dictionary in run.terrain:
 		if i < 24:
-			_rings.append({"p": to_screen(float(e["c"]) + 0.5, float(e["r"]) + 0.5), "col": T.GOLD_BRIGHT, "r": 70.0 * vs, "t": -0.04 * i, "life": 0.7})
+			_shape({"kind": "ring", "p": to_screen(float(e["c"]) + 0.5, float(e["r"]) + 0.5), "r": 64.0 * vs, "w": 3, "life": 0.7, "t": -0.04 * i, "low": true})
 		i += 1
 
 
@@ -373,6 +379,7 @@ func reset() -> void:
 	_drawn.clear()
 	_texts.clear()
 	_pending.clear()
+	charge = 0.0
 	_flashes.clear()
 	hitstop = 0.0
 	_trauma = 0.0
@@ -381,9 +388,8 @@ func reset() -> void:
 	_views.clear()
 	_expired.clear()
 	_crowned.clear()
-	_links.clear()
-	for f in _fxl.get_children():
-		f.queue_free()
+	_zones.clear()
+	_px.clear()
 	_ground.queue_redraw()
 	_over.queue_redraw()
 
@@ -429,6 +435,10 @@ func _process(delta: float) -> void:
 	var frozen := hitstop > 0.0
 	if frozen:
 		hitstop = maxf(0.0, hitstop - delta)
+	if charge > 0.0:
+		charge = maxf(0.0, charge - delta)
+		frozen = false
+	_ult_dim = move_toward(_ult_dim, 0.5 if charge > 0.0 else 0.0, delta * (4.0 if charge > 0.0 else 1.8))
 	var dt := delta * (0.05 if frozen else clampf(time_scale, 1.0, 2.5))
 	if run == null or run.battle == null:
 		dt = delta
@@ -461,8 +471,7 @@ func _process(delta: float) -> void:
 			var fn: Callable = _pending[i]["fn"]
 			_pending.remove_at(i)
 			fn.call()
-	for f in _fxl.get_children():
-		(f as Fx).tick(dt)
+	_px.tick(dt, run != null)
 	for f in get_tree().get_nodes_in_group("arena_flames"):
 		(f as Fx).tick(delta)
 	for i in range(_texts.size() - 1, -1, -1):
@@ -473,11 +482,10 @@ func _process(delta: float) -> void:
 		_flashes[i]["t"] += dt
 		if _flashes[i]["t"] >= _flashes[i]["life"]:
 			_flashes.remove_at(i)
-	for arr: Array[Dictionary] in [_zones, _rows, _trails, _rings, _links]:
-		for i in range(arr.size() - 1, -1, -1):
-			arr[i]["t"] += dt
-			if arr[i]["t"] >= float(arr[i].get("life", 0.45)):
-				arr.remove_at(i)
+	for i in range(_zones.size() - 1, -1, -1):
+		_zones[i]["t"] += dt
+		if _zones[i]["t"] >= float(_zones[i]["life"]):
+			_zones.remove_at(i)
 
 	# 화면 흔들림과 확대 반동
 	_trauma = maxf(0.0, _trauma - delta * 1.9)
@@ -513,7 +521,7 @@ func _process(delta: float) -> void:
 	_post_mat.set_shader_parameter("flash_col", _flash_col)
 	_post_mat.set_shader_parameter("aberration", _aberration)
 	_post_mat.set_shader_parameter("frenzy", _frenzy)
-	_post_mat.set_shader_parameter("dim", 0.0)
+	_post_mat.set_shader_parameter("dim", _ult_dim)
 	_post_mat.set_shader_parameter("saturation", 1.0 - 0.75 * _desat)
 	_fog_mat.set_shader_parameter("time", _time)
 	_update_partners(delta)
@@ -613,11 +621,15 @@ func _sync_views(dt: float) -> void:
 					if not is_instance_valid(vv):
 						return
 					vv.spawn()
-					if big:   # 보스 등장: 소환진을 크게, 붉은 빛, 흔들림
-						_spawn_fx("summon_enemy", vv.position - Vector2(0, 90), 3.4)
+					if big:   # 보스 등장: 바닥이 갈라지고 붉은 기둥이 둘러선다
+						_fx("shock_enemy", vv.position, 1.0, 0.0, 0.0, true)
+						for i in 4:
+							_fx("pillar_enemy", vv.position + Vector2([-62.0, 62.0, -34.0, 34.0][i], [0.0, 0.0, 18.0, 18.0][i]), 1.0, 0.0, 0.05 * i)
+						_debris(vv.position, 12, "dust", 260.0)
 						_light(vv.position - Vector2(0, 60), T.BLOOD_BRIGHT, 0.9, 340.0)
 						shake(0.6)
-					_spawn_fx("summon_ally" if tm == 0 else "summon_enemy", vv.position - Vector2(0, 62), 2.0)
+					_fx("summon_" + _side(tm), vv.position)
+					_bits(vv.position, 5, {"dir": -PI / 2.0, "spread": 0.8, "v0": 40.0, "v1": 120.0, "r": 14.0, "life": 0.5, "kind": "dot", "size": 1.6, "ramp": _ramp(tm)})
 					_light(vv.position - Vector2(0, 30), T.GOLD_BRIGHT if tm == 0 else T.BLOOD_BRIGHT, 0.3, 200.0))
 			if not _drawn.has(u.id):
 				_drawn[u.id] = {"pos": Vector2(u.x, u.y), "lag": 1.0, "alive": u.alive}
@@ -630,7 +642,7 @@ func _sync_views(dt: float) -> void:
 				d["lag"] = 1.0
 				v.position = to_screen(u.x, u.y)
 				v.spawn()
-				_spawn_fx("summon_ally" if u.team == 0 else "summon_enemy", v.position - Vector2(0, 62), 2.0)
+				_fx("summon_" + _side(u.team), v.position)
 				_light(v.position - Vector2(0, 30), T.GOLD_BRIGHT if u.team == 0 else T.BLOOD_BRIGHT, 0.4, 220.0)
 			elif not u.alive and d["alive"]:    # 사망
 				_on_death(u, v)
@@ -775,22 +787,23 @@ func burst(at: Vector2, text: String, amount: int = 30) -> void:
 func _draw_top(ci: CanvasItem) -> void:
 	for st in _stars:
 		var k: float = st["t"] / st["life"]
-		var c: Color = st["c"]
+		var white: bool = (st["c"] as Color).b > 0.9
 		if st.get("ring", false):
 			var rr := 20.0 + 150.0 * ease(k, 0.4)
-			ci.draw_set_transform(st["p"], 0.0, Vector2(1.0, 0.62))
-			ci.draw_arc(Vector2.ZERO, rr, 0.0, TAU, 48, _a(c, 1.0 - k), 6.0 * (1.0 - k) + 1.0, true)
-			ci.draw_set_transform(Vector2.ZERO)
+			var w := maxi(1, roundi(5.0 * (1.0 - k)))
+			FxLayer.ring(ci, st["p"], rr, rr * 0.62, w, FxLayer.RAMPS["gold"][clampi(5 - int(k * 4.0), 1, 5)], maxf(0.0, k - 0.45) * 1.5, 14)
 			continue
-		# 네 갈래 별: 커졌다가 사라진다(도트처럼 각지게)
-		var s := float(st["s"]) * sin(minf(1.0, k * 1.2) * PI)
-		if s < 0.6:
-			continue
-		var p: Vector2 = (st["p"] as Vector2).round()
-		var al := 1.0 - k * k
-		ci.draw_rect(Rect2(p - Vector2(s, 1), Vector2(s * 2.0, 2)), _a(c, al))
-		ci.draw_rect(Rect2(p - Vector2(1, s), Vector2(2, s * 2.0)), _a(c, al))
-		ci.draw_rect(Rect2(p - Vector2(2, 2), Vector2(4, 4)), _a(Color(1, 1, 1), al))
+		# 네 갈래 도트 별: 커졌다가 줄며 금빛 → 구릿빛으로 식는다
+		var s := int(float(st["s"]) * sin(minf(1.0, k * 1.2) * PI) / FxLayer.GRID)
+		var g: Array = FxLayer.RAMPS["bone" if white else "gold"]
+		var top := g.size() - 1
+		var p: Vector2 = st["p"]
+		var arm: Color = g[clampi(top - 1 - int(k * 3.0), 1, top)]
+		FxLayer.px(ci, p, s * 2 + 1, 1, arm)
+		FxLayer.px(ci, p, 1, s * 2 + 1, arm)
+		if s > 1:
+			FxLayer.px(ci, p, 3, 3, arm)
+		FxLayer.px(ci, p, 1, 1, g[top])
 	_draw_boss_bar(ci)
 	if _banner > 0.0:
 		var k := 1.0 - _banner / 1.1
@@ -905,15 +918,6 @@ func _sync_props() -> void:
 
 # ---------------------------------------------------------------- 전투 이벤트 → 연출
 
-func _spawn_fx(fx_name: String, at: Vector2, px: float = 3.0, rot: float = 0.0, delay: float = 0.0) -> Fx:
-	var f: Fx = Fx.make(fx_name, at, px)
-	f.rotation = rot
-	f.delay = delay
-	f.visible = delay <= 0.0
-	_fxl.add_child(f)
-	return f
-
-
 func _light(at: Vector2, col: Color, life: float, radius: float) -> void:
 	_flashes.append({"pos": at, "col": col, "t": 0.0, "life": life, "r": radius})
 	if _flashes.size() > 6:
@@ -954,7 +958,8 @@ func add_event(e: Dictionary, battle: Battle) -> void:
 		"trap":
 			var u := battle.units[e["id"]]
 			var p := _unit_screen(u)
-			_spawn_fx("spark_ally", p - Vector2(0, 20), 3.0)
+			_fx("spark_ally", p - Vector2(0, 20))
+			_bits(p - Vector2(0, 8), 7, {"dir": -PI / 2.0, "spread": 1.4, "v0": 90.0, "v1": 220.0, "g": 520.0, "floor": p.y + 4.0, "life": 0.5, "size": 1.4})
 			_text(p - Vector2(0, 50), str(e["dmg"]), T.GOLD_BRIGHT, 20)
 			if _views.has("b%d" % u.id):
 				(_views["b%d" % u.id] as UnitView).hurt(p + Vector2(0, 30), true)
@@ -967,99 +972,139 @@ func add_event(e: Dictionary, battle: Battle) -> void:
 
 
 ## 스킬 부가 효과·궁극기의 그림 연출(v.0.18 전투 이벤트). 글과 소리는 main.gd가 붙인다.
+## 모두 도트 화면(_px: src/ui/fx_layer.gd)에 그린다. 세기 순서 = 평타 < 스킬 < 필살기.
 func _effect_event(e: Dictionary, battle: Battle) -> void:
 	var kind := str(e["type"])
-	if kind == "item":  # 소모품을 썼다: 전장 가운데 금빛 글자와 번쩍임
+	if kind == "item":  # 소모품을 썼다: 전장 가운데 금빛 글자와 둥글게 돋는 별
 		var it := str(e["id"])
+		var c := PIVOT - Vector2(0, 80)
 		_text(PIVOT - Vector2(0, 120), Data.t("item.%s.name" % it), T.GOLD_BRIGHT, 26, 1.2, true)
 		_light(PIVOT - Vector2(0, 60), T.GOLD_BRIGHT, 0.5, 420.0)
+		_shape({"kind": "halo", "p": c, "r": 130.0, "life": 0.6})
 		for k in 10:
-			_spawn_fx("spark_ally", PIVOT - Vector2(0, 80) + Vector2(cos(k * 0.63) * 120.0, sin(k * 0.63) * 40.0), 2.0, 0.0, 0.03 * k)
+			_fx("spark_ally", c + Vector2(cos(k * 0.63) * 120.0, sin(k * 0.63) * 56.0), 1.0, 0.0, 0.03 * k)
+		_bits(c, 16, {"v0": 40.0, "v1": 150.0, "g": 160.0, "life": 0.8, "kind": "streak"})
 		return
-	var u: Battle.Unit = battle.units[int(e["id"])] if e.has("id") else null
+	var u: Battle.Unit = battle.units[int(e["id"])] if e.has("id") and int(e["id"]) >= 0 else null
 	var v: UnitView = _views.get("b%d" % u.id) if u != null else null
+	var side := _side(u.team) if u != null else "ally"
 	match kind:
 		"engine":  # 72악마 엔진 중첩: 머리 위 금빛 ×n(늘 보이는 숫자는 _draw_status)
 			if v != null:
 				var head := _unit_screen(u) - Vector2(0, v.top() + 18.0)
 				_text(head, "×%d" % int(e["n"]), T.GOLD_BRIGHT, 18, 0.7, false)
-				_spawn_fx("spark_ally" if u.team == 0 else "spark_enemy", head + Vector2(0, 10), 1.8)
+				_fx("hit_" + side, head + Vector2(0, 10))
+				_bits(_unit_screen(u) - Vector2(0, 6), 4, {"dir": -PI / 2.0, "spread": 0.6, "v0": 50.0, "v1": 90.0, "r": 18.0, "life": 0.5, "kind": "dot", "ramp": _ramp(u.team)})
 		"roulette":  # 룰렛 마녀: 0 피해 2배 · 1 아군 회복 · 2 적 기절
 			if v != null:
 				var head := _unit_screen(u) - Vector2(0, v.top() + 22.0)
-				var n := int(e["n"])
-				var col: Color = [T.BLOOD_BRIGHT, Color(0.5, 0.95, 0.55), Color(0.75, 0.8, 1.0)][clampi(n, 0, 2)]
-				_text(head, Data.t("fx.roulette.%d" % clampi(n, 0, 2)), col, 20, 0.9, false)
-				_ring(_unit_screen(u) - Vector2(0, 4), col, 2, 46.0 * vs)
+				var n := clampi(int(e["n"]), 0, 2)
+				var col: Color = [T.BLOOD_BRIGHT, Color(0.5, 0.95, 0.55), Color(0.75, 0.8, 1.0)][n]
+				var rmp: String = ["blood", "leaf", "bone"][n]
+				_text(head, Data.t("fx.roulette.%d" % n), col, 20, 0.9, false)
+				_shape({"kind": "ring", "p": _unit_screen(u) - Vector2(0, 2), "r": 62.0 * vs, "w": 4, "life": 0.45, "ramp": rmp, "low": true})
+				_shape({"kind": "halo", "p": head, "r": 30.0, "life": 0.4, "ramp": rmp})
+				_bits(head, 9, {"v0": 70.0, "v1": 170.0, "g": 380.0, "life": 0.7, "kind": "chip", "ramp": rmp, "dir": -PI / 2.0, "spread": 2.4})
 				_light(head, col, 0.35, 160.0)
-		"dash":   # 돌진: 출발점에서 지금 자리까지 잔상 줄과 먼지
+		"dash":   # 돌진: 출발점에서 지금 자리까지 바람 줄, 발 구른 자리에 흙먼지
 			var a := to_screen(float(e["fx"]), float(e["fy"]))
 			var b := _unit_screen(u)
-			_trails.append({"a": a, "b": b, "team": u.team, "t": 0.0, "life": 0.35})
-			_spawn_fx("poof", a - Vector2(0, 8), 2.2)
+			_shape({"kind": "dash", "a": a - Vector2(0, 30), "b": b - Vector2(0, 30), "life": 0.32, "ramp": _ramp(u.team)})
+			_fx("dust", a)
+			var n := clampi(int(a.distance_to(b) / 26.0), 1, 7)
+			for i in n:
+				_bits(a.lerp(b, float(i + 1) / (n + 1)), 1, {"v0": 6.0, "v1": 20.0, "dir": -PI / 2.0, "spread": 2.0, "life": 0.36, "size": 4.0, "kind": "puff", "ramp": "dust", "delay": 0.02 * i, "low": true})
 			if v != null:
 				v.attack(b - a, true, 1.3)
 			shake(0.15)
-		"knock":  # 밀쳐짐: 크게 휘청, 발밑 먼지
+		"knock":  # 밀쳐짐: 크게 휘청, 발이 끌린 먼지와 돌조각
 			var p := _unit_screen(u)
-			_spawn_fx("poof", p - Vector2(0, 6), 2.6)
+			var away := 0.0 if u.team == 1 else PI
+			_fx("dust", p)
+			_bits(p - Vector2(0, 6), 5, {"dir": away - 0.5 * cos(away), "spread": 1.0, "v0": 80.0, "v1": 170.0, "g": 520.0, "floor": p.y + 4.0, "size": 2.0, "life": 0.5, "kind": "chunk", "ramp": "dust"})
 			if v != null:
 				v.hurt(p + Vector2(-40.0 if u.team == 1 else 40.0, 0), true, 1.8)
-		"stun":   # 기절: 머리 위 별은 _draw_status가 u.stun 동안 그린다. 여기서는 번쩍임
+		"stun":   # 기절: 머리 위 도는 별은 _draw_status가 그린다. 여기서는 별이 튀어나온다
 			if v != null:
-				_spawn_fx("spark_" + ("enemy" if u.team == 0 else "ally"), _unit_screen(u) - Vector2(0, v.top() - 6.0), 2.6)
+				var head := _unit_screen(u) - Vector2(0, v.top() - 6.0)
+				_fx("spark_ally", head)
+				_bits(head, 5, {"dir": -PI / 2.0, "spread": 2.6, "v0": 70.0, "v1": 140.0, "g": 300.0, "life": 0.6, "kind": "star", "ramp": "gold"})
 		"splash", "burn":
 			var to: Battle.Unit = battle.units[int(e["to"])]
 			var tv: UnitView = _views.get("b%d" % to.id)
 			var p := _unit_screen(to) - Vector2(0, 40)
+			var by: Battle.Unit = battle.units[int(e["from"])]
 			if kind == "splash":
-				var side := "ally" if battle.units[int(e["from"])].team == 0 else "enemy"
-				_spawn_fx("spark_" + side, p, 2.6, randf() * TAU, 0.05)
+				_fx("spark_" + _side(by.team), p, 1.0, 0.0, 0.05)
+				_bits(p, 5, {"dir": (p - _unit_screen(by)).angle(), "spread": 1.8, "v0": 80.0, "v1": 190.0, "g": 260.0, "life": 0.35, "ramp": _ramp(by.team), "delay": 0.05})
 				if tv != null:
-					tv.hurt(_unit_screen(battle.units[int(e["from"])]), false)
+					tv.hurt(_unit_screen(by), false)
 			else:
-				_spawn_fx("flame", p + Vector2(randf_range(-10, 10), 6), 2.0).life = 0.45
+				_bits(p + Vector2(0, 18), 4, {"dir": -PI / 2.0, "spread": 0.9, "v0": 30.0, "v1": 90.0, "g": -60.0, "r": 12.0, "life": 0.5, "kind": "dot", "size": 2.0, "ramp": _heat(by.team), "sway": true})
 				if tv != null:
 					tv.tint(Color(1.0, 0.5, 0.2), 0.5)
-		"zone":   # 장판: 바닥에 번지는 원(규칙 좌표 반지름)이 sec 동안 남는다
+		"zone":   # 장판: 불바다가 sec 동안 남는다(_draw_zones). 깔리는 순간 가운데서 고리와 불기둥
+			var hot := _heat(int(e["team"]))
 			_zones.append({"p": Vector2(float(e["x"]), float(e["y"])), "r": float(e["r"]), "t": 0.0, "life": float(e["sec"]), "team": int(e["team"])})
 			var c := to_screen(float(e["x"]), float(e["y"]))
-			_spawn_fx("boom_" + ("ally" if int(e["team"]) == 0 else "enemy"), c - Vector2(0, 20), 3.0)
+			var rr := float(e["r"]) * TW * 0.705 * vs
+			_shape({"kind": "ring", "p": c, "r": rr * 1.15, "w": 5, "life": 0.45, "ramp": hot, "low": true})
+			for i in 6:
+				var ang := TAU * i / 6.0 + 0.4
+				_fx("pillar_" + _side(int(e["team"])), c + Vector2(cos(ang) * rr * 0.62, sin(ang) * rr * 0.31), 1.0, 0.0, 0.03 * i)
+			_bits(c, 14, {"dir": -PI / 2.0, "spread": 2.0, "v0": 40.0, "v1": 160.0, "g": -30.0, "r": rr * 0.5, "life": 0.7, "ramp": hot, "kind": "dot", "size": 2.0, "sway": true})
 			_light(c, Color(1.0, 0.45, 0.2), 0.5, 240.0)
-		"row":    # 줄 공격: 그 줄을 끝에서 끝까지 훑는 빛
-			_rows.append({"y": float(e["y"]), "team": int(e["team"]), "t": 0.0, "life": 0.45})
-			shake(0.2)
+		"row":    # 줄 공격: 그 줄을 끝에서 끝까지 불기둥이 차례로 솟는다
+			var tm := int(e["team"])
+			for i in field_w:
+				var x := (float(i) if tm == 0 else float(field_w - 1 - i)) + 0.5
+				var c := to_screen(x, float(e["y"]))
+				var wait := 0.028 * i
+				_fx("pillar_" + _side(tm), c + Vector2(0, randf_range(-5.0, 5.0)), 1.0, 0.0, wait).flip_h = i % 2 == 1
+				_shape({"kind": "ring", "p": c, "r": 26.0 * vs, "w": 2, "life": 0.3, "t": -wait, "ramp": _heat(tm), "low": true})
+				_bits(c - Vector2(0, 10), 3, {"dir": -PI / 2.0, "spread": 1.2, "v0": 60.0, "v1": 170.0, "g": 40.0, "life": 0.5, "ramp": _heat(tm), "delay": wait})
+			shake(0.3)
 		"summon":
 			if v != null:
 				v.spawn()
 			var p := _unit_screen(u)
-			_spawn_fx("summon_" + ("ally" if u.team == 0 else "enemy"), p - Vector2(0, 52), 1.6)
-			_light(p - Vector2(0, 20), T.BONE, 0.25, 140.0)
-		"revive":  # 해골이 다시 일어남: 금빛 기둥과 영혼이 내려앉음
+			_fx("summon_soul", p)
+			_bits(p, 8, {"dir": -PI / 2.0, "spread": 1.0, "v0": 40.0, "v1": 120.0, "r": 16.0, "life": 0.6, "kind": "dot", "size": 2.0, "ramp": "soul", "sway": true, "jitter": 0.15})
+			_light(p - Vector2(0, 20), Color(0.72, 0.52, 1.0), 0.3, 150.0)
+		"revive":  # 해골이 다시 일어남: 빛기둥과 내려앉는 혼, 뼛조각이 모여든다
 			var p := _unit_screen(u)
 			if v != null:
 				v.spawn()
-			_spawn_fx("soul", p - Vector2(0, 70), 3.0)
-			_spawn_fx("aura_" + ("ally" if u.team == 0 else "enemy"), p - Vector2(0, 26), 3.0)
+			_fx("summon_" + side, p)
+			_fx("soul", p - Vector2(0, 74))
+			for i in 9:
+				var a := TAU * i / 9.0
+				_bits(p + Vector2(cos(a) * 58.0, sin(a) * 26.0 - 20.0), 1, {"to": p - Vector2(0, 30), "life": 0.38, "kind": "bone" if i % 2 else "dot", "ramp": "bone", "v0": 20.0, "v1": 60.0, "delay": 0.02 * i})
+			_shape({"kind": "ring", "p": p, "r": 64.0 * vs, "w": 4, "life": 0.5, "ramp": _ramp(u.team), "low": true})
 			_light(p - Vector2(0, 40), T.GOLD_BRIGHT, 0.6, 260.0)
 		"expire":
 			_expired[u.id] = true
-		"bell":   # 벨이 울림: 종이 흔들리고 금빛 소리 고리가 퍼진다
-			var p := _unit_screen(u)
+		"bell":   # 벨이 울림: 종이 흔들리고 금빛 소리 고리와 음표가 퍼진다
+			if u == null:
+				return
+			var p := _unit_screen(u) - Vector2(0, 34)
 			if v != null:
 				v.hurt(p + Vector2(30, 0), false, 1.4)
 				v.tint(Color(1.0, 0.85, 0.4), 0.6)
-			_ring(p - Vector2(0, 34), Color(1.0, 0.82, 0.4), 3, 110.0)
-			_light(p - Vector2(0, 30), T.GOLD_BRIGHT, 0.4, 200.0)
+			for i in 3:
+				_shape({"kind": "halo", "p": p, "r": 120.0 - 18.0 * i, "life": 0.6, "t": -0.1 * i})
+			_bits(p, 6, {"dir": -PI / 2.0, "spread": 2.6, "v0": 50.0, "v1": 110.0, "life": 0.8, "kind": "note", "sway": true, "jitter": 0.2})
+			_light(p, T.GOLD_BRIGHT, 0.4, 200.0)
 		"closing":  # 마감 벨: 남은 벨이 한꺼번에 울리고 화면 가장자리가 붉게
 			for o in battle.units:
 				if o.alive and o.structure:
-					_ring(_unit_screen(o) - Vector2(0, 34), T.BLOOD_BRIGHT, 2, 90.0)
+					for i in 2:
+						_shape({"kind": "halo", "p": _unit_screen(o) - Vector2(0, 34), "r": 100.0, "life": 0.6, "t": -0.12 * i, "ramp": "blood"})
 			_flash = 0.3
 			_flash_col = Color(0.6, 0.05, 0.05)
 			_desat = maxf(_desat, 0.5)
 			shake(0.35)
-		"phase":  # 보스 페이즈: 멈칫, 붉은 섬광, 큰 고리, 보스가 부풀었다 돌아온다
+		"phase":  # 보스 페이즈: 멈칫, 붉은 섬광, 큰 고리와 기둥, 보스가 부풀었다 돌아온다
 			var p := _unit_screen(u)
 			_stop(0.12)
 			_slow = maxf(_slow, 0.35)
@@ -1069,31 +1114,37 @@ func _effect_event(e: Dictionary, battle: Battle) -> void:
 			_aberration = 0.01
 			_zoom_v += 0.8
 			shake(0.8)
-			_ring(p - Vector2(0, 50), T.BLOOD_BRIGHT, 4, 220.0)
-			_spawn_fx("summon_enemy", p - Vector2(0, 100), 4.0)
+			for i in 3:
+				_shape({"kind": "halo", "p": p - Vector2(0, 50), "r": 230.0 - 40.0 * i, "life": 0.7, "t": -0.08 * i, "ramp": "blood"})
+			_fx("shock_enemy", p, 1.0, 0.0, 0.0, true)
+			for i in 5:
+				_fx("pillar_enemy", p + Vector2((i - 2) * 38.0, 12.0 - absf(i - 2) * 9.0), 1.0, 0.0, 0.05 * absf(i - 2))
+			_bits(p - Vector2(0, 50), 26, {"v0": 90.0, "v1": 320.0, "g": 160.0, "life": 0.9, "size": 1.8, "ramp": "blood"})
 			_light(p - Vector2(0, 80), T.BLOOD_BRIGHT, 1.0, 420.0)
 			if v != null:
 				v.tint(Color(1.0, 0.3, 0.2), 0.9)
 				v.hop()
-		"heal":   # 불씨 나눔: 시전자는 제 몸을 태우고(불씨), 받는 쪽엔 초록 빛줄과 영혼 불빛
+		"heal":   # 불씨 나눔: 시전자는 제 몸을 태우고(불씨), 받는 쪽엔 굽은 초록 빛줄과 오르는 십자
 			var p := _unit_screen(u)
-			_spawn_fx("ember", p - Vector2(0, 40), 2.2)
+			_bits(p - Vector2(0, 30), 6, {"dir": -PI / 2.0, "spread": 1.2, "v0": 30.0, "v1": 90.0, "r": 10.0, "life": 0.5, "kind": "dot", "size": 2.0, "ramp": "fire", "sway": true})
 			if v != null:
 				v.tint(Color(1.0, 0.55, 0.25), 0.5)
-			var green := Color(0.6, 1.0, 0.55)
 			for i in (e["to"] as Array).size():
 				var to: Battle.Unit = battle.units[int(e["to"][i])]
 				var q := _unit_screen(to)
-				_links.append({"a": p - Vector2(0, 40), "b": q - Vector2(0, 40), "col": green, "t": -0.05 * i, "life": 0.45})
-				_spawn_fx("soul", q - Vector2(0, 56), 2.0, 0.0, 0.06 * i)
-				_light(q - Vector2(0, 30), green, 0.4, 110.0)
+				var wait := 0.05 * i
+				if to.id != u.id:
+					_shape({"kind": "stream", "a": p - Vector2(0, 44), "b": q - Vector2(0, 40), "life": 0.5, "t": -wait, "ramp": "leaf", "w": 3.0})
+				_heal_mark(q, wait + 0.2)
 				var tv: UnitView = _views.get("b%d" % to.id)
 				if tv != null:
 					tv.tint(Color(0.75, 1.0, 0.65), 0.6)
-		"buff":   # 북소리·지휘: 금빛 고리, 받는 쪽 반짝. 왕관 몰아주기면 한 명에게 굵은 빛줄과 왕관
+		"buff":   # 북소리·지휘: 금빛 고리와 음표, 받는 쪽에 오르는 화살. 왕관 몰아주기면 한 명에게 굵은 빛줄
 			var p := _unit_screen(u)
 			var crown := bool(e.get("crown", false))
-			_ring(p - Vector2(0, 30), T.GOLD_BRIGHT, 1 if crown else 2, 46.0 if crown else 90.0)
+			for i in (1 if crown else 2):
+				_shape({"kind": "ring", "p": p, "r": (56.0 if crown else 104.0) * vs, "w": 4, "life": 0.5, "t": -0.1 * i, "low": true})
+			_bits(p - Vector2(0, 50), 5, {"dir": -PI / 2.0, "spread": 2.4, "v0": 50.0, "v1": 110.0, "life": 0.75, "kind": "note", "sway": true, "jitter": 0.15})
 			if v != null:
 				v.hop()
 			for i in (e["to"] as Array).size():
@@ -1101,80 +1152,100 @@ func _effect_event(e: Dictionary, battle: Battle) -> void:
 				var q := _unit_screen(to)
 				if crown:
 					_crowned[to.id] = true
-					_links.append({"a": p - Vector2(0, 50), "b": q - Vector2(0, 60), "col": T.GOLD_BRIGHT, "t": 0.0, "life": 0.6, "w": 6.0})
-					_spawn_fx("aura_ally" if to.team == 0 else "aura_enemy", q - Vector2(0, 26), 3.2)
+					_shape({"kind": "stream", "a": p - Vector2(0, 56), "b": q - Vector2(0, 60), "life": 0.6, "w": 5.0})
+					_fx("summon_" + _side(to.team), q, 1.0, 0.0, 0.2)
+					_bits(q - Vector2(0, 60), 10, {"v0": 50.0, "v1": 150.0, "g": 200.0, "life": 0.7, "delay": 0.25})
 					_light(q - Vector2(0, 50), T.GOLD_BRIGHT, 0.6, 220.0)
-				elif to.id != u.id:
-					_spawn_fx("coin", q - Vector2(0, 70), 1.6, 0.0, 0.04 * i)
+				else:
+					_bits(q - Vector2(0, 14), 3, {"dir": -PI / 2.0, "spread": 0.2, "v0": 60.0, "v1": 90.0, "r": 18.0, "life": 0.6, "kind": "up", "delay": 0.05 * i, "jitter": 0.15})
 				var tv: UnitView = _views.get("b%d" % to.id)
 				if tv != null:
 					tv.tint(Color(1.0, 0.85, 0.45), 0.7 if crown else 0.4)
-		"taunt":  # 도발: 붉은 고리가 퍼지고, 걸린 적마다 붉은 줄이 시전자를 가리킨다
+		"taunt":  # 도발: 붉은 함성 고리가 퍼지고, 걸린 적마다 붉은 줄이 시전자에게 끌려온다
 			var p := _unit_screen(u)
-			_ring(p - Vector2(0, 30), T.BLOOD_BRIGHT, 3, 150.0)
+			for i in 3:
+				_shape({"kind": "halo", "p": p - Vector2(0, 40), "r": 110.0 - 14.0 * i, "life": 0.5, "t": -0.08 * i, "ramp": "blood"})
+			_shape({"kind": "ring", "p": p, "r": 150.0 * vs, "w": 5, "life": 0.5, "ramp": "blood", "low": true})
 			_light(p - Vector2(0, 40), T.BLOOD_BRIGHT, 0.4, 200.0)
 			if v != null:
+				_bits(p - Vector2(0, v.top() + 6.0), 3, {"dir": -PI / 2.0, "spread": 1.6, "v0": 40.0, "v1": 80.0, "life": 0.6, "kind": "bang", "ramp": "blood"})
 				v.hop()
 				v.tint(Color(1.0, 0.35, 0.25), 0.6)
 			for o in battle.units:
 				if o.alive and o.taunt_by == u.id and o.taunt_t > 0.0:
-					_links.append({"a": _unit_screen(o) - Vector2(0, 50), "b": p - Vector2(0, 50), "col": T.BLOOD_BRIGHT, "t": 0.0, "life": 0.5})
+					_shape({"kind": "stream", "a": _unit_screen(o) - Vector2(0, 50), "b": p - Vector2(0, 50), "life": 0.5, "ramp": "blood", "w": 2.4})
 			shake(0.12)
-		"root":   # 속박: 발밑 먼지와 묶인 표시(_draw_status가 rooted 동안 그물 고리를 그림)
+		"root":   # 속박: 붉은 실이 감겨 매듭이 된다(남은 시간은 _draw_status가 발밑 실타래로)
 			var p := _unit_screen(u)
-			_spawn_fx("poof", p - Vector2(0, 6), 2.0)
+			_fx("tangle_" + _side(1 - u.team), p - Vector2(0, 22))
+			_fx("dust", p)
 			if v != null:
 				v.hurt(p + Vector2(-20.0 if u.team == 1 else 20.0, 0), false, 0.6)
-		"blast":  # 죽을 때 폭발: 반경(규칙 좌표)만큼 불 고리, 불꽃, 큰 빛
+		"blast":  # 죽을 때 폭발: 큰 터짐, 바닥 충격파, 둘레에 불기둥
 			var c := to_screen(float(e["x"]), float(e["y"]))
 			var rr := float(e.get("r", 1.0)) * TW * 0.7 * vs
-			_ring(c - Vector2(0, 8), Color(1.0, 0.55, 0.2), 2, rr)
-			_spawn_fx("boom_" + ("ally" if u.team == 0 else "enemy"), c - Vector2(0, 30), 3.6)
+			var bs := _side(u.team) if u != null else "enemy"
+			var hot := _heat(u.team if u != null else 1)
+			_shape({"kind": "ring", "p": c, "r": rr, "w": 5, "life": 0.45, "ramp": hot, "low": true})
+			_fx("burst_" + bs, c - Vector2(0, 34))
 			for i in 5:
 				var ang := TAU * i / 5.0
-				_spawn_fx("flame", c + Vector2(cos(ang) * rr * 0.5, sin(ang) * rr * 0.28 - 8.0), 2.0, 0.0, 0.03 * i).life = 0.5
+				_fx("pillar_" + bs, c + Vector2(cos(ang) * rr * 0.7, sin(ang) * rr * 0.35), 1.0, 0.0, 0.06 + 0.03 * i)
+			_debris(c, 10, "dust", 200.0)
+			_bits(c - Vector2(0, 20), 16, {"v0": 90.0, "v1": 260.0, "g": 140.0, "life": 0.6, "size": 1.6, "ramp": hot})
 			_light(c - Vector2(0, 20), Color(1.0, 0.5, 0.2), 0.6, rr * 2.4)
 			_flash = maxf(_flash, 0.15)
 			_flash_col = Color(1.0, 0.5, 0.2)
 			shake(0.3)
-		"dodge":  # 예고 칸 피하기: 지금 자리에 잔상 먼지, 가려는 칸까지 옅은 줄
+		"dodge":  # 예고 칸 피하기: 지금 자리에 먼지, 가려는 칸까지 바람 줄
 			var p := _unit_screen(u)
-			_spawn_fx("poof", p - Vector2(0, 6), 1.8)
-			_trails.append({"a": p, "b": to_screen(u.dodge_to.x, u.dodge_to.y), "team": u.team, "t": 0.0, "life": 0.3})
-		"repay":  # 안드로말리우스 되갚기: 당한 아군 → 건 적으로 금빛 줄, 적 발밑 고리와 번쩍임
+			_fx("dust", p)
+			_shape({"kind": "dash", "a": p - Vector2(0, 20), "b": to_screen(u.dodge_to.x, u.dodge_to.y) - Vector2(0, 20), "life": 0.28, "ramp": "bone", "k": 0.7})
+		"repay":  # 안드로말리우스 되갚기: 당한 아군 → 건 적으로 금빛 줄, 적 머리에 별, 발밑 고리
 			var from: Battle.Unit = battle.units[int(e["from"])]
 			var p := _unit_screen(u)
-			_links.append({"a": _unit_screen(from) - Vector2(0, 50), "b": p - Vector2(0, 50), "col": T.GOLD_BRIGHT, "t": 0.0, "life": 0.55, "w": 5.0})
-			_ring(p - Vector2(0, 4), T.GOLD_BRIGHT, 2, 52.0 * vs)
+			_shape({"kind": "stream", "a": _unit_screen(from) - Vector2(0, 50), "b": p - Vector2(0, 50), "life": 0.5, "w": 4.5})
+			_shape({"kind": "ring", "p": p, "r": 62.0 * vs, "w": 4, "life": 0.45, "t": -0.22, "low": true})
 			_light(p - Vector2(0, 40), T.GOLD_BRIGHT, 0.4, 160.0)
 			if v != null:
-				_spawn_fx("spark_ally", p - Vector2(0, v.top() - 6.0), 2.6)
+				_fx("star_ally", p - Vector2(0, v.top() * 0.6), 1.0, 0.0, 0.2)
 				v.hurt(p + Vector2(-30.0 if u.team == 1 else 30.0, 0), true, 1.2)
 		"ult":
 			_ult_fx(u, str(e["kind"]), battle)
-			if e.has("to"):  # 뱀의 심판: 시전자에서 대상까지 굵은 줄, 대상 발밑 겹고리
-				var tu: Battle.Unit = battle.units[int(e["to"])]
-				var q := _unit_screen(tu)
-				_links.append({"a": _unit_screen(u) - Vector2(0, 60), "b": q - Vector2(0, 40), "col": Color(0.45, 0.85, 0.5), "t": 0.0, "life": 0.9, "w": 9.0})
-				_ring(q - Vector2(0, 4), Color(0.45, 0.85, 0.5), 3, 70.0 * vs)
-				_spawn_fx("poof", q - Vector2(0, 6), 3.0)
-		"slam":   # 보스 내려찍기·줄 쓸기: 예고 칸마다 폭발, 크게 흔들림
+			if e.has("to"):  # 뱀의 심판: 시전자에서 대상까지 굵은 초록 줄, 대상을 감는 실과 겹고리
+				var q := _unit_screen(battle.units[int(e["to"])])
+				_shape({"kind": "stream", "a": _unit_screen(u) - Vector2(0, 60), "b": q - Vector2(0, 40), "life": 0.9, "ramp": "leaf", "w": 6.0})
+				for i in 3:
+					_shape({"kind": "ring", "p": q, "r": 80.0 * vs, "w": 5, "life": 0.6, "t": -0.3 - 0.1 * i, "ramp": "leaf", "low": true})
+				_fx("tangle_ally", q - Vector2(0, 24), 1.0, 0.0, 0.35)
+				_fx("dust", q, 1.0, 0.0, 0.35)
+		"slam":   # 보스 내려찍기·줄 쓸기: 예고 칸마다 터지고 돌조각이 튄다
 			var cs: Array = e["cells"]
+			var ss := side if u != null else "enemy"
 			for i in cs.size():
 				var cp := to_screen(float(cs[i][0]) + 0.5, float(cs[i][1]) + 0.5)
-				_spawn_fx("boom_" + ("ally" if u.team == 0 else "enemy"), cp - Vector2(0, 24), 3.2, 0.0, 0.025 * i)
+				var wait := 0.025 * i
+				_fx(("boom_" if i % 2 == 0 else "pillar_") + ss, cp - Vector2(0, 24 if i % 2 == 0 else 0), 1.0, 0.0, wait)
+				if i % 2 == 0:
+					_fx("dust", cp, 1.0, 0.0, wait + 0.05)
+				_debris(cp, 3 if cs.size() < 14 else 1, "dust", 170.0, wait)
 			if not cs.is_empty():
 				var mid_c: Array = cs[cs.size() / 2]
-				_light(to_screen(float(mid_c[0]) + 0.5, float(mid_c[1]) + 0.5), Color(1.0, 0.4, 0.2), 0.6, 320.0)
+				var mp := to_screen(float(mid_c[0]) + 0.5, float(mid_c[1]) + 0.5)
+				_shape({"kind": "ring", "p": mp, "r": 170.0 * vs, "w": 6, "life": 0.5, "ramp": _ramp(u.team if u != null else 1), "low": true})
+				_light(mp, Color(1.0, 0.4, 0.2), 0.6, 320.0)
 			if v != null:
 				v.attack(Vector2(-60.0, 0.0), true, 2.0)
 			_flash = maxf(_flash, 0.25)
 			_flash_col = Color(0.8, 0.2, 0.1)
 			shake(0.6)
-		"enrage":  # 격노: 붉은 섬광, 붉은 기운이 계속 감돈다
+		"enrage":  # 격노: 붉은 함성 고리, 솟는 불기둥과 불티
 			var p := _unit_screen(u)
-			_ring(p - Vector2(0, 50), T.BLOOD_BRIGHT, 3, 200.0)
-			_spawn_fx("aura_enemy", p - Vector2(0, 30), 4.0)
+			for i in 3:
+				_shape({"kind": "halo", "p": p - Vector2(0, 50), "r": 200.0 - 30.0 * i, "life": 0.65, "t": -0.09 * i, "ramp": "blood"})
+			for i in 3:
+				_fx("pillar_enemy", p + Vector2((i - 1) * 44.0, 10.0 if i == 1 else 0.0), 1.0, 0.0, 0.05 * i)
+			_bits(p, 22, {"dir": -PI / 2.0, "spread": 1.2, "v0": 60.0, "v1": 240.0, "g": -20.0, "r": 40.0, "life": 0.9, "size": 2.0, "kind": "dot", "ramp": "blood", "sway": true, "jitter": 0.25})
 			_light(p - Vector2(0, 60), T.BLOOD_BRIGHT, 0.8, 360.0)
 			_flash = 0.3
 			_flash_col = Color(0.7, 0.05, 0.05)
@@ -1184,37 +1255,136 @@ func _effect_event(e: Dictionary, battle: Battle) -> void:
 			shake(0.5)
 		"soul":   # 영혼 자루: 처치마다 영혼이 처치한 아군에게 빨려 든다
 			if v != null:
-				_spawn_fx("soul", _unit_screen(u) - Vector2(0, v.top() * 0.6), 2.0)
+				var p := _unit_screen(u) - Vector2(0, v.height * 0.5)
+				_fx("soul", p - Vector2(0, 30))
+				for i in 8:
+					var a := TAU * i / 8.0
+					_bits(p + Vector2(cos(a), sin(a) * 0.7) * 60.0, 1, {"to": p, "life": 0.45, "kind": "dot", "size": 2.0, "ramp": "soul", "v0": 40.0, "v1": 90.0, "dir": a + 1.5, "spread": 0.2, "delay": 0.02 * i})
 		"chain":  # 고리 사슬: 맞은 적에서 옆 적으로 번개 줄
 			var a: Battle.Unit = battle.units[int(e["from"])]
 			var b: Battle.Unit = battle.units[int(e["to"])]
-			_links.append({"a": _unit_screen(a) - Vector2(0, 40), "b": _unit_screen(b) - Vector2(0, 40), "col": Color(0.75, 0.85, 1.0), "t": 0.0, "life": 0.3})
-			_spawn_fx("spark_ally", _unit_screen(b) - Vector2(0, 40), 1.8)
+			var q := _unit_screen(b) - Vector2(0, 40)
+			_shape({"kind": "bolt", "a": _unit_screen(a) - Vector2(0, 40), "b": q, "life": 0.28, "ramp": "bone", "seed": b.id})
+			_fx("hit_ally", q)
+			_bits(q, 4, {"v0": 70.0, "v1": 160.0, "life": 0.25, "ramp": "bone"})
+		"terrain":  # 지형이 움직였다: 무너진 칸은 돌조각과 먼지, 바람은 흰 줄, 나머지는 칸마다 먼지
+			_terrain_fx(e)
+		"douse":  # 불이 꺼짐: 흰 김이 오른다
+			_bits(_unit_screen(u) - Vector2(0, 30), 6, {"dir": -PI / 2.0, "spread": 1.0, "v0": 20.0, "v1": 60.0, "r": 12.0, "life": 0.7, "size": 4.0, "kind": "puff", "ramp": "bone", "jitter": 0.2})
+		"elevator":  # 승강기: 탄 자리와 내린 자리에 보랏빛 기둥
+			_fx("summon_soul", to_screen(float(e["fx"]), float(e["fy"])))
+			_fx("summon_soul", _unit_screen(u), 1.0, 0.0, 0.08)
+		"spike":  # 가시에 찔림
+			var p := _unit_screen(u)
+			_bits(p - Vector2(0, 8), 4, {"dir": -PI / 2.0, "spread": 1.2, "v0": 80.0, "v1": 170.0, "g": 520.0, "life": 0.35, "ramp": "blood"})
 
 
-## 퍼지는 고리 n겹(소리·충격파). 지름은 r까지.
-func _ring(at: Vector2, col: Color, n: int, r: float) -> void:
-	for i in n:
-		_rings.append({"p": at, "col": col, "r": r, "t": -0.09 * i, "life": 0.55})
+func _terrain_fx(e: Dictionary) -> void:
+	var cells: Array = e.get("cells", [])
+	match str(e["kind"]):
+		"crumble":
+			for c: Array in cells:
+				var p := to_screen(float(c[0]) + 0.5, float(c[1]) + 0.5)
+				_fx("dust", p)
+				_debris(p, 9, "dust", 170.0)
+		"wind":
+			for i in cells.size():
+				var p := to_screen(float(cells[i][0]) + 0.5, float(cells[i][1]) + 0.5) - Vector2(0, 14)
+				var d := to_screen(float(e["dx"]), float(e["dy"])) - to_screen(0, 0)
+				_shape({"kind": "dash", "a": p - d * 0.7, "b": p + d * 0.7, "life": 0.45, "t": -0.04 * i, "ramp": "bone", "k": 0.6})
+		"rotate":
+			var p := to_screen(float(e["c"]) + 0.5, float(e["r"]) + 0.5)
+			_shape({"kind": "ring", "p": p, "r": 120.0 * vs, "w": 3, "life": 0.5, "ramp": "bone", "low": true})
+			_fx("dust", p)
+		_:
+			for i in mini(cells.size(), 10):
+				var p := to_screen(float(cells[i][0]) + 0.5, float(cells[i][1]) + 0.5)
+				_shape({"kind": "ring", "p": p, "r": 32.0 * vs, "w": 2, "life": 0.4, "t": -0.03 * i, "ramp": "bone", "low": true})
 
 
-## 72악마 궁극기: 시전자에게 빛 기둥과 화면 번쩍임, 종류별로 맞는 쪽 연출.
+# ---------------------------------------------------------------- 이펙트 재료(도트 화면)
+
+func _side(team: int) -> String:
+	return "ally" if team == 0 else "enemy"
+
+
+## 편 색: 아군 금빛, 적 핏빛. 불은 아군만 주황(적의 불은 핏빛 그대로라 누구 것인지 헷갈리지 않는다).
+func _ramp(team: int) -> String:
+	return "gold" if team == 0 else "blood"
+
+
+func _heat(team: int) -> String:
+	return "fire" if team == 0 else "blood"
+
+
+func _fx(fx_name: String, at: Vector2, k: float = 1.0, rot: float = 0.0, delay: float = 0.0, low: bool = false) -> Fx:
+	return _px.sheet(fx_name, at, k, rot, delay, low)
+
+
+func _bits(at: Vector2, n: int, o: Dictionary) -> void:
+	_px.spray(at, n, o)
+
+
+func _shape(d: Dictionary) -> void:
+	_px.shape(d)
+
+
+## 바닥에서 튀어 통통 구르는 조각.
+func _debris(at: Vector2, n: int, ramp: String, power: float, delay: float = 0.0) -> void:
+	_bits(at - Vector2(0, 4), n, {"dir": -PI / 2.0, "spread": 2.2, "v0": power * 0.4, "v1": power, "g": 620.0, "drag": 0.6, "floor": at.y + 6.0, "r": 10.0,
+		"size": 2.4, "life": 0.75, "kind": "chunk", "ramp": ramp, "delay": delay})
+
+
+## 회복 받은 자리: 발밑 초록 고리와 천천히 오르는 십자.
+func _heal_mark(p: Vector2, delay: float) -> void:
+	_shape({"kind": "ring", "p": p, "r": 40.0 * vs, "w": 3, "life": 0.45, "t": -delay, "ramp": "leaf", "low": true})
+	_bits(p - Vector2(0, 26), 4, {"dir": -PI / 2.0, "spread": 0.3, "v0": 40.0, "v1": 70.0, "drag": 1.0, "r": 20.0, "life": 0.75, "kind": "plus", "ramp": "leaf", "delay": delay, "jitter": 0.2})
+	_bits(p - Vector2(0, 10), 5, {"dir": -PI / 2.0, "spread": 0.4, "v0": 50.0, "v1": 110.0, "r": 16.0, "life": 0.55, "kind": "dot", "size": 1.4, "ramp": "leaf", "delay": delay, "jitter": 0.2})
+	_later(delay, _light.bind(p - Vector2(0, 30), Color(0.6, 1.0, 0.55), 0.4, 110.0))
+
+
+# ---------------------------------------------------------------- 필살기(가장 크게)
+
+## 필살기: 모으기 → 터짐 두 박자.
+## 모으기 = 화면이 어두워지고 시전자에게 불티가 빨려 든다. 이 동안 charge가 전투 틱과 그 틱의 피해 이벤트를 붙잡는다(main).
+## 터짐 = 번쩍임·흔들림·바닥 충격파와 종류별 연출. 스킬보다 확실히 커야 한다.
+## 72악마 하나하나의 전용 연출은 나중에 따로 만든다. 그때 _ult_burst의 종류별 갈래 앞에서 u.type으로 갈라내면 된다.
 func _ult_fx(u: Battle.Unit, kind: String, battle: Battle) -> void:
-	var side := "ally" if u.team == 0 else "enemy"
+	var side := _side(u.team)
 	var col := T.GOLD_BRIGHT if u.team == 0 else T.BLOOD_BRIGHT
 	var p := _unit_screen(u)
-	_spawn_fx("aura_" + side, p - Vector2(0, 30), 4.5)
-	_spawn_fx("summon_" + side, p - Vector2(0, 90), 3.0)
 	var big := u.named or u.mid or boss_of(u) > 0  # 72악마·보스는 화면을 크게, 중급·상급 필살기는 조금 작게
-	_light(p - Vector2(0, 60), col, 0.9 if big else 0.6, 420.0 if big else 260.0)
-	_flash = 0.4 if big else 0.2
-	_flash_col = col
-	_zoom_v += 0.7 if big else 0.35
-	_aberration = 0.008 if big else 0.004
+	var hold := 0.34 if big else 0.24   # 연출 시간(배속이 붙은 dt 기준)
+	charge = hold / clampf(time_scale, 1.0, 2.5)
+	var core := p - Vector2(0, 60)
+	_fx("ult_gather_" + side, core)
+	for i in (26 if big else 14):   # 사방에서 빨려 드는 불티
+		var a := randf() * TAU
+		_bits(core + Vector2(cos(a), sin(a) * 0.75) * randf_range(90.0, 190.0 if big else 130.0), 1, {"to": core, "life": hold, "kind": "dot", "size": 2.0, "ramp": _heat(u.team),
+			"dir": a + 1.6, "spread": 0.3, "v0": 60.0, "v1": 160.0, "delay": randf() * hold * 0.35})
+	_shape({"kind": "ring", "p": p, "r": 46.0, "w": 3, "life": hold, "ramp": _ramp(u.team), "low": true})
+	_light(core, col, hold + 0.1, 140.0)
+	_zoom_v += 0.25
+	_focus = core
+	_later(hold, _ult_burst.bind(u, kind, battle, p, big, side, col))
+
+
+func _ult_burst(u: Battle.Unit, kind: String, battle: Battle, p: Vector2, big: bool, side: String, col: Color) -> void:
+	var rmp := _ramp(u.team)
+	var hot := _heat(u.team)
+	_fx("summon_" + side, p)
+	_fx(("shock_" if big else "shock_s_") + side, p, 1.0, 0.0, 0.0, true)
+	_shape({"kind": "ring", "p": p, "r": (210.0 if big else 120.0) * vs, "w": 6 if big else 4, "life": 0.55, "t": -0.06, "ramp": rmp, "low": true})
+	_bits(p - Vector2(0, 50), 24 if big else 12, {"v0": 120.0, "v1": 380.0 if big else 260.0, "g": 120.0, "life": 0.7, "size": 2.0, "ramp": hot})
+	_debris(p, 8 if big else 4, "dust", 230.0)
+	_light(p - Vector2(0, 60), col, 0.9 if big else 0.6, 460.0 if big else 280.0)
+	_flash = 0.7 if big else 0.4
+	_flash_col = Color(1.0, 0.95, 0.85).lerp(col, 0.35)
+	_zoom_v += 0.8 if big else 0.4
+	_aberration = 0.009 if big else 0.004
 	if big:
 		_stop(0.08)
-	_focus = p - Vector2(0, 60)
-	shake(0.5 if big else 0.3)
+	shake(0.6 if big else 0.35)
 	var friends: Array = []
 	var foes: Array = []
 	for o in battle.units:
@@ -1224,45 +1394,89 @@ func _ult_fx(u: Battle.Unit, kind: String, battle: Battle) -> void:
 		"heal":
 			for i in friends.size():
 				var a: Battle.Unit = friends[i]
-				_spawn_fx("soul", _unit_screen(a) - Vector2(0, 60), 2.4, 0.0, 0.05 * i)
-				_light(_unit_screen(a) - Vector2(0, 30), Color(0.7, 1.0, 0.6), 0.5, 120.0)
+				var q := _unit_screen(a)
+				if a.id != u.id:
+					_shape({"kind": "stream", "a": p - Vector2(0, 60), "b": q - Vector2(0, 40), "life": 0.55, "t": -0.04 * i, "ramp": "leaf", "w": 4.0})
+				_heal_mark(q, 0.15 + 0.04 * i)
 				if _views.has("b%d" % a.id):
 					(_views["b%d" % a.id] as UnitView).tint(Color(0.75, 1.0, 0.65), 0.7)
 		"shield":
-			for a: Battle.Unit in friends:
-				_spawn_fx("aura_" + side, _unit_screen(a) - Vector2(0, 20), 2.6)
+			for i in friends.size():
+				var q := _unit_screen(friends[i])
+				_shape({"kind": "halo", "p": q - Vector2(0, 40), "r": 54.0, "life": 0.45, "t": -0.04 * i, "ramp": "bone"})
+				_shape({"kind": "ring", "p": q, "r": 48.0 * vs, "w": 4, "life": 0.5, "t": -0.04 * i, "ramp": "bone", "low": true})
+				_bits(q - Vector2(0, 30), 6, {"dir": -PI / 2.0, "spread": 1.0, "v0": 40.0, "v1": 120.0, "r": 18.0, "life": 0.6, "kind": "dot", "size": 1.6, "ramp": "bone", "delay": 0.04 * i})
 		"blast":
 			for i in foes.size():
-				var o: Battle.Unit = foes[i]
-				_spawn_fx("boom_" + side, _unit_screen(o) - Vector2(0, 40), 4.0, 0.0, 0.08 + 0.05 * i)
-		"lance", "volley":
-			for i in foes.size():
-				var o: Battle.Unit = foes[i]
-				var m1 := p - Vector2(0, 60)
-				var d := (_unit_screen(o) - Vector2(0, 40)) - m1
-				var fly := clampf(d.length() / 900.0, 0.08, 0.25)
-				var b := _spawn_fx(("spear_" if kind == "lance" else "bolt_") + side, m1, 3.0, d.angle(), 0.04 * i)
-				b.life = fly
-				b.vel = d / fly
-		"decree":
+				var q := _unit_screen(foes[i])
+				var wait := 0.03 + 0.07 * i
+				var huge := big and i == 0   # 큰 터짐은 하나만, 나머지는 한 단계 작게(서로 덮지 않게)
+				_fx(("ult_burst_" if huge else "burst_") + side, q - Vector2(0, 46 if huge else 40), 1.0, 0.0, wait)
+				_fx(("shock_" if huge else "shock_s_") + side, q, 1.0, 0.0, wait, true)
+				_bits(q - Vector2(0, 40), 14 if huge else 8, {"v0": 120.0, "v1": 340.0, "g": 160.0, "life": 0.7, "size": 1.8, "ramp": hot, "delay": wait + 0.04})
+				_debris(q, 5, "dust", 230.0, wait + 0.04)
+				if i < 4:
+					_fx("pillar_" + side, q + Vector2(46.0, 8.0), 1.0, 0.0, wait + 0.12)
+					_fx("pillar_" + side, q + Vector2(-46.0, 8.0), 1.0, 0.0, wait + 0.16)
+		"lance":   # 한 줄을 꿰뚫는 굵은 창
+			var n := 0
 			for o: Battle.Unit in foes:
-				_spawn_fx("spark_" + side, _unit_screen(o) - Vector2(0, 70), 3.4)
-			for a: Battle.Unit in friends:
-				_spawn_fx("aura_" + side, _unit_screen(a) - Vector2(0, 20), 2.4)
-		"quake":  # 땅울림: 발밑에서 충격파 고리 세 겹, 둘레 적에 먼지
-			_ring(p - Vector2(0, 6), Color(1.0, 0.7, 0.35), 3, 150.0 * vs)
-			_spawn_fx("boom_" + side, p - Vector2(0, 20), 4.2)
+				if n >= 5:
+					break
+				var a := p - Vector2(0, 50)
+				var q := _unit_screen(o) - Vector2(0, 40)
+				var d := (q - a).normalized()
+				_shape({"kind": "lance", "a": a, "b": q + d * 70.0, "w": 20.0 if n == 0 else 11.0, "life": 0.42, "t": -0.04 * n, "ramp": "bone" if u.team == 0 else "blood"})
+				_fx("star_" + side, q, 1.0, 0.0, 0.08 + 0.04 * n)
+				_bits(q, 9, {"dir": d.angle(), "spread": 1.0, "v0": 160.0, "v1": 380.0, "life": 0.4, "ramp": rmp, "delay": 0.08 + 0.04 * n})
+				n += 1
+		"volley":  # 하늘에서 화살비
+			for i in foes.size():
+				var q := _unit_screen(foes[i])
+				for j in 3:
+					var land := q + Vector2((j - 1) * 24.0, (j % 2) * 10.0 - 4.0)
+					var wait := 0.05 * i + 0.07 * j
+					_shape({"kind": "lance", "a": land + Vector2(-110.0 if u.team == 0 else 110.0, -330.0), "b": land - Vector2(0, 14), "w": 7.0, "life": 0.3, "t": -wait, "ramp": rmp})
+					_fx("hit_" + side, land - Vector2(0, 20), 1.0, 0.0, wait + 0.1)
+					_fx("dust", land, 1.0, 0.0, wait + 0.12)
+				_fx("star_" + side, q - Vector2(0, 40), 1.0, 0.0, 0.05 * i + 0.16)
+		"decree":  # 칙령: 적에게 벼락, 아군에게 금빛 화살
+			for i in foes.size():
+				var q := _unit_screen(foes[i])
+				_shape({"kind": "bolt", "a": q + Vector2(randf_range(-40.0, 40.0), -360.0), "b": q - Vector2(0, 30), "life": 0.36, "t": -0.05 * i, "ramp": rmp, "seed": i * 7})
+				_fx("star_" + side, q - Vector2(0, 40), 1.0, 0.0, 0.05 * i + 0.04)
+				_fx("shock_s_" + side, q, 1.0, 0.0, 0.05 * i + 0.04, true)
+			for i in friends.size():
+				var q := _unit_screen(friends[i])
+				_shape({"kind": "ring", "p": q, "r": 46.0 * vs, "w": 3, "life": 0.45, "ramp": rmp, "low": true})
+				_bits(q - Vector2(0, 14), 3, {"dir": -PI / 2.0, "spread": 0.2, "v0": 60.0, "v1": 100.0, "r": 18.0, "life": 0.7, "kind": "up", "ramp": rmp, "jitter": 0.2})
+		"quake":  # 땅울림: 발밑에서 충격파가 겹겹이, 둘레에 흙기둥과 돌덩이
+			_fx("burst_" + side, p - Vector2(0, 26))
+			for i in 2:
+				_fx("shock_" + side, p, 1.0, 0.0, 0.1 + 0.12 * i, true)
+			_debris(p, 18, "dust", 330.0)
+			for i in 8:
+				var ang := TAU * i / 8.0
+				_fx("dust", p + Vector2(cos(ang) * 96.0, sin(ang) * 48.0) * vs, 1.0, 0.0, 0.08 + 0.02 * i)
 			for o: Battle.Unit in foes:
 				if Vector2(o.x - u.x, o.y - u.y).length() <= 2.2:
-					_spawn_fx("poof", _unit_screen(o) - Vector2(0, 8), 2.4)
+					_debris(_unit_screen(o), 4, "dust", 220.0, 0.1)
 			if _views.has("b%d" % u.id):
 				(_views["b%d" % u.id] as UnitView).hop()
 			shake(0.7)
-		"frenzy":  # 광란: 붉은 기운을 두르고 몸을 떤다
-			_spawn_fx("aura_" + side, p - Vector2(0, 26), 3.6)
-			_ring(p - Vector2(0, 40), T.BLOOD_BRIGHT, 2, 90.0)
+		"frenzy":  # 광란: 붉은 기운이 솟고 발톱 자국이 허공을 찢는다
+			for i in 2:
+				_shape({"kind": "halo", "p": p - Vector2(0, 40), "r": 100.0, "life": 0.5, "t": -0.1 * i, "ramp": "blood"})
+			_fx("rend_enemy", p - Vector2(0, 50))
+			_bits(p, 16, {"dir": -PI / 2.0, "spread": 0.9, "v0": 60.0, "v1": 200.0, "r": 26.0, "life": 0.8, "size": 2.0, "kind": "dot", "ramp": "blood", "sway": true, "jitter": 0.3})
 			if _views.has("b%d" % u.id):
 				(_views["b%d" % u.id] as UnitView).tint(Color(1.0, 0.35, 0.3), 1.5)
+
+
+# ---------------------------------------------------------------- 타격(평타 = 작고 짧게, 스킬 = 종류별 전용)
+
+const CLAW_LINES := ["bat", "fur"]
+const BLUNT := ["ogre", "furgiant", "bellboy", "malphas", "e_thug", "e_guard", "e_brute", "mb_enforcer", "mb_golem", "boss_vault", "boss_changer", "epic_keeper"]
 
 
 func add_hit(e: Dictionary, battle: Battle) -> void:
@@ -1278,61 +1492,185 @@ func add_hit(e: Dictionary, battle: Battle) -> void:
 	var m2 := p2 - Vector2(0, tv.height * 0.45)
 	var role: String = Data.balance()["units"][from.type]["role"]
 	var skill: bool = e["skill"]
-	var side := "ally" if from.team == 0 else "enemy"
-	var col := T.GOLD_BRIGHT if from.team == 0 else T.BLOOD_BRIGHT
-	var dir := m2 - m1
 	fv.attack(p2 - p1, role == "melee", 1.7 if skill else 1.0)
-	var wait := 0.12
-	if role == "melee":
-		# 뻗은 끝(공격 동작 45%)에 맞춘다: 베기 궤적 두 겹(큰 것 + 반대 방향 작은 것)
-		wait = 0.17
-		var s := _spawn_fx("slash_" + side, m2 - dir.normalized() * 8.0, 5.0 if skill else 4.0, dir.angle(), 0.15)
-		s.flip_v = dir.x < 0.0
-		var s2 := _spawn_fx("slash_" + side, m2 + Vector2(0, -6), 3.6 if skill else 2.6, dir.angle() + 0.9, 0.2)
-		s2.flip_v = dir.x >= 0.0
-	elif role == "mid":
-		var t := _spawn_fx("thrust_" + side, (m1 + m2) / 2.0, 3.0, dir.angle(), 0.08)
-		t.scale = Vector2(maxf(1.5, dir.length() / 58.0), 4.0 if skill else 3.0)
-	else:
-		var fly := clampf(dir.length() / 760.0, 0.1, 0.32)
-		var proj := "spear_" if str(Art.info(from.type).get("proj", "")) == "spear" else "bolt_"
-		var b := _spawn_fx(proj + side, m1, (3.0 if skill else 2.0) if proj == "spear_" else (4.0 if skill else 3.0), dir.angle(), 0.1)
-		b.life = fly
-		b.vel = dir / fly
-		b.offset = Vector2(-8, 0)
-		wait = 0.1 + fly
 	if skill:
-		_spawn_fx("aura_" + side, p1 - Vector2(0, 30), 3.0)
-		_text(m1 - Vector2(0, fv.height * 0.62), Data.t("unit.%s.skill" % from.type), col, 17, 0.9, true)
+		_skill_cast(from, fv, p1)
+	var wait := _skill_swing(from, role, m1, m2) if skill else _plain_swing(from, role, m1, m2)
 	var dmg: int = e["dmg"]
-	var to_team := to.team
-	var melee := role == "melee"
 	_later(wait, func() -> void:
 		if not is_instance_valid(tv):
 			return
-		tv.hurt(p1, skill, 1.6 if melee else 1.0)
-		_spawn_fx(("boom_" if skill else "spark_") + side, m2, 3.6 if melee else 3.0, randf() * TAU)
-		if melee and not skill:
-			_spawn_fx("poof", p2 - Vector2(0, 6), 2.0)   # 발밑 먼지
-			_stop(0.035)
-			shake(0.18)
-			_light(m2, Color(1.0, 0.95, 0.85), 0.1, 120.0)
-		_light(m2, col, 0.22 if skill else 0.12, 260.0 if skill else 150.0)
-		_text(m2 - Vector2(0, tv.height * 0.45), str(dmg), T.BLOOD_BRIGHT if to_team == 0 else T.BONE, 26 if skill else 17, 0.75, skill)
+		tv.hurt(p1, skill, 1.6 if role == "melee" else 1.0)
+		_text(m2 - Vector2(0, tv.height * 0.45), str(dmg), T.BLOOD_BRIGHT if to.team == 0 else T.BONE, 26 if skill else 17, 0.75, skill)
 		if skill:
-			shake(0.42)
-			_zoom_v += 0.55
-			_aberration = 0.006
-			_stop(0.05)
-		elif not melee:
-			shake(0.1))
+			_skill_land(from, role, m1, m2, p2)
+		else:
+			_plain_land(from, role, m1, m2))
+
+
+## 평타를 휘두르는 순간. 돌려주는 값 = 맞을 때까지 초.
+func _plain_swing(from: Battle.Unit, role: String, m1: Vector2, m2: Vector2) -> float:
+	var side := _side(from.team)
+	var dir := m2 - m1
+	if role == "melee":   # 뻗은 끝(공격 동작 45%)에 맞춘다
+		if from.type in BLUNT:
+			return 0.17   # 둔기는 휘두르는 선 없이 맞는 순간만
+		var claws := from.line in CLAW_LINES
+		var s := _fx(("claw_" if claws else "slash_") + side, m2 - dir.normalized() * 6.0, 1.0, 0.0 if claws else dir.angle(), 0.13)
+		if claws:
+			s.flip_h = dir.x < 0.0
+		else:
+			s.flip_v = dir.x < 0.0
+		return 0.17
+	if role == "mid":
+		var n := dir.normalized()
+		_shape({"kind": "lance", "a": m1 + n * minf(20.0, dir.length() * 0.3), "b": m2 + n * 6.0, "w": 6.0, "life": 0.18, "t": -0.08, "ramp": "bone" if from.team == 0 else "blood", "ink": false})
+		return 0.12
+	var fly := clampf(dir.length() / 760.0, 0.1, 0.32)
+	var spear := str(Art.info(from.type).get("proj", "")) == "spear"
+	var b := _fx(("spear_" if spear else "bolt_") + side, m1, 1.0, dir.angle(), 0.1)
+	b.life = fly
+	b.vel = dir / fly
+	b.offset = Vector2(-4, 0)
+	if not spear:   # 꼬리에 떨어지는 불티 몇 점
+		_trail(m1, m2, 0.1, fly, 5, "fire" if from.team == 0 else "soul", 1.4)
+	return 0.1 + fly
+
+
+## 평타가 맞는 순간: 작은 별 하나와 불티 두어 점, 짧은 멈칫.
+func _plain_land(from: Battle.Unit, role: String, m1: Vector2, m2: Vector2) -> void:
+	var side := _side(from.team)
+	var blunt := role == "melee" and from.type in BLUNT
+	_fx(("thump_" if blunt else "hit_") + side, m2)
+	_bits(m2, 3, {"dir": (m2 - m1).angle(), "spread": 1.3, "v0": 90.0, "v1": 190.0, "g": 220.0, "life": 0.22, "ramp": _ramp(from.team)})
+	_light(m2, Color(1.0, 0.95, 0.85), 0.1, 110.0)
+	if role == "melee":
+		_stop(0.035)
+		shake(0.17 if not blunt else 0.22)
+	else:
+		shake(0.09)
+
+
+## 날아가는 것 뒤로 떨어지는 꼬리.
+func _trail(a: Vector2, b: Vector2, start: float, fly: float, n: int, ramp: String, size: float) -> void:
+	for i in n:
+		var q := (i + 0.5) / n
+		_bits(a.lerp(b, q), 1, {"v0": 4.0, "v1": 26.0, "g": 30.0, "life": 0.26, "kind": "dot", "size": size, "ramp": ramp, "delay": start + fly * q})
+
+
+## 스킬 시전: 발밑 고리와 오르는 불티, 스킬 이름.
+func _skill_cast(from: Battle.Unit, fv: UnitView, p1: Vector2) -> void:
+	var rmp := _ramp(from.team)
+	_shape({"kind": "ring", "p": p1, "r": (22.0 + fv.height * 0.34) * vs, "w": 3, "life": 0.36, "ramp": rmp, "low": true})
+	_bits(p1, 7, {"dir": -PI / 2.0, "spread": 0.3, "v0": 60.0, "v1": 160.0, "r": fv.height * 0.24, "life": 0.45, "kind": "dot", "size": 1.6, "ramp": rmp})
+	_text(p1 - Vector2(0, fv.height * 1.12), Data.t("unit.%s.skill" % from.type), T.GOLD_BRIGHT if from.team == 0 else T.BLOOD_BRIGHT, 17, 0.9, true)
+
+
+func _skill_kind(u: Battle.Unit) -> String:
+	return str(u.skill.get("kind", ""))
+
+
+func _skill_swing(from: Battle.Unit, role: String, m1: Vector2, m2: Vector2) -> float:
+	var side := _side(from.team)
+	var dir := m2 - m1
+	var n := dir.normalized()
+	match _skill_kind(from):
+		"leap":   # 덮쳐 찢기: 굵은 발톱 자국
+			var r := _fx("rend_" + side, m2, 1.0, 0.0, 0.12)
+			r.flip_h = dir.x < 0.0
+			return 0.17
+		"spear", "grave":   # 꿰뚫기: 몸을 지나 뒤까지 뻗는 긴 창
+			var soul := _skill_kind(from) == "grave"
+			var bone := "bone" if from.team == 0 else "blood"
+			_shape({"kind": "lance", "a": m1, "b": m2 + n * 54.0, "w": 11.0, "life": 0.34, "t": -0.08, "ramp": "soul" if soul else bone})
+			for s: float in [-1.0, 1.0]:   # 창을 감싸는 바람 두 줄
+				var o := n.orthogonal() * 13.0 * s
+				_shape({"kind": "lance", "a": m1 + n * 20.0 + o, "b": m2 + n * 20.0 + o * 0.4, "w": 3.0, "life": 0.26, "t": -0.1, "ramp": "soul" if soul else bone, "ink": false})
+			return 0.13
+		"fire", "turret", "roulette":
+			var fly := clampf(dir.length() / 700.0, 0.12, 0.36)
+			var b := _fx("fireball_" + side, m1, 1.0, dir.angle(), 0.1)
+			b.life = fly
+			b.vel = dir / fly
+			b.offset = Vector2(-8, 0)
+			b.flip_v = dir.x < 0.0
+			_bits(m1, 6, {"dir": dir.angle(), "spread": 1.2, "v0": 60.0, "v1": 160.0, "life": 0.25, "ramp": _heat(from.team), "delay": 0.08})
+			_trail(m1, m2, 0.1, fly, 12, _heat(from.team), 2.4)
+			return 0.1 + fly
+		"charge", "taunt", "tangle":   # 큰 초승달 베기
+			if role == "melee" and not (from.type in BLUNT):
+				var s := _fx("big_slash_" + side, m2 - n * 10.0, 1.0, dir.angle(), 0.09)
+				s.flip_v = dir.x < 0.0
+			return 0.17
+	if role == "ranged":
+		var fly := clampf(dir.length() / 700.0, 0.12, 0.36)
+		var b := _fx("fireball_" + side, m1, 1.0, dir.angle(), 0.1)
+		b.life = fly
+		b.vel = dir / fly
+		b.flip_v = dir.x < 0.0
+		_trail(m1, m2, 0.1, fly, 10, _heat(from.team), 2.0)
+		return 0.1 + fly
+	if role == "mid":
+		_shape({"kind": "lance", "a": m1, "b": m2 + n * 24.0, "w": 9.0, "life": 0.3, "t": -0.08, "ramp": _ramp(from.team)})
+		return 0.13
+	var s := _fx("big_slash_" + side, m2 - n * 10.0, 1.0, dir.angle(), 0.09)
+	s.flip_v = dir.x < 0.0
+	return 0.17
+
+
+## 스킬이 맞는 순간: 종류마다 다른 터짐 + 큰 흔들림.
+func _skill_land(from: Battle.Unit, role: String, m1: Vector2, m2: Vector2, foot: Vector2) -> void:
+	var side := _side(from.team)
+	var rmp := _ramp(from.team)
+	var hot := _heat(from.team)
+	var ang := (m2 - m1).angle()
+	var col := T.GOLD_BRIGHT if from.team == 0 else T.BLOOD_BRIGHT
+	match _skill_kind(from):
+		"leap":
+			_fx("spark_" + side, m2)
+			_bits(m2, 12, {"dir": ang, "spread": 2.2, "v0": 120.0, "v1": 300.0, "g": 260.0, "life": 0.38, "size": 1.5, "ramp": rmp})
+			_fx("dust", foot)
+		"spear":
+			_fx("star_" + side, m2)
+			_bits(m2, 10, {"dir": ang, "spread": 0.7, "v0": 180.0, "v1": 400.0, "life": 0.34, "size": 1.5, "ramp": "bone" if from.team == 0 else "blood"})
+			_bits(m2, 4, {"dir": ang - 0.6, "spread": 1.6, "v0": 80.0, "v1": 190.0, "g": 520.0, "floor": foot.y, "life": 0.7, "kind": "bone", "ramp": "bone"})
+		"grave":
+			_fx("burst_soul", m2)
+			_bits(m2, 12, {"v0": 60.0, "v1": 210.0, "g": -60.0, "life": 0.6, "kind": "dot", "size": 2.0, "ramp": "soul", "sway": true})
+			col = Color(0.72, 0.52, 1.0)
+		"fire", "turret":
+			_fx("burst_" + side, m2 - Vector2(0, 8))
+			_fx("shock_s_" + side, foot, 1.0, 0.0, 0.0, true)
+			_bits(m2, 14, {"v0": 90.0, "v1": 280.0, "g": 180.0, "life": 0.55, "size": 1.6, "ramp": hot})
+			_bits(m2, 6, {"dir": -PI / 2.0, "spread": 1.6, "v0": 30.0, "v1": 90.0, "g": -40.0, "life": 0.9, "kind": "dot", "size": 2.0, "ramp": hot, "sway": true, "delay": 0.15})
+			col = Color(1.0, 0.6, 0.25) if from.team == 0 else col
+		"roulette":
+			_fx("boom_" + side, m2)
+			_bits(m2, 8, {"dir": -PI / 2.0, "spread": 2.6, "v0": 90.0, "v1": 230.0, "g": 460.0, "floor": foot.y + 6.0, "life": 0.9, "kind": "chip", "ramp": "gold"})
+			_bits(m2, 5, {"dir": -PI / 2.0, "spread": 2.6, "v0": 90.0, "v1": 230.0, "g": 460.0, "floor": foot.y + 6.0, "life": 0.9, "kind": "chip", "ramp": "blood"})
+		"charge", "taunt", "tangle":   # 들이받기: 땅이 갈라지고 돌이 튄다
+			_fx("crash_" + side, m2)
+			_fx("shock_s_" + side, foot, 1.0, 0.0, 0.0, true)
+			_fx("dust", foot, 1.0, 0.0, 0.04)
+			_debris(foot, 7, "dust", 210.0)
+			_bits(m2, 10, {"dir": ang, "spread": 1.8, "v0": 120.0, "v1": 300.0, "g": 240.0, "life": 0.36, "size": 1.5, "ramp": rmp})
+		_:
+			_fx("boom_" + side, m2)
+			_bits(m2, 10, {"v0": 90.0, "v1": 260.0, "g": 240.0, "life": 0.4, "size": 1.5, "ramp": rmp})
+	_light(m2, col, 0.24, 260.0)
+	shake(0.42)
+	_zoom_v += 0.55
+	_aberration = 0.006
+	_stop(0.05)
 
 
 func _on_death(u: Battle.Unit, v: UnitView) -> void:
 	v.die(u.gone)
 	var p := v.position
-	_spawn_fx("poof", p - Vector2(0, v.height * 0.4), 3.0, 0.0, 0.12)
-	_spawn_fx("soul", p - Vector2(0, v.height * 0.7), 3.0, 0.0, 0.2)
+	var mid := p - Vector2(0, v.height * 0.4)
+	_fx("poof", mid, 1.0, 0.0, 0.1)
+	_fx("soul", p - Vector2(0, v.height * 0.7), 1.0, 0.0, 0.2)
+	_bits(mid, 7, {"dir": -PI / 2.0, "spread": 2.0, "v0": 30.0, "v1": 110.0, "r": 14.0, "life": 0.7, "kind": "dot", "size": 2.0, "ramp": "soul", "g": -40.0, "sway": true, "delay": 0.15, "jitter": 0.2})
 	_light(p - Vector2(0, 30), Color(0.7, 0.45, 1.0) if not u.gone else T.BLOOD_BRIGHT, 0.35, 240.0)
 	shake(0.55 if u.gone else 0.32)
 	_aberration = maxf(_aberration, 0.004)
@@ -1341,7 +1679,8 @@ func _on_death(u: Battle.Unit, v: UnitView) -> void:
 	if u.gone:
 		# 결사 영구 사망: 깨지는 조각, 붉은 섬광, 화면 색이 잠깐 빠진다
 		_text(p - Vector2(0, v.height + 16.0), Data.t("battle.gone"), T.BLOOD_BRIGHT, 24, 1.8, true)
-		_spawn_fx("shards", p - Vector2(0, v.height * 0.45), 3.0)
+		_fx("shards", mid)
+		_shape({"kind": "halo", "p": mid, "r": 90.0, "life": 0.5, "ramp": "blood"})
 		_light(p - Vector2(0, 30), T.BLOOD_BRIGHT, 0.6, 340.0)
 		_desat = 1.0
 		_flash = 0.5
@@ -1352,7 +1691,12 @@ func _on_death(u: Battle.Unit, v: UnitView) -> void:
 	elif u.team == 1 and boss_of(u) > 0:
 		# 보스가 쓰러짐: 덩어리가 깨져 흩어지고 금빛 섬광
 		_text(p - Vector2(0, v.height + 10.0), Data.t("battle.killPop"), T.GOLD_BRIGHT, 30, 1.2, true)
-		_spawn_fx("shards", p - Vector2(0, v.height * 0.45), 4.2)
+		_fx("ult_burst_ally", mid)
+		_fx("shock_ally", p, 1.0, 0.0, 0.0, true)
+		for i in 3:
+			_fx("shards_gold", mid + Vector2((i - 1) * 40.0, absf(i - 1) * 14.0), 1.0, 0.0, 0.05 * i)
+		_bits(mid, 30, {"v0": 120.0, "v1": 420.0, "g": 240.0, "life": 1.0, "size": 2.0, "ramp": "gold"})
+		_bits(mid, 10, {"dir": -PI / 2.0, "spread": 2.0, "v0": 120.0, "v1": 300.0, "g": 460.0, "floor": p.y + 10.0, "life": 1.2, "kind": "chip"})
 		_light(p - Vector2(0, 40), T.GOLD_BRIGHT, 0.7, 380.0)
 		shake(0.75)
 		_flash = 0.35
@@ -1559,116 +1903,119 @@ func _draw_ground(ci: CanvasItem) -> void:
 				ci.draw_arc(Vector2.ZERO, 20.0, -PI / 2.0, -PI / 2.0 + TAU * clampf(1.0 - u.respawn / total, 0.0, 1.0), 32, _a(color, 0.9), 2.5, true)
 				ci.draw_set_transform(Vector2.ZERO)
 
-	_draw_zones(ci)
-	_draw_named(ci)
 
-
-## 상태 표시: 기절(머리 위 도는 별), 방패(몸을 두른 반투명 테), 가속(옆으로 흐르는 선). 돌진 잔상과 줄 공격 빛도 여기서.
+## 상태 표시(도트 화면 위층): 기절 별, 방패 껍질, 속박 실타래, 도발, 왕관, 버프, 가속. 좌표는 전장 좌표.
 func _draw_status(ci: CanvasItem) -> void:
-	for rg in _rings:
-		var k: float = rg["t"] / rg["life"]
-		if k < 0.0:
-			continue
-		var rr: float = 10.0 + float(rg["r"]) * ease(k, 0.45)
-		ci.draw_set_transform(rg["p"], 0.0, Vector2(1.0, 0.55))
-		ci.draw_arc(Vector2.ZERO, rr, 0.0, TAU, 40, _a(rg["col"], 0.85 * (1.0 - k)), 4.0 * (1.0 - k) + 1.0, true)
-		ci.draw_set_transform(Vector2.ZERO)
-	for tr in _trails:
-		var k: float = tr["t"] / tr["life"]
-		var col: Color = T.GOLD_BRIGHT if int(tr["team"]) == 0 else T.BLOOD_BRIGHT
-		var a: Vector2 = tr["a"] - Vector2(0, 30)
-		var b: Vector2 = tr["b"] - Vector2(0, 30)
-		for j in 3:
-			var off := Vector2(0, (j - 1) * 10.0)
-			ci.draw_line(a.lerp(b, k * 0.8) + off, b + off, _a(col, (0.55 - 0.15 * j) * (1.0 - k)), 5.0 - j, true)
-	for ln in _links:
-		var k: float = ln["t"] / ln["life"]
-		if k < 0.0:
-			continue
-		var a: Vector2 = ln["a"]
-		var b: Vector2 = ln["b"]
-		var head := a.lerp(b, ease(minf(1.0, k * 2.5), 0.4))
-		var w: float = ln.get("w", 3.0)
-		ci.draw_line(a, head, _a(ln["col"], 0.3 * (1.0 - k)), w * 3.0, true)
-		ci.draw_line(a, head, _a(Color(1, 0.97, 0.9), 0.75 * (1.0 - k)), w, true)
-	for rw in _rows:
-		var k: float = rw["t"] / rw["life"]
-		var col: Color = T.GOLD_BRIGHT if int(rw["team"]) == 0 else T.BLOOD_BRIGHT
-		var w := float(field_w)
-		var x0 := 0.0 if int(rw["team"]) == 0 else w
-		var x1 := w if int(rw["team"]) == 0 else 0.0
-		var head := lerpf(x0, x1, ease(minf(1.0, k * 1.6), 0.5))
-		var a := to_screen(x0, rw["y"]) - Vector2(0, 26)
-		var b := to_screen(head, rw["y"]) - Vector2(0, 26)
-		ci.draw_line(a, b, _a(col, 0.35 * (1.0 - k)), 16.0, true)
-		ci.draw_line(a, b, _a(Color(1, 0.95, 0.85), 0.7 * (1.0 - k)), 4.0, true)
+	if run == null or run.battle == null:
+		return
 	for u in run.battle.units:
 		if not u.alive or not _views.has("b%d" % u.id):
 			continue
 		var v: UnitView = _views["b%d" % u.id]
+		if not v.visible:
+			continue
 		var top := v.position - Vector2(0, v.top())
+		var mid := v.position - Vector2(0, v.height * 0.45)
+		if u.shield > 0.0 or u.barrier > 0.0:   # 방패·보호막: 둘레를 도는 빛이 있는 껍질
+			var rx := v.height * 0.42
+			var ry := v.height * 0.52
+			var c: Array = FxLayer.RAMPS["bone"]
+			FxLayer.ring(ci, mid, rx, ry, 1, _a(c[2], 0.75))
+			FxLayer.ring(ci, mid, rx, ry, 2, c[4], 0.86, 2, -_time * 0.55)
+			FxLayer.ring(ci, mid, rx - 5.0, ry - 5.0, 1, _a(c[1], 0.6), 0.7, 6, _time * 0.3)
+		if u.guard_t > 0.0:   # 도발 중(피해 감소): 앞쪽 붉은 방패 호 두 겹
+			var c: Array = FxLayer.RAMPS["blood"]
+			var f := 1.0 if v.facing > 0.0 else -1.0
+			for j in 11:
+				var a := (j - 5) * 0.17
+				var beat := 2.0 * sin(_time * 8.0)
+				var q := mid + Vector2(cos(a) * (v.height * 0.46 + beat) * f, sin(a) * v.height * 0.6)
+				FxLayer.px(ci, q, 2 if absi(j - 5) < 4 else 1, 3, c[3] if absi(j - 5) < 3 else c[2])
+				if absi(j - 5) < 4:
+					FxLayer.px(ci, q + Vector2(6.0 * f, 0), 1, 2, c[4] if j == 3 else c[1])
+		if u.rooted > 0.0:   # 속박: 발밑에 감긴 붉은 실
+			var c: Array = FxLayer.RAMPS["blood" if u.team == 1 else "soul"]
+			for j in 3:
+				var at := v.position - Vector2(0, 3.0 + 7.0 * j)
+				var r := v.height * (0.3 - 0.03 * j)
+				FxLayer.ring(ci, at + Vector2(0, 2), r, r * 0.42, 2, FxLayer.INK, 0.25, 1, j * 0.37)
+				FxLayer.ring(ci, at, r, r * 0.42, 2, c[3 - j % 2], 0.28, 1, j * 0.37 + 0.02 * sin(_time * 6.0 + j))
+		if u.burn > 0.0:   # 화상: 몸에서 작은 불꽃이 번갈아 오른다
+			for j in 2:
+				var tt := fposmod(_time * 1.6 + j * 0.5 + u.id * 0.31, 1.0)
+				var q := v.position + Vector2(((j * 2 - 1) * 0.2 + 0.06 * sin(_time * 5.0 + j)) * v.height, -v.height * (0.15 + 0.4 * tt))
+				_flame_at(ci, q, u.id * 3 + j, 1 if u.team == 0 else 0)
 		if u.stun > 0.0:
 			for j in 3:
 				var ang := _time * 5.0 + j * TAU / 3.0
-				var sp := top + Vector2(cos(ang) * 16.0, sin(ang) * 5.0 - 6.0)
-				var c := Color(1.0, 0.92, 0.5)
-				ci.draw_rect(Rect2(sp.round() - Vector2(3, 1), Vector2(6, 2)), c)
-				ci.draw_rect(Rect2(sp.round() - Vector2(1, 3), Vector2(2, 6)), c)
-		if u.shield > 0.0:
-			var mid := v.position - Vector2(0, v.height * 0.45)
-			ci.draw_set_transform(mid, 0.0, Vector2(1.0, 1.25))
-			ci.draw_arc(Vector2.ZERO, v.height * 0.42, 0.0, TAU, 40, _a(Color(0.75, 0.85, 1.0), 0.35 + 0.15 * sin(_time * 6.0)), 2.5, true)
-			ci.draw_circle(Vector2.ZERO, v.height * 0.42, _a(Color(0.6, 0.75, 1.0), 0.07))
-			ci.draw_set_transform(Vector2.ZERO)
-		if u.rooted > 0.0:   # 속박: 발밑에 감긴 털·그물 고리
-			ci.draw_set_transform(v.position - Vector2(0, 4), 0.0, Vector2(1.0, 0.45))
-			for j in 3:
-				var rr := v.height * (0.22 + 0.06 * j)
-				var a0 := _time * (2.0 - j) + j * 1.3
-				ci.draw_arc(Vector2.ZERO, rr, a0, a0 + PI * 1.3, 18, _a(Color(0.85, 0.2, 0.18), 0.75), 3.0, true)
-			ci.draw_set_transform(Vector2.ZERO)
-		if u.taunt_t > 0.0:   # 도발당함: 머리 위 붉은 느낌표
-			var ex := (top + Vector2(0, -10)).round()
-			ci.draw_rect(Rect2(ex - Vector2(2, 12), Vector2(4, 9)), T.BLOOD_BRIGHT)
-			ci.draw_rect(Rect2(ex - Vector2(2, 1), Vector2(4, 4)), T.BLOOD_BRIGHT)
-		if u.guard_t > 0.0:   # 도발 중(피해 감소): 앞쪽 붉은 방패 호
-			var mid2 := v.position - Vector2(0, v.height * 0.45)
-			ci.draw_set_transform(mid2, 0.0, Vector2(1.0, 1.3))
-			var fa := 0.0 if v.facing > 0.0 else PI
-			ci.draw_arc(Vector2.ZERO, v.height * 0.44, fa - 0.9, fa + 0.9, 16, _a(T.BLOOD_BRIGHT, 0.5 + 0.2 * sin(_time * 8.0)), 3.0, true)
-			ci.draw_set_transform(Vector2.ZERO)
+				var back := sin(ang) < 0.0
+				FxLayer.glyph(ci, "plus" if back else "star", top + Vector2(cos(ang) * 18.0, sin(ang) * 6.0 - 6.0), FxLayer.RAMPS["gold"][3 if back else 4], 1, true)
+		if u.taunt_t > 0.0:   # 도발당함: 머리 위 붉은 느낌표가 통통 뛴다
+			FxLayer.glyph(ci, "bang", top + Vector2(0, -12.0 - 3.0 * absf(sin(_time * 7.0))), FxLayer.RAMPS["blood"][3], 1, true)
 		if not u.buffs.is_empty():
 			if _crowned.has(u.id):   # 왕관 몰아주기: 머리 위 도트 왕관
-				var cp := (top + Vector2(0, -14 + 2.0 * sin(_time * 3.0))).round()
-				var gold := T.GOLD_BRIGHT
-				ci.draw_rect(Rect2(cp + Vector2(-9, 0), Vector2(18, 5)), gold)
-				for j in 3:
-					var tall := 8.0 if j == 1 else 6.0
-					ci.draw_rect(Rect2(cp + Vector2(-9 + j * 7, -tall), Vector2(4, tall)), gold)
-				ci.draw_rect(Rect2(cp + Vector2(-1, -6), Vector2(2, 3)), Color(1.0, 0.4, 0.3))
-			else:   # 버프 받음: 발밑 금빛 위로 오르는 점 두 개
+				_crown_at(ci, top + Vector2(0, -14.0 + 2.0 * sin(_time * 3.0)))
+			else:   # 버프 받음: 발밑에서 오르는 작은 화살
 				for j in 2:
-					var yy := fmod(_time * 30.0 + j * 14.0, 28.0)
-					var px := v.position + Vector2((j * 2 - 1) * v.height * 0.22, -yy)
-					ci.draw_rect(Rect2(px.round(), Vector2(2, 4)), _a(T.GOLD_BRIGHT, 1.0 - yy / 28.0))
+					var k := fposmod(_time * 1.1 + j * 0.5, 1.0)
+					FxLayer.glyph(ci, "up", v.position + Vector2((j * 2 - 1) * v.height * 0.26, -30.0 * k), FxLayer.RAMPS["gold"][4 - int(k * 3.0)], 1, k < 0.7)
 		elif _crowned.has(u.id):
 			_crowned.erase(u.id)
-		if u.elite:  # 정예: 발밑 금빛 이중 테
-			ci.draw_set_transform(v.position, 0.0, Vector2(1.0, 0.5))
-			ci.draw_arc(Vector2.ZERO, v.height * 0.42, 0.0, TAU, 40, _a(T.GOLD_BRIGHT, 0.75 + 0.2 * sin(_time * 4.0)), 2.5, true)
-			ci.draw_arc(Vector2.ZERO, v.height * 0.42 + 5.0, 0.0, TAU, 40, _a(T.GOLD, 0.45), 1.5, true)
-			ci.draw_set_transform(Vector2.ZERO)
-		if not u.engine.is_empty() and u.stacks > 0:  # 72악마 엔진 중첩 숫자(머리 오른쪽)
-			var bp := (top + Vector2(v.height * 0.32 + 10.0, -4.0)).round()
-			ci.draw_circle(bp, 9.0, _a(T.INK, 0.85))
-			ci.draw_arc(bp, 9.0, 0.0, TAU, 20, T.GOLD_BRIGHT, 1.5, true)
-			_text_center(ci, T.FONT_BODY_BOLD, bp, str(u.stacks), 12, T.GOLD_BRIGHT)
-		if u.haste > 0.0:
-			var side := -1.0 if v.facing > 0.0 else 1.0
+		if u.haste > 0.0:   # 가속: 등 뒤로 흐르는 바람 줄
+			var back := -1.0 if v.facing > 0.0 else 1.0
 			for j in 3:
 				var y := v.position.y - v.height * (0.25 + 0.2 * j)
-				var x := v.position.x + side * (v.height * 0.32 + fmod(_time * 120.0 + j * 17.0, 24.0))
-				ci.draw_line(Vector2(x, y), Vector2(x + side * 14.0, y), _a(T.GOLD_BRIGHT, 0.6), 2.0)
+				var k := fposmod(_time * 4.0 + j * 0.37, 1.0)
+				var x := v.position.x + back * (v.height * 0.32 + 26.0 * k)
+				for i in 6 - int(k * 4.0):
+					FxLayer.px(ci, Vector2(x + back * i * 2.0, y), 1, 1, FxLayer.RAMPS["gold"][4 - mini(2, i / 2)])
+
+
+## 체력 막대 옆 글자 표시(후처리 위): 72악마 엔진 중첩 숫자.
+func _draw_stacks(ci: CanvasItem) -> void:
+	for u in run.battle.units:
+		if not u.alive or u.engine.is_empty() or u.stacks <= 0 or not _views.has("b%d" % u.id):
+			continue
+		var v: UnitView = _views["b%d" % u.id]
+		var bp := (v.position + Vector2(v.height * 0.32 + 10.0, -v.top() - 4.0)).round()
+		ci.draw_circle(bp, 9.0, _a(T.INK, 0.85))
+		ci.draw_arc(bp, 9.0, 0.0, TAU, 20, T.GOLD_BRIGHT, 1.5, true)
+		_text_center(ci, T.FONT_BODY_BOLD, bp, str(u.stacks), 12, T.GOLD_BRIGHT)
+
+
+func _crown_at(ci: CanvasItem, at: Vector2) -> void:
+	var g: Array = FxLayer.RAMPS["gold"]
+	var p := FxLayer.snap(at)
+	ci.draw_rect(Rect2(p + Vector2(-12, -10), Vector2(24, 16)), FxLayer.INK)
+	ci.draw_rect(Rect2(p + Vector2(-10, 0), Vector2(20, 4)), g[3])
+	ci.draw_rect(Rect2(p + Vector2(-10, 2), Vector2(20, 2)), g[2])
+	for j in 3:
+		var tall := 8.0 if j == 1 else 6.0
+		ci.draw_rect(Rect2(p + Vector2(-10 + j * 8, -tall), Vector2(4, tall)), g[4 if j == 1 else 3])
+	ci.draw_rect(Rect2(p + Vector2(-2, 0), Vector2(4, 2)), Color("ff5546"))
+
+
+## 반복 불꽃 시트 한 칸을 그 자리에 그린다(장판·화상).
+func _flame_at(ci: CanvasItem, foot: Vector2, seed_v: int, team: int) -> void:
+	var tex := Art.tex("fx/flame")
+	var f := int(_time * 12.0 + seed_v * 1.7) % 6
+	var p := FxLayer.snap(foot) - Vector2(16, 44)
+	ci.draw_texture_rect_region(tex, Rect2(p, Vector2(32, 48)), Rect2(f * 16, 0, 16, 24), Color(1, 1, 1) if team == 0 else Color(1.0, 0.62, 0.78))
+
+
+## 바닥 도트층: 장판, 72악마 인장, 정예 테.
+func _draw_low(ci: CanvasItem) -> void:
+	if run == null:
+		return
+	_draw_zones(ci)
+	_draw_named(ci)
+	if run.battle != null:
+		for u in run.battle.units:
+			if u.alive and u.elite and _views.has("b%d" % u.id):   # 정예: 발밑 금빛 이중 테(도는 끊긴 바깥 테)
+				var v: UnitView = _views["b%d" % u.id]
+				var r := v.height * 0.42
+				FxLayer.ring(ci, v.position, r, r * 0.5, 2, FxLayer.RAMPS["gold"][3])
+				FxLayer.ring(ci, v.position, r + 7.0, (r + 7.0) * 0.5, 1, FxLayer.RAMPS["gold"][2], 0.4, 8, _time * 0.4)
 
 
 ## 72악마 표식: 발밑에 천천히 도는 금빛 인장(그림을 빌려 써도 72악마인 게 보이게).
@@ -1686,34 +2033,47 @@ func _draw_named(ci: CanvasItem) -> void:
 			if r["c"] >= 0 and _views.has(key) and int(units.get(r["type"], {}).get("tier", 0)) >= 3:
 				feet.append([(_views[key] as UnitView).position, 0])
 	for f: Array in feet:
-		var col := T.GOLD_BRIGHT if int(f[1]) == 0 else T.BLOOD_BRIGHT
-		ci.draw_set_transform(f[0], 0.0, Vector2(1.0, 0.5))
-		ci.draw_circle(Vector2.ZERO, 36.0, _a(col, 0.1))
-		ci.draw_arc(Vector2.ZERO, 36.0, 0.0, TAU, 48, _a(col, 0.85), 2.5, true)
-		ci.draw_arc(Vector2.ZERO, 27.0, 0.0, TAU, 48, _a(col, 0.3), 1.0, true)
+		var c: Array = FxLayer.RAMPS[_ramp(int(f[1]))]
+		var p: Vector2 = f[0]
+		FxLayer.disc(ci, p, 38.0, 19.0, _a(c[1], 0.35))
+		FxLayer.ring(ci, p, 38.0, 19.0, 2, c[3])
+		FxLayer.ring(ci, p, 27.0, 13.5, 1, _a(c[2], 0.8))
+		var pts: PackedVector2Array = []
+		for j in 8:   # 일곱 꼭짓점 별(세 칸씩 건너 잇는다)
+			var a := _time * 0.35 + (j * 3 % 7) * TAU / 7.0
+			pts.append(p + Vector2(cos(a) * 27.0, sin(a) * 13.5))
+		ci.draw_polyline(pts, _a(c[2], 0.75), FxLayer.GRID)
 		for j in 7:
-			var a := _time * 0.6 + j * TAU / 7.0
-			var d := Vector2(cos(a), sin(a))
-			ci.draw_line(d * 27.0, d * 36.0, _a(col, 0.9), 2.5, true)
-			var b := a + TAU / 14.0
-			ci.draw_circle(Vector2(cos(b), sin(b)) * 30.5, 1.6, _a(col, 0.7))
-		ci.draw_set_transform(Vector2.ZERO)
+			var a := _time * 0.35 + (j + 0.5) * TAU / 7.0
+			FxLayer.px(ci, p + Vector2(cos(a) * 32.5, sin(a) * 16.0), 1, 1, c[4])
 
 
-## 장판: 진영 색으로 번지는 타원, 가장자리 고리가 숨쉬고 끝날 때 옅어진다.
+## 장판: 갈라진 바닥 위 불바다. 가장자리가 일렁이고 불꽃이 곳곳에서 타오르다 끝날 때 줄어든다.
 func _draw_zones(ci: CanvasItem) -> void:
 	for z in _zones:
 		var c := to_screen(z["p"].x, z["p"].y)
-		var k: float = z["t"] / z["life"]
-		var grow := ease(minf(1.0, z["t"] / 0.25), 0.4)
+		var team := int(z["team"])
+		var ramp: Array = FxLayer.RAMPS[_heat(team)]
+		var left: float = float(z["life"]) - float(z["t"])
+		var grow := ease(minf(1.0, z["t"] / 0.25), 0.4) * ease(clampf(left / 0.5, 0.0, 1.0), 0.5)
 		var r: float = float(z["r"]) * TW * 0.5 * 1.41 * grow * vs
-		var col: Color = Color(1.0, 0.42, 0.18) if int(z["team"]) == 0 else Color(0.75, 0.15, 0.3)
-		var fade := 1.0 - pow(k, 3.0)
-		ci.draw_set_transform(c, 0.0, Vector2(1.0, 0.5))
-		ci.draw_circle(Vector2.ZERO, r, _a(col, 0.16 * fade))
-		ci.draw_circle(Vector2.ZERO, r * 0.6, _a(col, 0.12 * fade))
-		ci.draw_arc(Vector2.ZERO, r, 0.0, TAU, 48, _a(col.lightened(0.3), (0.55 + 0.25 * sin(_time * 9.0)) * fade), 3.0, true)
-		ci.draw_set_transform(Vector2.ZERO)
+		if r < 4.0:
+			continue
+		var wave := 3.0 * sin(_time * 5.0)
+		FxLayer.disc(ci, c, r, r * 0.5, _a(ramp[1], 0.55))
+		FxLayer.disc(ci, c, r * 0.72 + wave, r * 0.36 + wave * 0.5, _a(ramp[2], 0.4))
+		FxLayer.disc(ci, c, r * 0.36 - wave, r * 0.18 - wave * 0.5, _a(ramp[3], 0.35))
+		FxLayer.ring(ci, c, r, r * 0.5, 2, ramp[3], 0.25, 16, _time * 0.5)
+		FxLayer.ring(ci, c, r - 5.0, (r - 5.0) * 0.5, 1, ramp[2], 0.4, 11, -_time * 0.4)
+		var n := clampi(int(r / 7.0), 5, 16)
+		var spots: Array[Vector2] = []
+		for i in n:
+			var a := i * 2.39996
+			var d := sqrt((i + 0.5) / n) * r * 0.86
+			spots.append(c + Vector2(cos(a) * d, sin(a) * d * 0.5))
+		spots.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.y < b.y)
+		for i in n:
+			_flame_at(ci, spots[i], i * 5, team)
 
 
 ## 설치물 바닥 표시: 그림(_sync_props) 아래에 깔리는 그림자와, 골랐을 때의 금빛 테.
@@ -1752,7 +2112,7 @@ func _draw_over(ci: CanvasItem) -> void:
 			if u.alive and _drawn.has(u.id) and _views.has("b%d" % u.id):
 				var v: UnitView = _views["b%d" % u.id]
 				bars.append([v.position + Vector2(0, -v.top() - 12.0), u, v])
-		_draw_status(ci)
+		_draw_stacks(ci)
 		bars.sort_custom(func(a: Array, b: Array) -> bool: return (a[0] as Vector2).y > (b[0] as Vector2).y)
 		var placed: Array[Rect2] = []
 		for b: Array in bars:
