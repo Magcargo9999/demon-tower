@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dhmnr35vsqcin"
-path="res://.godot/imported/env_strip.png-4a9332aed9704e027c15544cc3b9f892.ctex"
+uid="uid://bt7nsmrapr16g"
+path="res://.godot/imported/seal_diamond_n.png-888cfc03c54bfd1747fba5db4e1e2684.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/processed/cards/env_strip.png"
-dest_files=["res://.godot/imported/env_strip.png-4a9332aed9704e027c15544cc3b9f892.ctex"]
+source_file="res://assets/processed/cards/seal_diamond_n.png"
+dest_files=["res://.godot/imported/seal_diamond_n.png-888cfc03c54bfd1747fba5db4e1e2684.ctex"]
 
 [params]
 

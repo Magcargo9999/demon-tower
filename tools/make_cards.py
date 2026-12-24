@@ -486,7 +486,6 @@ def back():
 
 
 # ---------------------------------------------------------------- 봉투·밀랍
-EW, EH = 640, 436
 SEAL_COL = {"spade": (0.55, 0.09, 0.07), "club": (0.55, 0.09, 0.07), "diamond": (0.55, 0.09, 0.07), "heart": (0.55, 0.09, 0.07), "gold": (0.85, 0.62, 0.25)}
 
 
@@ -513,46 +512,101 @@ def wax(mat, cx, cy, rad, col, emb_mask=None, seed=1):
     return m
 
 
+# ---------------------------------------------------------------- 밀랍 계약 봉투(메인화면에서 여는 봉투의 겉모습)
+ENW, ENH = 1024, 698
+EN_APEX = 0.52       # 뚜껑 꼭짓점 높이(위에서, 비율). envelope3d.gd APEX_V와 같아야 한다
+ENV_TONE = {         # 종이 바탕(위, 아래), 밀랍
+    "spade": ((0.165, 0.130, 0.225), (0.080, 0.062, 0.110), (0.58, 0.08, 0.09)),
+    "club": ((0.090, 0.200, 0.150), (0.042, 0.095, 0.072), (0.58, 0.08, 0.09)),
+    "diamond": ((0.115, 0.140, 0.275), (0.052, 0.062, 0.128), (0.58, 0.08, 0.09)),
+    "heart": ((0.330, 0.080, 0.135), (0.140, 0.032, 0.058), (0.86, 0.64, 0.26)),
+}
+
+
+def poly_mask(w, h, pts):
+    im = Image.new("L", (w * 2, h * 2), 0)
+    ImageDraw.Draw(im).polygon([(x * 2, y * 2) for x, y in pts], fill=255)
+    return np.asarray(im.resize((w, h), Image.LANCZOS), np.float32) / 255
+
+
+def line_mask(w, h, pts, width):
+    im = Image.new("L", (w * 2, h * 2), 0)
+    ImageDraw.Draw(im).line([(x * 2, y * 2) for x, y in pts], fill=255, width=int(round(width * 2)), joint="curve")
+    return np.asarray(im.resize((w, h), Image.LANCZOS), np.float32) / 255
+
+
 def envelope(suit, label, rn):
-    mat = Mat(EW, EH, base=(0.06, 0.05, 0.045), rough=0.85)
-    n = noise(EW, EH, 90, 11, 4)
-    fib = blur(np.random.default_rng(4).random((EH, EW)).astype(np.float32), 0.6)
-    mat.alb[:] = np.array([0.075, 0.06, 0.055])[None, None, :] * (0.8 + 0.4 * n[..., None]) * (0.92 + 0.16 * fib[..., None])
-    mat.height += fib * 0.25 + n * 0.6
-    mat.alpha = rrect(EW, EH, 0, 0, EW - 1, EH - 1, 10)
-    # 덮개 접힌 선(삼각형) + 아래 접힌 그림자
-    im = Image.new("L", (EW, EH), 0)
-    dd = ImageDraw.Draw(im)
-    dd.line([(0, 0), (EW / 2, 250), (EW, 0)], fill=255, width=3)
-    fold = np.asarray(im, np.float32) / 255
-    mat.height -= blur(fold, 1.5) * 1.2
-    flap = np.zeros((EH, EW), np.float32)
-    im2 = Image.new("L", (EW, EH), 0)
-    ImageDraw.Draw(im2).polygon([(0, 0), (EW / 2, 250), (EW, 0)], fill=255)
-    flap = np.asarray(im2, np.float32) / 255
-    mat.alb *= (1 + 0.12 * flap[..., None])
-    mat.height += blur(flap, 6) * 0.8
-    mat.gold(blur(fold, 0.5) * 0.65, 0.2)
-    emb = place(symbol("s-" + suit, (56, 56)), EW, EH, EW // 2 - 28, 226 - 28)
-    wax(mat, EW / 2, 226, 64, SEAL_COL[suit], emb, seed=hash(suit) % 50)
-    mat.gold(text_mask(label, F_SERIF(30), w=EW, h=EH, xy=(EW / 2, 340), anchor="mm", spacing=6), 0.6)
-    mat.gold(text_mask("Domus · Sigillum", F_GOTH(26), w=EW, h=EH, xy=(EW / 2, 380), anchor="mm", spacing=6), 0.35)
-    mat.gold(text_mask(rn, F_ROMAN(24), w=EW, h=EH, xy=(EW - 34, EH - 28), anchor="rm"), 0.5)
+    """가로로 긴 계약 봉투: 두꺼운 종이 결, 눌러 찍은 하우스 문양, 금박 테두리, 삼각 뚜껑.
+    밀랍은 따로 굽는다(seal). 게임에서는 뚜껑 세모(위 두 모서리 ~ 꼭짓점)를 따로 떼어 젖힌다."""
+    w, h = ENW, ENH
+    top, bot, _waxc = ENV_TONE[suit]
+    seed = 31 + sum(map(ord, suit))
+    mat = Mat(w, h, rough=0.86)
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    v = yy / (h - 1)
+    base = np.asarray(top, np.float32)[None, None, :] * (1 - v[..., None]) + np.asarray(bot, np.float32)[None, None, :] * v[..., None]
+    blot = noise(w, h, 170, seed, 4)                                   # 큰 얼룩
+    grain = noise(w, h, 9, seed + 3, 2)                                # 고운 알갱이
+    fib = cv2.resize(np.random.default_rng(seed).random((h // 2, w // 24)).astype(np.float32), (w, h), interpolation=cv2.INTER_CUBIC)   # 가로 섬유
+    laid = 0.5 + 0.5 * np.sin(yy * 2 * np.pi / 6.0)                    # 레이드지 가로 결
+    mat.alb[:] = base * (0.78 + 0.34 * blot + 0.12 * (fib - 0.5) + 0.10 * (grain - 0.5))[..., None] * (0.965 + 0.07 * laid)[..., None]
+    mat.height += fib * 0.4 + grain * 0.4 + laid * 0.09 + blot * 0.8
+    mat.rough[:] = 0.78 + 0.14 * grain
+    apex = (w / 2, h * EN_APEX)
+    fold = (w / 2, h * 0.46)
+    # 아래·옆 날개가 만나는 접힌 자리
+    cre = line_mask(w, h, [(0, h), fold], 3) + line_mask(w, h, [(w, h), fold], 3)
+    mat.height -= blur(cre, 1.6) * 1.5
+    mat.alb *= (1 - 0.30 * blur(cre, 1.2))[..., None]
+    side = poly_mask(w, h, [(0, 0), fold, (0, h)]) + poly_mask(w, h, [(w, 0), fold, (w, h)])
+    mat.alb *= (1 - 0.10 * side)[..., None]
+    # 눌러 찍은 하우스 문양(색 없이 형압)
+    sz = 400
+    sg = place(symbol("sigil", (sz, sz), stroke=3.2), w, h, w // 2 - sz // 2, int(h * 0.50) - sz // 2)
+    mat.height -= blur(sg, 1.3) * 1.1
+    mat.alb *= (1 - 0.16 * blur(sg, 0.8))[..., None]
+    # 뚜껑: 빛을 더 받고, 한 겹 두껍다
+    flap = poly_mask(w, h, [(0, 0), (w, 0), apex])
+    mat.alb *= (1 + flap * (0.30 - 0.22 * np.clip(v / EN_APEX, 0, 1)))[..., None]
+    mat.height += blur(flap, 2.2) * 2.6
+    # 금박: 테두리 두 줄, 모서리 마름모, 뚜껑 가장자리
+    fr = rrect(w, h, 24, 24, w - 25, h - 25, 6, width=4.6)
+    mat.gold(fr, 0.6)
+    mat.gold(rrect(w, h, 37, 37, w - 38, h - 38, 3, width=1.5), 0.3, pale=True)
+    dm = np.zeros((h, w), np.float32)
+    for cx, cy in ((24, 24), (w - 25, 24), (w - 25, h - 25), (24, h - 25)):
+        dm = np.maximum(dm, poly_mask(w, h, [(cx, cy - 13), (cx + 13, cy), (cx, cy + 13), (cx - 13, cy)]))
+    mat.gold(dm, 0.7)
+    edge = line_mask(w, h, [(10, 2), (apex[0], apex[1] - 8), (w - 10, 2)], 5.0) * flap
+    mat.gold(edge, 0.6)
+    # 글
+    mat.gold(text_mask(label, F_SERIF(76), w=w, h=h, xy=(w / 2, h * 0.765), anchor="mm", spacing=9), 0.7)
+    mat.gold(text_mask("Domus · Sigillum", F_GOTH(42), w=w, h=h, xy=(w / 2, h * 0.868), anchor="mm", spacing=6), 0.4, pale=True)
+    mat.gold(text_mask(rn, F_ROMAN(40), w=w, h=h, xy=(w - 76, h - 70), anchor="mm"), 0.6)
+    mat.gold(place(symbol("s-" + suit, (42, 42)), w, h, 76 - 21, h - 70 - 21), 0.6)
+    # 닳은 모서리
+    d = np.minimum(np.minimum(xx, w - 1 - xx), np.minimum(yy, h - 1 - yy))
+    wear = np.clip(noise(w, h, 60, seed + 9, 2) * 1.7 - 0.75, 0, 1) * np.clip(1 - d / 11.0, 0, 1)
+    mat.alb += wear[..., None] * 0.13
+    mat.alpha = rrect(w, h, 0, 0, w - 1, h - 1, 16)
     mat.save("env_" + suit, 5.0)
     print("봉투", suit)
 
 
-def strip():
-    """봉투 위 뜯는 띠(점선)."""
-    w, h = EW, 48
-    mat = Mat(w, h, base=(0.08, 0.065, 0.06), rough=0.8)
-    fib = blur(np.random.default_rng(9).random((h, w)).astype(np.float32), 0.6)
-    mat.alb *= (0.9 + 0.2 * fib[..., None])
-    m = np.zeros((h, w), np.float32)
-    for x in range(20, w - 20, 16):
-        m[22:26, x:x + 9] = 1
-    mat.gold(m, 0.4)
-    mat.save("env_strip", 4.0)
+def seal(suit):
+    """봉투를 잠그는 밀랍 한 덩이. 열 때 둘로 갈라져 위쪽 반은 뚜껑에, 아래쪽 반은 봉투에 남는다."""
+    n = 256
+    waxc = ENV_TONE[suit][2]
+    mat = Mat(n, n, base=tuple(np.asarray(waxc) * 0.8), rough=0.2)
+    emb = place(symbol("s-" + suit, (96, 96)), n, n, n // 2 - 48, n // 2 - 48)
+    m = wax(mat, n / 2, n / 2, 106, waxc, emb, seed=(31 + sum(map(ord, suit))) % 50)
+    if suit == "heart":                                   # 금빛 밀랍: 무늬는 어둡게 눌린다
+        mat.metal = np.maximum(mat.metal, m * 0.85)
+    else:                                                 # 붉은 밀랍: 무늬에 금분을 문질렀다
+        inner = blur(emb, 0.8)
+        mat.paint(inner * 0.85, color=GOLD * 0.9, metal=0.85, rough=0.3)
+    mat.alpha = m
+    mat.save("seal_" + suit, 6.0)
 
 
 def stamps():
@@ -1037,7 +1091,7 @@ if __name__ == "__main__":
     if not only or "env" in only:
         for s, lab, rn in [("spade", "계약 봉투", "II"), ("club", "함정 봉투", "II"), ("diamond", "요트 봉투", "II"), ("heart", "하우스 봉투", "III")]:
             envelope(s, lab, rn)
-        strip()
+            seal(s)
         stamps()
     if not only or "table" in only:
         felt()
