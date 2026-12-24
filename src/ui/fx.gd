@@ -22,7 +22,8 @@ static var _glow_tex: GradientTexture2D
 static var _add_mat: CanvasItemMaterial
 
 
-static func make(fx_name: String, at: Vector2, px: float = 3.0) -> Sprite2D:
+## lit = 원형 빛을 달지. 전장은 fx_layer가 모양대로 번지게 하므로 끈다(메인 화면 등 바로 쓰는 곳만 켠다).
+static func make(fx_name: String, at: Vector2, px: float = 3.0, lit: bool = true) -> Sprite2D:
 	var info := Art.fx(fx_name)
 	var f: Sprite2D = new()
 	f.texture = info["tex"]
@@ -33,7 +34,9 @@ static func make(fx_name: String, at: Vector2, px: float = 3.0) -> Sprite2D:
 	f.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	f.scale = Vector2(px, px)
 	f.position = at
-	if info.has("glow"):
+	if not lit and info.has("foot"):  # 바닥에서 솟는 시트: at = 발 자리
+		f.offset = Vector2(0, float(info["foot"]) - float(info["h"]) * 0.5)
+	if lit and info.has("glow"):
 		f._add_glow(info)
 	return f
 
