@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dlqhfag7umhrq"
-path="res://.godot/imported/aura_enemy.png-0a779208ef827846d00145e1c59499b7.ctex"
+uid="uid://du0o4sqdmn3he"
+path="res://.godot/imported/claw_ally.png-36226a282eacd00b920eb22915267ce7.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/processed/fx/aura_enemy.png"
-dest_files=["res://.godot/imported/aura_enemy.png-0a779208ef827846d00145e1c59499b7.ctex"]
+source_file="res://assets/processed/fx/claw_ally.png"
+dest_files=["res://.godot/imported/claw_ally.png-36226a282eacd00b920eb22915267ce7.ctex"]
 
 [params]
 

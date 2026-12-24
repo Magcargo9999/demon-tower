@@ -11,6 +11,7 @@ var _newunits := false   # --new: 새 계통(회복·버프·도발·속박·폭
 var _demons := false   # --demons: 72악마 셋으로 싸움(궁극기·새 효과 확인)
 var _lineup := false   # --lineup: 9종을 단계별로 세워 크기 비교
 var _floor := 0     # --floor=N: 그 층부터(보스 층 확인용)
+var _ult := false   # --ult: --demons와 함께. 평타 몇 장 + 첫 궁극기 모으기→터짐을 연달아 찍는다(이펙트 확인용)
 
 
 func _initialize() -> void:
@@ -23,6 +24,8 @@ func _initialize() -> void:
 			_newunits = true
 		elif a == "--demons":
 			_demons = true
+		elif a == "--ult":
+			_ult = true
 		elif a == "--lineup":
 			_lineup = true
 		elif a.begins_with("--floor="):
@@ -70,6 +73,12 @@ func _play() -> void:
 			_main.run.roster.append(_main.run._unit(ns[j], 1 + j % 6, j % 4, 1 + (j / 4) * 3 + j % 2))
 		_main.run.floor_no = 6
 		_main.run.enemies = Battle.roll_enemies(_main.run._floor_seed(), 6)
+		_main._refresh()
+	if _ult:  # 평타 둘 + 폭발 궁극기 아몬 하나(아몬은 전투 시작 때 기세를 채운다)
+		_main.run.roster.clear()
+		var us := ["goblin", "skeleton", "amon"]
+		for j in us.size():
+			_main.run.roster.append(_main.run._unit(us[j], 1, j, 3 + j))
 		_main._refresh()
 	if _demons:
 		_main.run.roster.clear()
@@ -152,6 +161,19 @@ func _play() -> void:
 		await _shot("2-deploy-props")
 	_main.btn_fight.pressed.emit()
 	_main.debug_speed = 0.35   # 연출을 보려고 천천히
+	if _ult:  # 반속으로 매 프레임 찍는다. 궁극기 모으는 칸은 이름에 c, 터진 뒤 칸은 이름 그대로
+		_main.debug_speed = 0.5
+		await _frames(10)
+		for u in _main.run.battle.units:
+			if u.type == "amon":
+				u.mana = 100.0
+		var seen := false
+		for i in 140:
+			if _main.run.phase != "battle":
+				break
+			var c: bool = _main._arena.charge > 0.0
+			seen = seen or c
+			await _shot("u%03d%s" % [i, "c" if c else ""])
 	if _burst:
 		_main.debug_speed = 0.2
 		await _frames(40)

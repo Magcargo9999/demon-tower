@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://btq28cuqxxks8"
-path="res://.godot/imported/thrust_ally.png-38a8cadfefcc3824ea95ee076f381804.ctex"
+uid="uid://cuyrjyqtb70k"
+path="res://.godot/imported/dust.png-4d33aeee506b14d6002118f9d5f27e1d.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/processed/fx/thrust_ally.png"
-dest_files=["res://.godot/imported/thrust_ally.png-38a8cadfefcc3824ea95ee076f381804.ctex"]
+source_file="res://assets/processed/fx/dust.png"
+dest_files=["res://.godot/imported/dust.png-4d33aeee506b14d6002118f9d5f27e1d.ctex"]
 
 [params]
 
