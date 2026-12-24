@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b0ytu5a5cfxqq"
-path="res://.godot/imported/env_strip_m.png-b43359338d472500d94b6d46c8496845.ctex"
+uid="uid://dpna10o12ribt"
+path="res://.godot/imported/seal_heart.png-fb3a6815482b48db63e61953308a3a5a.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/processed/cards/env_strip_m.png"
-dest_files=["res://.godot/imported/env_strip_m.png-b43359338d472500d94b6d46c8496845.ctex"]
+source_file="res://assets/processed/cards/seal_heart.png"
+dest_files=["res://.godot/imported/seal_heart.png-fb3a6815482b48db63e61953308a3a5a.ctex"]
 
 [params]
 

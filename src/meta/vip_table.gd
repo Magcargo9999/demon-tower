@@ -1,10 +1,13 @@
 extends Control
-## 메인화면 = 하우스 VIP 테이블(3D). 봉투 더미·덮인 LXXII 마도서·청구서·메뉴 명판이 펠트 위에 놓여 있고,
-## 봉투를 칼로 그어 열면 카드 세 장이 일어나 부채꼴로 서고, 눌러서 뒤집는다(III·IV는 길게).
-## 마도서를 누르면 책이 테이블 가운데로 와서 펼쳐지고, 오른쪽 면을 누르면 한 장 넘어간다.
+## 메인화면 = 하우스 VIP 테이블(3D, 동화풍). 달빛 안개 속에 72악마 일곱의 검은 안개 실루엣이 서 있고,
+## 테이블 가운데에는 카드로 쌓은 탑과 우리 유닛 셋, 왼쪽에는 밀랍으로 봉한 계약 봉투, 오른쪽에는 펼쳐 세운 LXXII 마도서,
+## 앞쪽에는 금고·청구서·탑 등반 명판이 놓여 있다. 물건마다 그대로 버튼이다(올리면 이름표가 뜬다).
+## 봉투를 누르면 손앞으로 떠오르고, 밀랍 봉인을 잡아 위로 끌어 올리면 금이 가다 갈라지며 뚜껑이 젖혀진다.
+## 틈으로 가장 좋은 카드의 등급 색이 새고, 카드 세 장이 봉투에서 밀려 올라와 부채꼴로 선다. 눌러서 뒤집는다(III·IV는 길게).
+## 마도서를 누르면 책이 테이블 가운데로 와서 눕고, 오른쪽 면을 누르면 한 장 넘어간다.
 ## 3D는 SubViewport에서 SS배로 그리고, 그 위에 픽셀 FX·글·후처리(블룸·입자·비네트)를 얹는다.
 ## 저장값(칩·VIP·봉투·마도서·청구서)은 meta_save.gd. 하우스 금고에서 칩으로 봉투를 사고,
-## 마도서 카드를 눌러 다음 런의 시작 퍽·금지·고정을 찍고, 탑 오르기 명판을 누르면 climb 신호가 나간다.
+## 마도서 카드를 눌러 다음 런의 시작 퍽·금지·고정을 찍고, 탑이나 탑 등반 명판을 누르면 climb 신호가 나간다.
 ## 런이 끝나면 게임 쪽이 settle(stats)를 불러 정산서 연출 → 테이블로 돌아온다.
 
 signal climb(setup: Dictionary)
@@ -12,6 +15,8 @@ signal climb(setup: Dictionary)
 const UI := preload("res://src/ui/tokens.gd")  # 글꼴·색 (tokens.gd)
 const Card3D := preload("res://src/meta/card3d.gd")
 const Book3D := preload("res://src/meta/book3d.gd")
+const Env3D := preload("res://src/meta/envelope3d.gd")
+const Stage := preload("res://src/meta/stage.gd")
 const Fx := preload("res://src/ui/fx.gd")
 const RAYS := preload("res://src/meta/shaders/rays.gdshader")
 const Data := preload("res://src/data.gd")
@@ -20,12 +25,31 @@ const Sfx := preload("res://src/sound/sfx.gd")
 const POST := preload("res://src/ui/shaders/post.gdshader")
 
 const SS := 1.5
-const KEY := 5.5
-const STACK_AT := Vector3(-5.9, 0.0, 1.0)
+const KEY := 4.6
+const TABLE_R := 9.6                     # 펠트 반지름(z). x는 TABLE_X배
+const TABLE_X := 1.2
 const SUITS := ["spade", "club", "diamond", "heart"]
-const CAM_MAIN := [Vector3(0, 12.6, 12.4), Vector3(0, 0, 1.2), 35.0]
+# 테이블 위 자리(가운데 = 탑, 왼쪽 = 봉투, 오른쪽 = 마도서, 앞줄 = 명판·청구서·금고, 뒤 왼쪽 = VIP 금화와 칩)
+const TOWER_AT := Vector3(0.0, 0.0, -1.5)
+const STACK_AT := Vector3(-6.2, 0.0, 2.7)
+const BOOK_AT := Vector3(6.1, 0.0, 1.5)
+const SAFE_AT := Vector3(8.0, 0.0, 5.2)
+const CLAIM_AT := Vector3(3.3, 0.0, 6.6)
+const CLIMB_AT := Vector3(0.0, 0.0, 5.5)
+const VIP_AT := Vector3(-4.9, 0.0, -4.3)
+const ENV_SCALE := 0.8
+const HAND := Vector3(0, 1.62, 3.3)     # 열 봉투가 떠오르는 자리(CAM_OPEN 앞)
+const HAND_SCALE := 0.96
+const INSIDE_SCALE := 0.62               # 봉투 속에 든 카드의 크기(봉투보다 작아야 숨는다)
+const BACK := Vector3(0, 0, -7.0)        # 가까이 보는 장면에서 가운데 무대(탑·유닛)가 물러나는 거리
+const CAM_MAIN := [Vector3(0, 16.4, 28.0), Vector3(0, 1.5, 0.2), 30.0]
 const CAM_OPEN := [Vector3(0, 7.4, 8.6), Vector3(0, 0.9, 2.2), 36.0]
 const CAM_BOOK := [Vector3(0, 9.9, 6.3), Vector3(0, 0, 0.75), 38.0]
+const CAM_CLIMB := [Vector3(0, 4.6, 12.5), Vector3(0, 2.6, -1.5), 30.0]
+const CAM_SEAL := [Vector3(0, 15.2, 27.2), Vector3(0, 3.0, 0.0), 31.0]   # IV가 나왔을 때: 무대 전체가 보이고 악마들의 눈이 뜬다
+# 등급 색(새는 빛·뒷면 예고·쇼케이스): I 없음, II 은빛, III 보랏빛, IV 금빛
+const TIER_COL := [Color(0.8, 0.74, 0.62), Color(0.72, 0.84, 1.0), Color(0.72, 0.38, 1.0), Color(1.0, 0.78, 0.32)]
+const HOLD_TIME := [0.0, 0.0, 0.0, 0.6, 1.0]
 
 var mode := "main"       # main / slit / flip / show / done / book / vault / settle / busy
 var quick := false       # 모두 까기 중
@@ -51,15 +75,23 @@ var _shade: TextureRect
 var _banner_sub: Label
 var _post: ColorRect
 var _stack: Array[Node3D] = []
-var _env_node: Node3D
-var _strip: MeshInstance3D
-var _strip_mat: ShaderMaterial
+var _stack_badge: Label3D
+var _envelope: Env3D
+var _envelope_ready := false
+var _hand_q := Quaternion.IDENTITY
+var _kick := 0.0
 var _cut := 0.0
+var _cracked := false
+var _top := 1            # 이번 봉투에서 가장 높은 등급
+var _tease := false      # 은빛으로 새다가 마지막에 제 색으로 치솟는 승격 연출
+var _dealt := false
+var _out := false         # 카드가 봉투에서 나오기 시작했다
 var _cards: Array = []
 var _card_info: Array = []
 var _revealed := 0
 var _book: Book3D
 var _book_home: Transform3D
+var _book_rest: Array[MeshInstance3D] = []   # 책을 기대 세운 받침(책이 가운데로 가면 숨는다)
 var _rays: MeshInstance3D
 var _sigil: MeshInstance3D
 var _candles: Array[OmniLight3D] = []
@@ -68,7 +100,22 @@ var _hold := -1.0
 var _hold_card := -1
 var _shown := -1
 var _drag := false
+var _press_at := Vector2.ZERO   # 봉투를 누른 자리(끌지 않고 떼면 즉시 개봉)
+var _drag_v := 0.0       # 끌어 올리는 빠르기(길 전체/초): 빠르게 끌다 놓으면 한 번에 젖혀진다
 var _chip_label: Label3D
+var _center: Node3D      # 가운데 무대: 탑·유닛·빛기둥
+var _tower: Dictionary = {}
+var _demons: Array = []  # [[이름, 재질, 풀림]]
+var _eye_flare := 0.0
+var _eye_hold := 0.0     # IV 쇼케이스 동안 모든 실루엣의 눈이 떠 있는 정도
+var _mouse := Vector2(640, 360)
+var _sway := Vector2.ZERO
+var _hot := ""           # 마우스가 올라간 물건
+var _hot_light: OmniLight3D
+var _tag: Label
+var _title: Control
+var _flash: ColorRect
+var _next: Label
 
 
 func _ready() -> void:
@@ -98,7 +145,6 @@ func _ready() -> void:
 	_sfx.music("casino")
 	_build_world()
 	_build_overlay()
-	_set_cam(CAM_MAIN, 0.0)
 	_main_tip()
 
 
@@ -119,10 +165,10 @@ func _play(s: String) -> void:
 func _build_world() -> void:
 	_env = Environment.new()
 	_env.background_mode = Environment.BG_COLOR
-	_env.background_color = Color(0.016, 0.01, 0.01)
+	_env.background_color = Color(0.022, 0.016, 0.04)
 	_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	_env.ambient_light_color = Color(0.55, 0.42, 0.45)
-	_env.ambient_light_energy = 0.16
+	_env.ambient_light_color = Color(0.46, 0.4, 0.62)
+	_env.ambient_light_energy = 0.15
 	_env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	_env.tonemap_exposure = 1.05
 	_env.glow_enabled = true
@@ -131,106 +177,135 @@ func _build_world() -> void:
 	_env.glow_bloom = 0.04
 	_env.glow_hdr_threshold = 0.95
 	_env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
-	_env.fog_enabled = true
-	_env.fog_light_color = Color(0.03, 0.015, 0.015)
-	_env.fog_density = 0.018
 	var we := WorldEnvironment.new()
 	we.environment = _env
 	_vp.add_child(we)
 	_cam = Camera3D.new()
 	_vp.add_child(_cam)
+	_set_cam(CAM_MAIN, 0.0)
 
+	# 빛: 테이블 가운데로 떨어지는 등불 하나(주광), 그림자용 해, 뒤에서 드는 달빛
 	_key = SpotLight3D.new()
-	_key.position = Vector3(0.8, 15, 4.5)
-	_key.light_color = Color(1.0, 0.86, 0.68)
+	_key.position = Vector3(0.6, 17, 5.0)
+	_key.light_color = Color(1.0, 0.84, 0.66)
 	_key.light_energy = KEY
-	_key.shadow_bias = 0.12
-	_key.shadow_normal_bias = 2.5
-	_key.spot_range = 40
-	_key.spot_angle = 40
-	_key.spot_attenuation = 0.9
-	_key.spot_angle_attenuation = 2.4
+	_key.spot_range = 44
+	_key.spot_angle = 32
+	_key.spot_attenuation = 0.8
+	_key.spot_angle_attenuation = 2.0
 	_key.shadow_enabled = false
-	_key.shadow_blur = 2.0
 	_vp.add_child(_key)
-	_key.look_at(Vector3(0, 0, 0.8))
+	_key.look_at(Vector3(0, 0, 0.9))
 	var sun := DirectionalLight3D.new()   # 그림자 담당(스포트 그림자는 펠트에 줄무늬가 생김)
-	sun.rotation_degrees = Vector3(-62, 14, 0)
+	sun.rotation_degrees = Vector3(-58, 16, 0)
 	sun.light_color = Color(1.0, 0.85, 0.7)
-	sun.light_energy = 0.28
+	sun.light_energy = 0.3
 	sun.shadow_enabled = true
 	sun.shadow_bias = 0.04
 	sun.shadow_normal_bias = 1.5
-	sun.shadow_blur = 1.5
+	sun.shadow_blur = 1.8
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	sun.directional_shadow_max_distance = 34.0
+	sun.directional_shadow_max_distance = 60.0
 	_vp.add_child(sun)
-	var rim := DirectionalLight3D.new()
-	rim.rotation_degrees = Vector3(-24, 180 + 20, 0)
-	rim.light_color = Color(0.62, 0.48, 0.85)
-	rim.light_energy = 0.35
-	_vp.add_child(rim)
+	var moon := DirectionalLight3D.new()
+	moon.rotation_degrees = Vector3(-20, 180 + 14, 0)
+	moon.light_color = Color(0.56, 0.5, 0.95)
+	moon.light_energy = 0.55
+	_vp.add_child(moon)
 
-	# 테이블: 타원 펠트 + 놋쇠 테 + 금 상감 고리 + 검은 나무 둘레
+	for at: Vector3 in [STACK_AT, BOOK_AT]:   # 양옆 물건이 어둠에 묻히지 않게 하는 작은 등불
+		var fill := OmniLight3D.new()
+		fill.position = at + Vector3(0, 4.0, 3.0)
+		fill.light_color = Color(1.0, 0.8, 0.62)
+		fill.light_energy = 1.1
+		fill.omni_range = 8.0
+		fill.omni_attenuation = 1.2
+		_vp.add_child(fill)
+	Stage.backdrop(_vp, _cam)
+	_demons = Stage.demons(_vp, _cam)
+
+	# 테이블: 핏빛 펠트 + 검은 호두나무 둘레 + 놋쇠 못 + 금 상감
 	var felt := MeshInstance3D.new()
 	var cyl := CylinderMesh.new()
-	cyl.top_radius = 9.0
-	cyl.bottom_radius = 9.0
+	cyl.top_radius = TABLE_R
+	cyl.bottom_radius = TABLE_R
 	cyl.height = 0.3
 	cyl.radial_segments = 96
 	felt.mesh = cyl
 	var fm := StandardMaterial3D.new()
 	fm.albedo_texture = Card3D.tex("felt")
+	fm.albedo_color = Color(0.84, 0.62, 0.78)
 	fm.normal_enabled = true
 	fm.normal_texture = Card3D.tex("felt_n")
 	fm.roughness = 0.95
 	fm.uv1_triplanar = true
 	fm.uv1_scale = Vector3(0.16, 0.16, 0.16)
 	felt.material_override = fm
-	felt.scale = Vector3(1.55, 1, 1.0)
+	felt.scale = Vector3(TABLE_X, 1, 1)
 	felt.position.y = -0.15
 	_vp.add_child(felt)
-	var gold := StandardMaterial3D.new()
-	gold.albedo_color = Color(0.86, 0.64, 0.3)
-	gold.metallic = 1.0
-	gold.roughness = 0.3
+	var gold := Stage.std(Color(0.86, 0.64, 0.3), 0.34, 0.55)
 	var rimring := MeshInstance3D.new()
 	var tor := TorusMesh.new()
-	tor.inner_radius = 8.85
-	tor.outer_radius = 9.55
+	tor.inner_radius = TABLE_R - 0.15
+	tor.outer_radius = TABLE_R + 0.6
 	tor.rings = 128
 	rimring.mesh = tor
-	var wood := StandardMaterial3D.new()
-	wood.albedo_color = Color(0.06, 0.035, 0.03)
-	wood.roughness = 0.35
-	wood.metallic = 0.1
-	rimring.material_override = wood
-	rimring.scale = Vector3(1.55, 1.2, 1.0)
+	rimring.material_override = Stage.std(Color(0.085, 0.045, 0.04), 0.36, 0.1)
+	rimring.scale = Vector3(TABLE_X, 1.2, 1.0)
 	_vp.add_child(rimring)
 	var inlay := MeshInstance3D.new()
 	var tor2 := TorusMesh.new()
-	tor2.inner_radius = 8.7
-	tor2.outer_radius = 8.82
+	tor2.inner_radius = TABLE_R - 0.3
+	tor2.outer_radius = TABLE_R - 0.18
 	tor2.rings = 128
 	inlay.mesh = tor2
 	inlay.material_override = gold
-	inlay.scale = Vector3(1.55, 0.5, 1.0)
+	inlay.scale = Vector3(TABLE_X, 0.5, 1.0)
 	inlay.position.y = 0.02
 	_vp.add_child(inlay)
-	var ring := MeshInstance3D.new()
+	var stud := SphereMesh.new()
+	stud.radius = 0.11
+	stud.height = 0.16
+	for i in 44:
+		var a := TAU * (i + 0.5) / 44.0
+		var s := MeshInstance3D.new()
+		s.mesh = stud
+		s.material_override = gold
+		s.position = Vector3(cos(a) * (TABLE_R + 0.22) * TABLE_X, 0.44, sin(a) * (TABLE_R + 0.22))
+		_vp.add_child(s)
+	var ring := MeshInstance3D.new()   # 탑 둘레의 금 고리
 	var tor3 := TorusMesh.new()
-	tor3.inner_radius = 4.6
-	tor3.outer_radius = 4.66
+	tor3.inner_radius = 3.9
+	tor3.outer_radius = 3.96
 	tor3.rings = 96
 	ring.mesh = tor3
 	ring.material_override = gold
-	ring.scale = Vector3(1.5, 0.2, 0.62)
-	ring.position = Vector3(0, 0.0, 0.6)
+	ring.scale = Vector3(1.0, 0.2, 1.0)
+	ring.position = TOWER_AT + Vector3(0, 0.0, 0.9)
 	_vp.add_child(ring)
 
-	_build_crowd()
+	# 가운데 무대: 카드 탑, 문 앞의 유닛 셋, 위에서 떨어지는 빛기둥
+	_center = Node3D.new()
+	_center.position = TOWER_AT
+	_vp.add_child(_center)
+	_tower = Stage.tower(_center)
+	(_tower["node"] as Node3D).scale = Vector3.ONE * 0.94
+	Stage.figure(_center, "skeleton", Vector3(-1.9, 0, 2.5), 2.2, false, 0.0)
+	Stage.figure(_center, "devil", Vector3(1.95, 0, 2.45), 2.3, true, 2.1)
+	Stage.figure(_center, "goblin", Vector3(0.15, 0, 3.4), 1.75, false, 4.0)
+	Stage.shaft(_center, _cam, TOWER_AT + Vector3(0, 6.2, 0.3), Vector2(11, 15.5), 0.085)
+	Stage.dust(_vp, Vector3(0, 3.6, 1.0), Vector3(8, 3.4, 5), 70)
+
 	_build_candles()
 	_build_props()
+
+	_hot_light = OmniLight3D.new()
+	_hot_light.light_color = Color(1.0, 0.8, 0.55)
+	_hot_light.light_energy = 0.0
+	_hot_light.omni_range = 4.5
+	_hot_light.omni_attenuation = 1.3
+	_vp.add_child(_hot_light)
 
 	# 쇼케이스용 빛줄기·바닥 시길
 	_rays = MeshInstance3D.new()
@@ -258,57 +333,31 @@ func _build_world() -> void:
 	_vp.add_child(_sigil)
 
 
-func _build_crowd() -> void:
-	## 관람석의 지옥 귀족들: 어둠 속 실루엣, 뒤쪽 테두리 빛만 받는다.
-	var kinds := ["named_paimon", "devil", "boss_owner", "archdevil", "named_eligos", "goblin", "boss_changer",
-		"skeleton", "named_amon", "bat_lord", "boss_vault", "hobgoblin", "named_buer", "sheep_inferno", "deathknight", "balrog"]
-	for i in kinds.size():
-		var t := float(i) / (kinds.size() - 1)
-		var ang := lerpf(-1.15, 1.15, t)
-		var s := Sprite3D.new()
-		s.texture = load("res://assets/processed/units/%s.png" % kinds[i])
-		s.pixel_size = 0.0075 * randf_range(0.9, 1.15)
-		s.modulate = Color(0.07, 0.045, 0.045)
-		s.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
-		s.position = Vector3(sin(ang) * 15.5, 1.4 + randf_range(0, 0.8) + absf(t - 0.5) * 1.2, -cos(ang) * 11.0 - 2.0)
-		_vp.add_child(s)
-		var eye := OmniLight3D.new()
-		eye.light_color = Color(1.0, 0.25, 0.12)
-		eye.light_energy = 0.0
-		s.add_child(eye)
-
-
 func _build_candles() -> void:
-	for p in [Vector3(-10.2, 0, -2.6), Vector3(10.2, 0, -2.6), Vector3(-5.6, 0, -6.6), Vector3(5.6, 0, -6.6)]:
-		var c := MeshInstance3D.new()
-		var cm := CylinderMesh.new()
-		cm.top_radius = 0.16
-		cm.bottom_radius = 0.18
-		cm.height = 1.2
-		c.mesh = cm
+	for p: Vector3 in [Vector3(7.4, 0, -5.2)]:
+		var holder := Stage.cyl(_vp, 0.34, 0.4, 0.12, Stage.std(Color(0.86, 0.64, 0.3), 0.34, 0.55), p + Vector3(0, 0.06, 0), 24)
+		holder.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var wm := StandardMaterial3D.new()
-		wm.albedo_color = Color(0.72, 0.62, 0.5)
+		wm.albedo_color = Color(0.74, 0.66, 0.56)
 		wm.roughness = 0.5
-		wm.subsurf_scatter_enabled = false
-		c.material_override = wm
-		c.position = p + Vector3(0, 0.6, 0)
-		_vp.add_child(c)
+		wm.emission_enabled = true
+		wm.emission = Color(0.5, 0.26, 0.12)
+		wm.emission_energy_multiplier = 0.35
+		Stage.cyl(_vp, 0.15, 0.18, 1.5, wm, p + Vector3(0, 0.87, 0), 20)
 		var flame := MeshInstance3D.new()
 		var sp := SphereMesh.new()
 		sp.radius = 0.08
-		sp.height = 0.26
+		sp.height = 0.3
 		flame.mesh = sp
 		var flm := StandardMaterial3D.new()
 		flm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		flm.albedo_color = Color(1.0, 0.7, 0.3)
-		flm.emission_enabled = true
-		flm.emission = Color(1.0, 0.62, 0.25)
-		flm.emission_energy_multiplier = 6.0
+		flm.albedo_color = Color(1.0, 0.78, 0.42)
 		flame.material_override = flm
-		flame.position = p + Vector3(0, 1.32, 0)
+		flame.position = p + Vector3(0, 1.78, 0)
 		_vp.add_child(flame)
+		Stage.glow(_vp, Vector2(2.6, 2.6), Color(1.0, 0.62, 0.3), 0.55, p + Vector3(0, 1.8, 0.2)).rotation.x = -0.4
 		var l := OmniLight3D.new()
-		l.position = p + Vector3(0, 1.6, 0)
+		l.position = p + Vector3(0, 2.0, 0.3)
 		l.light_color = Color(1.0, 0.55, 0.25)
 		l.light_energy = 1.6
 		l.omni_range = 9.0
@@ -317,135 +366,134 @@ func _build_candles() -> void:
 		_candles.append(l)
 
 
+## 펠트에 눕히는 판. tilt만큼 뒤쪽을 들어 카메라 쪽으로 세운다(앞 모서리는 펠트에 닿은 채).
 func _flat(tname: String, size: Vector2, pos: Vector3, rot_y: float = 0.0, tilt: float = 0.0) -> MeshInstance3D:
 	var q := Card3D.quad(size, Card3D.foil(tname))
 	q.rotation = Vector3(-PI / 2 + tilt, rot_y, 0)
-	q.position = pos
+	q.position = pos + Vector3(0, sin(tilt) * size.y * 0.5, 0)
 	_vp.add_child(q)
+	if tilt > 0.05 and tilt < 0.9:   # 받침(더 세운 것은 기대 세운 금화처럼 받침 없이 둔다)
+		var back := Stage.box(_vp, Vector3(size.x, 0.05, size.y), Stage.std(Color(0.035, 0.025, 0.03), 0.4), q.position)
+		back.rotation = Vector3(tilt, rot_y, 0)
+		back.position -= back.basis.y * 0.03
 	return q
 
 
-func _envelope(suit: String) -> Node3D:
-	var n := Node3D.new()
-	var body := MeshInstance3D.new()
-	var b := BoxMesh.new()
-	b.size = Vector3(3.0, 0.05, 2.04)
-	body.mesh = b
-	var bm := StandardMaterial3D.new()
-	bm.albedo_color = Color(0.05, 0.04, 0.035)
-	bm.roughness = 0.85
-	body.material_override = bm
-	n.add_child(body)
-	var top := Card3D.quad(Vector2(3.0, 2.04), Card3D.foil("env_" + suit, {"normal_depth": 1.5}))
-	top.rotation.x = -PI / 2
-	top.position.y = 0.027
-	n.add_child(top)
-	return n
+## 테이블에 기대 세워 둔 봉투 한 통의 자리. i = 0이 맨 앞(다음에 열 봉투), 뒤로 갈수록 왼쪽 위로 어긋나게 겹친다.
+func _stack_pose(i: int) -> Transform3D:
+	var k := float(i)
+	var b := Basis.from_euler(Vector3(-0.36, 0.30 + 0.05 * k, 0.045 * k - 0.03)).scaled(Vector3.ONE * ENV_SCALE)
+	return Transform3D(b, STACK_AT + Vector3(-0.2 - 0.36 * k, 1.22 * ENV_SCALE + 0.2 * k, 0.1 - 0.3 * k))
 
 
 func _build_props() -> void:
-	# 봉투 더미(왼쪽)
+	# 계약 봉투(왼쪽): 어긋나게 겹쳐 기대 세워 둔다
+	_stack_badge = Label3D.new()
+	_stack_badge.font = UI.FONT_NUM
+	_stack_badge.font_size = 96
+	_stack_badge.pixel_size = 0.0062
+	_stack_badge.modulate = Color(1.0, 0.84, 0.5)
+	_stack_badge.outline_size = 24
+	_stack_badge.outline_modulate = Color(0.06, 0.03, 0.05)
+	_stack_badge.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_stack_badge.no_depth_test = true
+	_stack_badge.position = STACK_AT + Vector3(1.75, 2.75, 0.2)
+	_vp.add_child(_stack_badge)
 	_rebuild_stack()
-	# 덮인 마도서(오른쪽)
+	_tally = _flat("tally%d" % mini(MetaSave.pity(), 10), Vector2(3.1, 0.6) * 0.92, STACK_AT + Vector3(-0.9, 0.02, 2.2), 0.0, 0.5)
+	_all_plaque = _flat("plaque_all", Vector2(1.6, 0.44) * 1.1, STACK_AT + Vector3(-0.9, 0.02, 3.2), 0.0, 0.55)
+	_all_plaque.visible = MetaSave.vip() >= int(MetaSave.rules()["vip_open_all"])
+	# LXXII 마도서(오른쪽): 받침에 기대 펼쳐 세워 둔다
 	_book = Book3D.new()
 	_vp.add_child(_book)
-	_book.scale = Vector3.ONE * 0.6
-	_book.rotation.y = -0.12
-	_book.position = Vector3(5.5, 0.0, 0.6)
+	_book.set_open(1.0)
+	var tilt := 0.62
+	var bs := 0.56
+	_book.scale = Vector3.ONE * bs
+	_book.rotation = Vector3(tilt, -0.2, 0)
+	_book.position = BOOK_AT + Vector3(0, sin(tilt) * Book3D.PD * 0.5 * bs + 0.06, 0)
 	_book_home = _book.transform
-	# 메뉴 명판(가운데 탑 오르기, 아래 금고·마도서)
-	var base := MeshInstance3D.new()
-	var bb := BoxMesh.new()
-	bb.size = Vector3(3.5, 0.16, 1.1)
-	base.mesh = bb
-	var bmat := StandardMaterial3D.new()
-	bmat.albedo_color = Color(0.03, 0.02, 0.02)
-	bmat.roughness = 0.25
-	base.material_override = bmat
-	base.position = Vector3(0, 0.08, 1.3)
-	_vp.add_child(base)
-	_flat("plaque_climb", Vector2(3.2, 0.88), Vector3(0, 0.17, 1.3))
-	_flat("plaque_vault", Vector2(2.0, 0.55), Vector3(-5.8, 0.02, 3.3), 0.05)
-	_flat("plaque_binder", Vector2(2.0, 0.55), Vector3(5.6, 0.02, 3.3), -0.05)
-	_tally = _flat("tally%d" % mini(MetaSave.pity(), 10), Vector2(3.1, 0.6), Vector3(0, 0.02, -0.9))
-	_all_plaque = _flat("plaque_all", Vector2(1.6, 0.44), Vector3(-5.9, 0.02, -0.7), 0.04)
-	_all_plaque.visible = MetaSave.vip() >= int(MetaSave.rules()["vip_open_all"])
+	var rest := Stage.box(_vp, Vector3(Book3D.PW * 2 * bs + 0.3, 0.1, Book3D.PD * bs + 0.1), Stage.std(Color(0.04, 0.028, 0.032), 0.85), _book.position)
+	rest.rotation = _book.rotation
+	rest.position -= rest.basis.y * 0.07
+	var prop := Stage.box(_vp, Vector3(2.4, sin(tilt) * Book3D.PD * bs * 0.8, 0.3), Stage.std(Color(0.04, 0.028, 0.032), 0.85),
+		BOOK_AT + Vector3(0, sin(tilt) * Book3D.PD * bs * 0.4, -0.55))
+	prop.rotation.y = -0.2
+	_book_rest = [rest, prop]
+	# 탑 등반 명판(앞 가운데)
+	var base := Stage.box(_vp, Vector3(3.6, 0.3, 1.0), Stage.std(Color(0.03, 0.02, 0.025), 0.25), CLIMB_AT + Vector3(0, 0.15, -0.1))
+	base.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	var pq := _flat("plaque_climb", Vector2(3.2, 0.88) * 0.9, CLIMB_AT + Vector3(0, 0.3, 0.1), 0.0, 0.85)
+	(pq.material_override as ShaderMaterial).set_shader_parameter("env_strength", 0.3)
+	(pq.material_override as ShaderMaterial).set_shader_parameter("dim", 0.2)
+	# 하우스 금고(앞 오른쪽)
+	var safe := Stage.safe(_vp)
+	safe.position = SAFE_AT
+	safe.rotation.y = -0.32
+	safe.scale = Vector3.ONE * 1.12
 	_rebuild_claims()
-	# VIP 금화 + 검은 칩 더미
+	# VIP 금화 + 검은 칩 더미(뒤 왼쪽)
 	for i in 7:
-		var chip := MeshInstance3D.new()
-		var cm := CylinderMesh.new()
-		cm.top_radius = 0.42
-		cm.bottom_radius = 0.42
-		cm.height = 0.09
-		chip.mesh = cm
-		var chm := StandardMaterial3D.new()
-		chm.albedo_color = Color(0.04, 0.03, 0.03)
-		chm.roughness = 0.3
-		chip.material_override = chm
-		chip.position = Vector3(5.0 + randf_range(-0.03, 0.03), 0.045 + i * 0.092, -3.0 + randf_range(-0.03, 0.03))
-		_vp.add_child(chip)
-	_flat("chip_black", Vector2(0.84, 0.84), Vector3(5.0, 0.7, -3.0), 0.3)
-	_vip_coin = _flat("coin_vip%d" % MetaSave.vip(), Vector2(1.1, 1.1), Vector3(6.4, 0.03, -3.1), -0.2)
-	_label3d("VIP", 48, 0.006, Color(0.86, 0.68, 0.38), Vector3(6.4, 0.02, -2.35))
+		Stage.cyl(_vp, 0.42, 0.42, 0.09, Stage.std(Color(0.04, 0.03, 0.035), 0.3),
+			VIP_AT + Vector3(randf_range(-0.03, 0.03), 0.045 + i * 0.092, randf_range(-0.03, 0.03)), 28)
+	_flat("chip_black", Vector2(0.84, 0.84), VIP_AT + Vector3(0, 0.7, 0), 0.3)
+	_vip_coin = _flat("coin_vip%d" % MetaSave.vip(), Vector2(1.25, 1.25), VIP_AT + Vector3(1.55, 0.02, 0.5), -0.15, 0.95)
 	_chip_label = Label3D.new()
 	_chip_label.text = str(MetaSave.chips())
 	_chip_label.font = UI.FONT_NUM
 	_chip_label.font_size = 96
-	_chip_label.pixel_size = 0.006
+	_chip_label.pixel_size = 0.0068
 	_chip_label.modulate = Color(0.95, 0.78, 0.42)
-	_chip_label.outline_size = 0
-	_chip_label.rotation.x = -PI / 2
-	_chip_label.position = Vector3(5.0, 0.02, -2.2)
+	_chip_label.outline_size = 18
+	_chip_label.outline_modulate = Color(0.05, 0.03, 0.04)
+	_chip_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_chip_label.position = VIP_AT + Vector3(-0.05, 1.25, 0.1)
 	_vp.add_child(_chip_label)
 
 
-func _label3d(txt: String, fs: int, px: float, col: Color, pos: Vector3, roman: bool = true) -> Label3D:
-	var l := Label3D.new()
-	l.text = txt
-	l.font = UI.FONT_NUM if roman else UI.FONT_TITLE
-	l.font_size = fs
-	l.pixel_size = px
-	l.modulate = col
-	l.outline_size = 0
-	l.rotation.x = -PI / 2
-	l.position = pos
-	_vp.add_child(l)
-	return l
-
-
-## 봉투 더미: 저장된 봉투 수만큼(보이는 건 최대 8개), 맨 위가 다음에 열 봉투.
+## 봉투 더미: 저장된 봉투 수만큼(보이는 건 최대 5개), 맨 앞이 다음에 열 봉투.
 func _rebuild_stack() -> void:
 	for e in _stack:
 		e.queue_free()
 	_stack.clear()
 	var env := MetaSave.envelopes()
-	var n := mini(env.size(), 8)
-	for i in n:
-		var suit: String = env[n - 1 - i]
-		var e := _envelope(suit)
-		e.position = STACK_AT + Vector3(i * 0.06 * (1 if i % 2 == 0 else -1), 0.04 + i * 0.06, i * 0.04)
-		e.rotation.y = [0.16, -0.07, 0.03, 0.11, -0.04, 0.08, -0.1, 0.02][i]
-		_vp.add_child(e)
-		_stack.push_front(e)
+	for i in mini(env.size(), 5):
+		var p: Env3D = Env3D.make(str(env[i]))
+		_vp.add_child(p)
+		p.transform = _stack_pose(i)
+		_stack.append(p)
+	_stack_badge.text = str(env.size())
+	_stack_badge.visible = env.size() > 0
 
 
-## 청구서(앞줄): 아직 안 끝난 것 세 장 + 진행 숫자.
+## 청구서(앞줄 오른쪽): 아직 안 끝난 것 세 장을 놋쇠 받침에 세워 둔다. 진행 숫자는 카드 아래.
 func _rebuild_claims() -> void:
 	for c in _claims:
 		c.queue_free()
 	_claims.clear()
 	var act := MetaSave.active_claims()
+	if act.is_empty():
+		return
+	var rail := Stage.box(_vp, Vector3(0.9 + act.size() * 1.3, 0.12, 0.34), Stage.std(Color(0.86, 0.64, 0.3), 0.34, 0.55), CLAIM_AT + Vector3(0, 0.06, 0))
+	_claims.append(rail)
 	for i in act.size():
 		var c: Dictionary = act[i]
-		var x := -2.7 + i * 2.7
-		var rot: float = [0.05, -0.03, 0.04][i]
-		var q := _flat("claim_" + str(c["id"]), Vector2(2.3, 1.37), Vector3(x, 0.015 + i * 0.002, 4.15), rot)
+		var x := (i - (act.size() - 1) / 2.0) * 1.34
+		var q := Card3D.quad(Vector2(2.3, 1.37) * 0.56, Card3D.foil("claim_" + str(c["id"])))
+		q.position = CLAIM_AT + Vector3(x, 0.5, -0.03 * absf(x))
+		q.rotation = Vector3(-0.42, -x * 0.1, 0)
+		_vp.add_child(q)
 		_claims.append(q)
-		var l := _label3d("%d / %d" % [mini(int(c["prog"]), int(c["need"])), int(c["need"])], 64, 0.0045, Color(0.78, 0.68, 0.52),
-			Vector3(x - 0.62, 0.03, 4.15 + 0.43))
-		l.rotation.y = rot
-		_claims.append(l)
+		var l := Label3D.new()
+		l.text = "%d / %d" % [mini(int(c["prog"]), int(c["need"])), int(c["need"])]
+		l.font = UI.FONT_NUM
+		l.font_size = 64
+		l.pixel_size = 0.0034
+		l.modulate = Color(0.95, 0.8, 0.5)
+		l.outline_size = 12
+		l.outline_modulate = Color(0.05, 0.03, 0.04)
+		l.position = Vector3(-0.36, -0.24, 0.02)
+		q.add_child(l)
 
 
 func _refresh_table() -> void:
@@ -454,6 +502,13 @@ func _refresh_table() -> void:
 	_vip_coin.material_override = Card3D.foil("coin_vip%d" % MetaSave.vip())
 	_all_plaque.visible = MetaSave.vip() >= int(MetaSave.rules()["vip_open_all"])
 	_rebuild_claims()
+	_light_eyes()
+
+
+## 풀린 72악마는 눈에 빛이 든다(정산서에서 새로 풀리면 그 자리에서 켜진다).
+func _light_eyes() -> void:
+	for d: Array in _demons:
+		d[2] = Stage.demon_open(str(d[0]))
 
 
 # ------------------------------------------------------------------ 겉 층(픽셀 FX·글·후처리)
@@ -473,7 +528,63 @@ func _label(fs: int, col: Color, bold: bool = true) -> Label:
 	return l
 
 
+## 검은 옻칠 이름표(물건에 마우스를 올리면 뜨는 것, "다음 봉투" 단추).
+func _lacquer(fs: int) -> Label:
+	var l := Label.new()
+	l.add_theme_font_override("font", UI.FONT_TITLE)
+	l.add_theme_font_size_override("font_size", fs)
+	l.add_theme_color_override("font_color", Color(1.0, 0.88, 0.62))
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.055, 0.035, 0.055, 0.94)
+	sb.border_color = Color(0.79, 0.62, 0.3, 0.9)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(3)
+	sb.content_margin_left = 12
+	sb.content_margin_right = 12
+	sb.content_margin_top = 5
+	sb.content_margin_bottom = 6
+	sb.shadow_color = Color(0, 0, 0, 0.5)
+	sb.shadow_size = 6
+	l.add_theme_stylebox_override("normal", sb)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	l.visible = false
+	add_child(l)
+	return l
+
+
 func _build_overlay() -> void:
+	# 제목(왼쪽 위): 메인 구도에서만 보인다
+	_title = Control.new()
+	_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_title)
+	var name := Label.new()
+	name.text = Data.t("vip.title")
+	name.add_theme_font_override("font", UI.FONT_TITLE)
+	name.add_theme_font_size_override("font_size", 58)
+	name.add_theme_color_override("font_color", Color(1.0, 0.86, 0.56))
+	name.add_theme_color_override("font_outline_color", Color(0.08, 0.04, 0.09, 0.95))
+	name.add_theme_constant_override("outline_size", 10)
+	name.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.6))
+	name.add_theme_constant_override("shadow_offset_y", 4)
+	name.position = Vector2(52, 40)
+	_title.add_child(name)
+	var rule := ColorRect.new()
+	rule.color = Color(0.79, 0.64, 0.29, 0.85)
+	rule.position = Vector2(58, 120)
+	rule.size = Vector2(296, 1)
+	_title.add_child(rule)
+	var motto := Label.new()
+	motto.text = Data.t("vip.motto")
+	motto.add_theme_font_override("font", UI.FONT_TITLE)
+	motto.add_theme_font_size_override("font_size", 15)
+	motto.add_theme_color_override("font_color", Color(0.91, 0.86, 0.78))
+	motto.add_theme_color_override("font_outline_color", Color(0.08, 0.05, 0.11, 0.9))
+	motto.add_theme_constant_override("outline_size", 4)
+	motto.position = Vector2(60, 128)
+	_title.add_child(motto)
+	_tag = _lacquer(17)
+	_next = _lacquer(19)
+	_next.text = Data.t("vip.next")
 	_tip = _label(18, Color(0.88, 0.8, 0.64), false)
 	_tip.position = Vector2(0, 676)
 	_shade = TextureRect.new()
@@ -498,17 +609,25 @@ func _build_overlay() -> void:
 	_banner_sub.position = Vector2(0, 646)
 	_banner.modulate.a = 0.0
 	_banner_sub.modulate.a = 0.0
+	_flash = ColorRect.new()
+	_flash.size = size
+	_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_flash.color = Color(1, 1, 1, 0)
+	var add := CanvasItemMaterial.new()
+	add.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	_flash.material = add
+	add_child(_flash)
 	_post = ColorRect.new()
 	_post.size = size
 	_post.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var pm := ShaderMaterial.new()
 	pm.shader = POST
-	pm.set_shader_parameter("bloom", 0.22)
-	pm.set_shader_parameter("threshold", 0.8)
-	pm.set_shader_parameter("vignette", 0.62)
-	pm.set_shader_parameter("grain", 0.05)
-	pm.set_shader_parameter("contrast", 1.06)
-	pm.set_shader_parameter("saturation", 1.04)
+	pm.set_shader_parameter("bloom", 0.34)
+	pm.set_shader_parameter("threshold", 0.74)
+	pm.set_shader_parameter("vignette", 0.66)
+	pm.set_shader_parameter("grain", 0.045)
+	pm.set_shader_parameter("contrast", 1.08)
+	pm.set_shader_parameter("saturation", 1.0)
 	_post.material = pm
 	add_child(_post)
 
@@ -517,13 +636,14 @@ func set_tip(t: String) -> void:
 	_tip.text = t
 
 
-func _banner_show(k: String, s: String) -> void:
+func _banner_show(k: String, s: String, y: float = 588.0) -> void:
 	_banner.text = k
 	_banner_sub.text = s
 	var tw := create_tween().set_parallel(true)
-	_banner.position.y = 604
+	_banner.position.y = y + 16.0
+	_banner_sub.position.y = y + 58.0
 	tw.tween_property(_banner, "modulate:a", 1.0, 0.5)
-	tw.tween_property(_banner, "position:y", 588.0, 0.5).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_banner, "position:y", y, 0.5).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	tw.tween_property(_banner_sub, "modulate:a", 1.0, 0.6).set_delay(0.25)
 	tw.tween_property(_shade, "modulate:a", 1.0, 0.5)
 
@@ -557,8 +677,20 @@ func burst(fx_name: String, at: Vector2, n: int, spread: float, px: float = 3.0,
 		fx(fx_name, at + Vector2(cos(a), sin(a)) * r, px, Vector2(cos(a), sin(a)) * speed * randf(), randf() * 0.25)
 
 
+## 화면이 한순간 그 색으로 번쩍인다(더하기 합성).
+func _flash_screen(col: Color, strength: float, dur: float = 0.5) -> void:
+	_flash.color = Color(col.r, col.g, col.b, strength)
+	create_tween().tween_property(_flash, "color:a", 0.0, dur).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+
+
+## 뒤쪽 72악마 실루엣의 눈이 한 번 번뜩인다(귀한 카드가 나올 때). 안 풀린 악마의 눈도 잠깐 뜬다.
+func _eyes_flare(v: float) -> void:
+	_eye_flare = v
+
+
 # ------------------------------------------------------------------ 카메라
-func _set_cam(c: Array, dur: float) -> void:
+## 메인 구도가 아니면 가운데 무대(탑·유닛)가 뒤로 물러나 테이블 가운데가 빈다(stage = false면 그대로 둔다).
+func _set_cam(c: Array, dur: float, stage: bool = true) -> void:
 	if dur <= 0.0:
 		_cam.position = c[0]
 		_cam_look = c[1]
@@ -569,41 +701,141 @@ func _set_cam(c: Array, dur: float) -> void:
 	tw.tween_property(_cam, "position", c[0], dur)
 	tw.tween_property(self, "_cam_look", c[1], dur)
 	tw.tween_property(_cam, "fov", c[2], dur)
+	var main := c == CAM_MAIN
+	if stage:
+		tw.tween_property(_center, "position", TOWER_AT if main else TOWER_AT + BACK, dur)
+	tw.tween_property(_title, "modulate:a", 1.0 if main else 0.0, dur * 0.6)
+	if not main:
+		_set_hot("")
 
 
 func _process(delta: float) -> void:
 	_time += delta
 	_cam.look_at(_cam_look)
+	# 시차: 마우스를 따라 카메라가 옆으로 조금 밀린다(가까운 것이 더 많이 움직인다)
+	var want := ((_mouse - size * 0.5) / (size * 0.5)).clamp(-Vector2.ONE, Vector2.ONE)
+	_sway = _sway.lerp(want, 1.0 - exp(-delta * 3.0))
+	var k := 1.0 if mode == "main" else 0.3
+	_cam.h_offset = lerpf(_cam.h_offset, _sway.x * 0.6 * k, 1.0 - exp(-delta * 4.0))
+	_cam.v_offset = lerpf(_cam.v_offset, -_sway.y * 0.28 * k, 1.0 - exp(-delta * 4.0))
 	for i in _candles.size():
 		_candles[i].light_energy = 1.5 + 0.25 * sin(_time * (7.0 + i)) + 0.15 * sin(_time * 13.0 + i * 2.0)
+	var tl: Array = _tower["lights"]
+	(tl[0] as OmniLight3D).light_energy = 2.1 + 0.3 * sin(_time * 5.3) + 0.18 * sin(_time * 11.7)
+	(tl[1] as OmniLight3D).light_energy = 1.1 + 0.25 * sin(_time * 2.1)
+	_eye_flare = maxf(0.0, _eye_flare - delta * 1.1)
+	for d: Array in _demons:
+		(d[1] as ShaderMaterial).set_shader_parameter("eye_on", (1.0 if d[2] else 0.0) + _eye_flare * (1.0 + 0.5 * sin(_time * 30.0)) + _eye_hold)
 	(_post.material as ShaderMaterial).set_shader_parameter("time", _time)
 	(_rays.material_override as ShaderMaterial).set_shader_parameter("spin", _time * 0.25)
 	_fx = _fx.filter(func(f: Variant) -> bool: return is_instance_valid(f))
 	for f: Variant in _fx:
 		f.tick(delta)
+	# 손에 든 봉투: 마우스 쪽으로 기울어 금박이 번들거리고, 봉인을 뜯는 동안 떨린다
+	_kick = maxf(0.0, _kick - delta * 4.0)
+	_drag_v = maxf(0.0, _drag_v - delta * 6.0)
+	if mode == "slit" and _envelope_ready and is_instance_valid(_envelope):
+		var tilt := Quaternion.from_euler(Vector3(_sway.y * 0.14, _sway.x * 0.26 + sin(_time * 0.9) * 0.03, sin(_time * 47.0) * 0.012 * _kick))
+		_envelope.quaternion = _envelope.quaternion.slerp(_hand_q * tilt, 1.0 - exp(-delta * 9.0))
+		_envelope.position = HAND + Vector3(sin(_time * 61.0) * 0.012 * _kick, sin(_time * 1.6) * 0.035, 0)
 	if _hold >= 0.0 and _hold_card >= 0:
 		_hold += delta
 		var c: Card3D = _cards[_hold_card]
-		c.set_glow(0.6 + _hold * 2.0, Color(0.7, 0.35, 1.0) if c.rarity == 3 else Color(1.0, 0.8, 0.35))
-		c.pivot.position.x = sin(_time * 60.0) * 0.02 * _hold
-		if _hold >= 1.0:
+		var need: float = HOLD_TIME[c.rarity]
+		var t := clampf(_hold / need, 0.0, 1.0)
+		c.set_glow(0.6 + t * 2.2, TIER_COL[c.rarity - 1])
+		c.pivot.position.x = sin(_time * 60.0) * 0.022 * t
+		if c.rarity == 4:   # 누르는 동안 방이 어두워지고 눈들이 뜨기 시작한다
+			_key.light_energy = KEY * lerpf(0.5, 0.06, t)
+			_eye_flare = maxf(_eye_flare, t * 0.7)
+		if _hold >= need:
 			_hold = -1.0
-			var k := _hold_card
+			var hk := _hold_card
 			_hold_card = -1
 			c.pivot.position.x = 0
-			flip(k)
-	# 예고 흔들림(III·IV 뒷면)
-	if mode == "flip":
+			flip(hk)
+	# 예고(뒷면): II는 은빛이 옅게, III·IV는 제 색으로 숨 쉬며 떨린다(봉투에서 나오기 시작한 뒤부터)
+	if mode == "flip" and _out:
 		for i in _cards.size():
 			var c: Card3D = _cards[i]
-			if not c.face_up and c.rarity >= 3 and i != _hold_card:
+			if c.face_up or i == _hold_card:
+				continue
+			if c.rarity >= 3:
 				c.pivot.rotation.z = sin(_time * 18.0 + i) * 0.012 * (c.rarity - 2)
-				c.set_glow(0.55 + 0.35 * sin(_time * 3.0), Color(0.7, 0.35, 1.0) if c.rarity == 3 else Color(1.0, 0.78, 0.3))
-			elif not c.face_up and c.rarity == 2:
-				c.set_glow(0.18 + 0.1 * sin(_time * 2.0), Color(1.0, 0.3, 0.2))
+				c.set_glow(0.55 + 0.35 * sin(_time * 3.0), TIER_COL[c.rarity - 1])
+			elif c.rarity == 2:
+				c.set_glow(0.2 + 0.1 * sin(_time * 2.0), TIER_COL[1])
 
 
-# ------------------------------------------------------------------ 봉투 열기
+# ------------------------------------------------------------------ 메인 구도의 물건(이름표·누르기)
+## [이름, 화면에서 재는 자리, 반지름 px]. 앞에 있을수록 먼저 잡힌다.
+func _zones() -> Array:
+	var z: Array = []
+	if _all_plaque.visible:
+		z.append(["all", _all_plaque.global_position, 44.0])
+	z.append(["open", STACK_AT + Vector3(-0.6, 1.2, -0.2), 100.0])
+	z.append(["book", _book.global_position + Vector3(0, 0.3, 0), 112.0])
+	z.append(["vault", SAFE_AT + Vector3(0, 0.9, 0), 62.0])
+	z.append(["claims", CLAIM_AT + Vector3(0, 0.5, 0), 70.0])
+	z.append(["climb", CLIMB_AT + Vector3(0, 0.5, 0), 86.0])
+	z.append(["vip", VIP_AT + Vector3(0.7, 0.6, 0), 62.0])
+	z.append(["climb", TOWER_AT + Vector3(0, 2.2, 0), 118.0])
+	z.append(["climb", TOWER_AT + Vector3(0, 5.4, 0), 82.0])
+	return z
+
+
+func _zone_at(p: Vector2) -> Array:
+	for z: Array in _zones():
+		if screen_of(z[1]).distance_to(p) < float(z[2]):
+			return z
+	return []
+
+
+func _tag_text(id: String) -> String:
+	match id:
+		"open":
+			var n := MetaSave.envelopes().size()
+			return Data.t("vip.tagPack", {"n": n}) if n > 0 else Data.t("vip.tagPackEmpty")
+		"all":
+			return Data.t("vip.tagAll")
+		"book":
+			return Data.t("vip.tagBook")
+		"vault":
+			return Data.t("vip.tagVault", {"n": MetaSave.chips()})
+		"claims":
+			return Data.t("vip.tagClaims", {"n": MetaSave.active_claims().size()})
+		"vip":
+			return Data.t("vip.tagVip", {"r": _roman(MetaSave.vip()), "n": MetaSave.chips()})
+		"climb":
+			return Data.t("vip.tagClimb")
+	return ""
+
+
+func _set_hot(id: String, z: Array = []) -> void:
+	if id == _hot and id == "":
+		return
+	var changed := id != _hot
+	_hot = id
+	_tag.visible = id != ""
+	if id == "":
+		create_tween().tween_property(_hot_light, "light_energy", 0.0, 0.2)
+		return
+	var anchor: Vector3 = z[1]
+	_tag.text = _tag_text(id)
+	_tag.reset_size()
+	var sp := screen_of(anchor)
+	_tag.position = Vector2(clampf(sp.x - _tag.size.x * 0.5, 8, 1272 - _tag.size.x), clampf(sp.y - float(z[2]) - 30.0, 8, 640))
+	if changed:
+		_play("click")
+		_hot_light.position = anchor + Vector3(0, 1.2, 1.6)
+		create_tween().tween_property(_hot_light, "light_energy", 1.5, 0.18)
+
+
+# ------------------------------------------------------------------ 봉인 뜯기
+func _rarity(k: Variant) -> int:
+	return int(Card3D.cards()[str(k)]["r"])
+
+
 func start_open() -> void:
 	if mode != "main":
 		return
@@ -612,44 +844,104 @@ func start_open() -> void:
 		_main_tip()
 		return
 	_opened = MetaSave.open_envelope()
+	# 좋은 카드가 끝 장에 오도록 등급 낮은 순으로 세운다
+	var infos: Array = _opened["cards"]
+	var order: Array = range(infos.size())
+	order.sort_custom(func(a: int, b: int) -> bool:
+		var ra := _rarity(infos[a]["k"])
+		var rb := _rarity(infos[b]["k"])
+		return ra < rb if ra != rb else a < b)
+	var sorted: Array = []
+	_top = 1
+	for i: int in order:
+		sorted.append(infos[i])
+		_top = maxi(_top, _rarity(infos[i]["k"]))
+	_opened["cards"] = sorted
+	_tease = _top >= 3 and not quick and randf() < 0.4
 	mode = "slit"
 	_cut = 0.0
-	_env_node = _stack[0]
+	_cracked = false
+	_dealt = false
+	_out = false
+	_envelope_ready = false
+	_envelope = _stack[0]
 	_stack.remove_at(0)
+	_fill_envelope()
+	for i in _stack.size():   # 남은 봉투가 한 칸씩 앞으로
+		create_tween().tween_property(_stack[i], "transform", _stack_pose(i), 0.5).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_stack_badge.text = str(MetaSave.envelopes().size())
+	_stack_badge.visible = MetaSave.envelopes().size() > 0
 	_play("press")
 	_set_cam(CAM_OPEN, 0.9)
-	var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	tw.tween_property(_env_node, "position", Vector3(0, 0.55, 2.5), 0.8)
-	tw.tween_property(_env_node, "rotation", Vector3(0.38, 0, 0), 0.8)
-	tw.tween_property(_env_node, "scale", Vector3.ONE * 1.25, 0.8)
-	_strip_mat = Card3D.foil("env_strip", {"cut": 0.0})
-	_strip = Card3D.quad(Vector2(3.0, 0.225), _strip_mat)
-	_strip.rotation.x = -PI / 2
-	_strip.position = Vector3(0, 0.03, -0.9)
-	_env_node.add_child(_strip)
-	_dim_table(0.35, 0.8)
+	_hand_q = _face_cam_basis(HAND, 0.0).get_rotation_quaternion()
+	var q0 := _envelope.quaternion
+	var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_envelope, "position", HAND, 0.75)
+	tw.tween_property(_envelope, "scale", Vector3.ONE * HAND_SCALE, 0.75)
+	tw.tween_method(func(t: float) -> void: _envelope.quaternion = q0.slerp(_hand_q, t), 0.0, 1.0, 0.75)
+	tw.chain().tween_callback(func() -> void: _envelope_ready = true)
+	_dim_table(0.5, 0.8)
 	set_tip(Data.t("vip.tipSlit"))
 
 
-func _strip_ends() -> Array[Vector2]:
-	var a := _strip.global_transform * Vector3(-1.45, 0, 0)
-	var b := _strip.global_transform * Vector3(1.45, 0, 0)
-	return [screen_of(a), screen_of(b)]
+## 봉투 속에 카드 세 장을 미리 넣어 둔다(뚜껑이 들리면 V 틈으로 뒷면이 보인다). 봉투가 기울면 같이 기운다.
+func _fill_envelope() -> void:
+	_cards.clear()
+	_card_info = _opened["cards"]
+	_revealed = 0
+	for i in _card_info.size():
+		var c: Card3D = Card3D.make(_card_info[i]["k"])
+		_envelope.add_child(c)
+		c.scale = Vector3.ONE * (INSIDE_SCALE / HAND_SCALE)
+		c.position = Vector3(0, -0.06, -0.012 - 0.004 * i)
+		c.set_face(false)
+		_cards.append(c)
+
+
+## 밀랍을 잡아 끌어 올리는 길의 양 끝(화면 좌표): 밀랍에서 위 모서리 너머까지.
+func _pull_ends() -> Array[Vector2]:
+	return [screen_of(_envelope.tear_point(0.0)), screen_of(_envelope.tear_point(1.0))]
+
+
+## 화면의 한 점에서 끌어 올리는 길까지의 거리.
+func _pull_dist(p: Vector2) -> float:
+	var e := _pull_ends()
+	var ab := e[1] - e[0]
+	var t := clampf((p - e[0]).dot(ab) / ab.length_squared(), 0.0, 1.0)
+	return (e[0] + ab * t).distance_to(p)
+
+
+func _leak_col() -> Color:
+	return TIER_COL[1] if _tease else TIER_COL[_top - 1]
+
+
+func _apply_cut(v: float) -> void:
+	_cut = clampf(v, 0.0, 1.0)
+	_envelope.set_cut(_cut)
+	# 금이 간 동안은 틈으로 가늘게, 뚜껑이 열릴수록 환하게 샌다
+	_envelope.set_leak((0.3 + 0.5 * _cut) if _cut > 0.02 else 0.0, _leak_col())
+	if not _cracked and _cut >= Env3D.CRACK_AT:   # 밀랍이 둘로 갈라지고 뚜껑이 튀어 오른다
+		_cracked = true
+		_play("click")
+		_kick = 1.0
+		burst("shards", screen_of(_envelope.seal_point()), 12, 14.0, 2.0, 150.0)
+		burst("spark_ally", screen_of(_envelope.seal_point()), 8, 20.0, 2.0, 110.0)
 
 
 func set_cut(v: float) -> void:
 	if mode != "slit":
 		return
 	var before := _cut
-	_cut = clampf(maxf(_cut, v), 0.0, 1.0)
-	_strip_mat.set_shader_parameter("cut", _cut)
-	var e := _strip_ends()
+	_apply_cut(maxf(_cut, v))
 	if _cut > before + 0.01:
-		var p := e[0].lerp(e[1], _cut)
+		var p := screen_of(_envelope.tear_point(_cut if _cracked else 0.0))
+		_kick = maxf(_kick, 0.75 if not _cracked else 0.45)
 		burst("spark_ally", p, 2, 6.0, 2.0, 80.0)
 		if randf() < 0.4:
 			fx("ember", p + Vector2(0, -4), 2.0, Vector2(randf_range(-20, 20), -50))
-	if _cut >= 0.97:
+		if int(_cut * 9.0) != int(before * 9.0):
+			_play("tick")
+	if _cut >= 0.985:
 		finish_cut()
 
 
@@ -658,56 +950,87 @@ func finish_cut() -> void:
 		return
 	mode = "flip"
 	set_tip("")
-	var e := _strip_ends()
-	burst("spark_ally", e[0].lerp(e[1], 0.5), 18, 140.0, 2.0, 120.0)
-	burst("poof", e[0].lerp(e[1], 0.5), 5, 120.0, 3.0, 30.0)
-	var tw := create_tween().set_parallel(true)
-	tw.tween_property(_strip, "position", _strip.position + Vector3(1.4, 1.6, -0.8), 0.6).set_ease(Tween.EASE_OUT)
-	tw.tween_property(_strip, "rotation", Vector3(-PI / 2 + 0.6, 0.8, 0.9), 0.6)
-	tw.tween_property(_strip, "scale", Vector3.ZERO, 0.6).set_delay(0.2)
+	var clean := _cut >= 0.97
+	if _cut < 1.0:   # 남은 만큼은 저절로 갈라지고 젖혀진다
+		var rip := create_tween()
+		rip.tween_method(_apply_cut, _cut, 1.0, 0.05 + 0.3 * (1.0 - _cut)).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		await rip.finished
+	_envelope.spring_open()
 	_play("pack_open")
-	if _cut >= 0.97:
+	_kick = 1.0
+	var mp := screen_of(_envelope.mouth())
+	burst("spark_ally", mp, 18, 140.0, 2.0, 120.0)
+	burst("poof", mp, 5, 120.0, 3.0, 30.0)
+	if clean:
 		MetaSave.add_chips(int(MetaSave.rules()["chips"]["clean_open"]))
 		_chip_label.text = str(MetaSave.chips())
-		fx("coin", e[1], 3.0, Vector2(0, -40))
-	await get_tree().create_timer(0.35).timeout
+		fx("coin", screen_of(_envelope.tear_point(1.0)), 3.0, Vector2(0, -40))
+	# 새는 빛: 가장 좋은 카드의 등급 색으로 터진다. 승격 연출이면 은빛에서 한 박자 늦게 제 색으로 치솟는다
+	if _tease:
+		_leak_flare(TIER_COL[1], 1.1)
+		await get_tree().create_timer(0.42).timeout
+		_tease = false
+		_play("twinkle")
+		_kick = 1.0
+	var col: Color = TIER_COL[_top - 1]
+	_leak_flare(col, 1.0 + 0.35 * (_top - 2))
+	if _top >= 3:
+		_flash_screen(col, 0.16 + 0.12 * (_top - 3))
+		_eyes_flare(0.5 if _top == 3 else 1.2)
+		burst("soul" if _top == 3 else "ember", mp, 14, 90.0, 3.0, 70.0)
+		_play("summon")
+	if _top == 4:
+		burst("poof", mp + Vector2(0, -30), 6, 130.0, 3.0, 40.0)
+		_dim_table(0.72, 0.4)
+	await get_tree().create_timer(0.2 if quick else (0.34 + 0.14 * (_top - 2))).timeout
 	_deal()
 
 
+func _leak_flare(col: Color, peak: float) -> void:
+	var tw := create_tween()
+	tw.tween_method(func(v: float) -> void: _envelope.set_leak(v, col), peak * 1.7, peak, 0.35).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+
+
+## 카드 세 장이 봉투 입구에서 한 장씩 밀려 올라와 부채꼴로 선다(끝 장이 가장 좋은 카드).
 func _deal() -> void:
-	_cards.clear()
-	_card_info = _opened["cards"]
-	_revealed = 0
+	_out = true
 	var xs := [-2.55, 0.0, 2.55]
-	for i in 3:
-		var info: Dictionary = _card_info[i]
-		var c: Card3D = Card3D.make(info["k"])
-		c.scale = Vector3.ONE * 0.35
-		_vp.add_child(c)
-		c.global_position = _env_node.global_position + Vector3(0, 0.1, 0)
-		c.rotation = Vector3(-PI / 2, 0, 0)
-		c.set_face(false)
-		_cards.append(c)
+	var envl := _envelope
+	var pb := envl.global_basis.orthonormalized()
+	for i in _cards.size():
+		var c: Card3D = _cards[i]
+		c.reparent(_vp)          # 봉투에서 꺼낸다(자리는 그대로)
+		c.scale = Vector3.ONE * INSIDE_SCALE
+		c.quaternion = pb.get_rotation_quaternion()
+		var rise := c.global_position + pb.y * 2.5
 		var target := Vector3(xs[i], 2.05 + absf(i - 1) * -0.12, 3.1 + absf(i - 1) * -0.15)
-		var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		tw.tween_property(c, "global_position", target, 0.7).set_delay(0.12 + i * 0.14)
-		tw.tween_property(c, "scale", Vector3.ONE * 0.68, 0.7).set_delay(0.12 + i * 0.14)
-		var basis := _face_cam_basis(target, (i - 1) * -0.07)
-		tw.tween_method(func(t: float) -> void: c.quaternion = Quaternion(Basis.from_euler(Vector3(-PI / 2, 0, 0))).slerp(basis.get_rotation_quaternion(), t), 0.0, 1.0, 0.7).set_delay(0.12 + i * 0.14)
-	var tw2 := create_tween().set_parallel(true)
-	tw2.tween_property(_env_node, "position", Vector3(0, -0.4, 3.4), 0.6).set_delay(0.3)
-	tw2.tween_property(_env_node, "scale", Vector3.ONE * 0.9, 0.6).set_delay(0.3)
-	await get_tree().create_timer(1.0).timeout
-	_env_node.visible = false
-	var hi := 1
-	for info: Dictionary in _card_info:
-		hi = maxi(hi, int(Card3D.cards()[info["k"]]["r"]))
+		var q0 := c.quaternion
+		var q1 := _face_cam_basis(target, (i - 1) * -0.07).get_rotation_quaternion()
+		var wait := 0.05 + i * 0.17
+		var tw := create_tween()
+		tw.tween_interval(wait)
+		tw.tween_callback(func() -> void:
+			_play("click")
+			burst("spark_ally", screen_of(envl.mouth()), 4, 30.0, 2.0, 90.0))
+		tw.tween_property(c, "global_position", rise, 0.26).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_property(c, "global_position", target, 0.46).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.parallel().tween_property(c, "scale", Vector3.ONE * 0.68, 0.46)
+		tw.parallel().tween_method(func(t: float) -> void: c.quaternion = q0.slerp(q1, t), 0.0, 1.0, 0.46)
+	# 빈 봉투는 빛이 꺼지며 아래로 빠진다
+	var out := create_tween()
+	out.tween_interval(0.7)
+	out.tween_method(func(v: float) -> void: envl.set_leak(v, TIER_COL[_top - 1]), 1.0, 0.0, 0.3)
+	out.parallel().tween_property(envl, "position", HAND + Vector3(0, -4.6, 0.9), 0.55).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	out.tween_callback(envl.queue_free)
+	_envelope_ready = false
+	await get_tree().create_timer(1.15).timeout
+	_dealt = true
 	var forced := Data.t("vip.tipForced") if _opened.get("forced", false) else ""
-	set_tip(Data.t("vip.tipFlipHi" if hi >= 3 else "vip.tipFlip") + forced)
+	set_tip(Data.t("vip.tipFlipHi" if _top >= 3 else "vip.tipFlip") + forced)
 
 
-func _face_cam_basis(at: Vector3, roll: float) -> Basis:
-	var cam_pos: Vector3 = CAM_OPEN[0]
+func _face_cam_basis(at: Vector3, roll: float, cam: Variant = null) -> Basis:
+	var cam_pos: Vector3 = CAM_OPEN[0] if cam == null else cam
 	var t := Transform3D.IDENTITY.translated(at).looking_at(cam_pos, Vector3.UP)
 	var b := t.basis.rotated(t.basis.y.normalized(), PI)
 	return b.rotated(b.z.normalized(), roll)
@@ -719,7 +1042,7 @@ func _dim_table(v: float, dur: float) -> void:
 
 
 func press_card(i: int) -> void:
-	if mode != "flip" or i < 0 or i >= _cards.size():
+	if mode != "flip" or not _dealt or i < 0 or i >= _cards.size():   # 봉투에서 다 나온 뒤에만 뒤집는다
 		return
 	var c: Card3D = _cards[i]
 	if c.face_up:
@@ -727,6 +1050,7 @@ func press_card(i: int) -> void:
 	if c.rarity >= 3:
 		_hold = 0.0
 		_hold_card = i
+		_play("hold")
 	else:
 		flip(i)
 
@@ -735,6 +1059,8 @@ func release_card() -> void:
 	if _hold_card >= 0:
 		var c: Card3D = _cards[_hold_card]
 		c.pivot.position.x = 0
+		if c.rarity == 4:
+			_dim_table(0.5, 0.3)
 	_hold = -1.0
 	_hold_card = -1
 
@@ -745,23 +1071,25 @@ func flip(i: int) -> void:
 		return
 	c.set_glow(0.0)
 	c.pivot.rotation.z = 0.0
-	c.flip(0.6)
+	c.flip(0.42 if c.rarity < 3 else 0.6)
 	_revealed += 1
 	var p := screen_of(c.global_position)
 	_play("hold" if c.rarity < 3 else "summon")
 	if c.rarity == 1:
 		burst("spark_ally", p, 8, 50.0, 2.0, 90.0)
 	elif c.rarity == 2:
-		burst("ember", p, 14, 80.0, 3.0, 70.0)
-		burst("spark_ally", p, 10, 60.0, 2.0, 120.0)
+		burst("spark_ally", p, 16, 70.0, 2.0, 130.0)
+		_flash_screen(TIER_COL[1], 0.05, 0.3)
 	elif quick and c.rarity == 3:
 		burst("soul", p, 12, 90.0, 3.0, 60.0)
 		burst("spark_ally", p, 14, 70.0, 2.0, 120.0)
 	else:
+		_flash_screen(TIER_COL[c.rarity - 1], 0.22 if c.rarity == 3 else 0.5, 0.6)
+		_eyes_flare(0.6 if c.rarity == 3 else 1.6)
 		await get_tree().create_timer(0.3).timeout
 		await showcase(i)
 		return
-	await get_tree().create_timer(0.45).timeout
+	await get_tree().create_timer(0.4).timeout
 	_stamp(i)
 	_check_all()
 
@@ -774,17 +1102,26 @@ func showcase(i: int) -> void:
 	var d: Dictionary = Card3D.cards()[info["k"]]
 	c.set_meta("home", c.global_transform)
 	c.set_meta("home_scale", c.scale)
-	var at := Vector3(0, 3.55, 4.3)
+	var seal := c.rarity == 4 and not quick
+	var cam_at: Vector3 = CAM_SEAL[0] if seal else CAM_OPEN[0]
+	var at := Vector3(0, 9.9, 15.6) if seal else Vector3(0, 3.55, 4.3)
 	var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	tw.tween_property(c, "global_position", at, 0.7)
-	var b := _face_cam_basis(at, 0.0)
+	var b := _face_cam_basis(at, 0.0, cam_at)
+	_rays.scale = Vector3.ONE * (1.7 if seal else 1.0)
+	if seal:   # 탑이 제자리로 돌아오고, 카드가 그 앞에 크게 뜬다
+		_set_cam(CAM_SEAL, 0.9, false)
+		var ts := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+		ts.tween_property(_center, "position", TOWER_AT, 0.9)
+		ts.tween_property(c, "scale", Vector3.ONE * 1.02, 0.7)
+		ts.tween_property(self, "_eye_hold", 1.3, 0.9)
 	var q0 := c.quaternion
 	tw.tween_method(func(t: float) -> void: c.quaternion = q0.slerp(b.get_rotation_quaternion(), t), 0.0, 1.0, 0.7)
 	for k in _cards.size():
 		if k != i:
 			(_cards[k] as Card3D).set_dim(0.6)
-	_rays.global_position = at + (CAM_OPEN[0] - at).normalized() * -1.5
-	_rays.look_at(CAM_OPEN[0])
+	_rays.global_position = at + (cam_at - at).normalized() * -1.5
+	_rays.look_at(cam_at)
 	var rm := _rays.material_override as ShaderMaterial
 	_play("contract" if c.rarity == 3 else "jackpot")
 	if c.rarity == 3:
@@ -803,7 +1140,7 @@ func showcase(i: int) -> void:
 		for k in 44:
 			fx("coin", Vector2(randf_range(80, 1200), randf_range(-160, -10)), 2.0, Vector2(randf_range(-20, 20), randf_range(220, 360)), randf() * 1.4)
 	var twr := create_tween()
-	twr.tween_method(func(t: float) -> void: rm.set_shader_parameter("strength", t), 0.0, 0.55 if c.rarity == 3 else 0.9, 0.8)
+	twr.tween_method(func(t: float) -> void: rm.set_shader_parameter("strength", t), 0.0, 0.55 if c.rarity == 3 else (0.6 if seal else 0.9), 0.8)
 	await get_tree().create_timer(0.7).timeout
 	if c.rarity == 4:
 		_banner_show(Data.t("vip.seal", {"name": d["n"]}), Data.t("vip.sealSub", {"t": d["t"]}))
@@ -824,11 +1161,15 @@ func end_showcase() -> void:
 	var i := _shown
 	var c: Card3D = _cards[i]
 	_banner_hide()
+	if _eye_hold > 0.0:
+		create_tween().tween_property(self, "_eye_hold", 0.0, 0.6)
+		_set_cam(CAM_OPEN, 0.7)
 	var rm := _rays.material_override as ShaderMaterial
 	var sm := _sigil.material_override as ShaderMaterial
 	var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
 	var home: Transform3D = c.get_meta("home")
 	tw.tween_property(c, "global_position", home.origin, 0.6)
+	tw.tween_property(c, "scale", c.get_meta("home_scale"), 0.6)
 	var q0 := c.quaternion
 	tw.tween_method(func(t: float) -> void: c.quaternion = q0.slerp(home.basis.get_rotation_quaternion(), t), 0.0, 1.0, 0.6)
 	tw.tween_method(func(t: float) -> void: rm.set_shader_parameter("strength", t), float(rm.get_shader_parameter("strength")), 0.0, 0.5)
@@ -882,7 +1223,12 @@ func _check_all() -> void:
 		for info: Dictionary in _card_info:
 			if info["result"] in ["copy", "gild"]:
 				tempered += 1
-		set_tip((Data.t("vip.tipShred", {"n": gain}) if gain > 0 else "") + (Data.t("vip.tipTemper", {"n": tempered}) if tempered > 0 else "") + Data.t("vip.tipFile"))
+		var more := not MetaSave.envelopes().is_empty() and not quick
+		set_tip((Data.t("vip.tipShred", {"n": gain}) if gain > 0 else "") + (Data.t("vip.tipTemper", {"n": tempered}) if tempered > 0 else "")
+			+ Data.t("vip.tipFile") + (Data.t("vip.tipNextPack") if more else ""))
+		_next.visible = more
+		_next.reset_size()
+		_next.position = Vector2(1240 - _next.size.x, 610)
 		if quick:
 			await get_tree().create_timer(0.8).timeout
 			to_binder()
@@ -895,27 +1241,31 @@ func _page_title(id: String) -> String:
 	return id
 
 
-## 펼친 카드 → 덮인 마도서로 날아가 꽂힘.
-func to_binder() -> void:
+## 펼친 카드 → 마도서로 날아가 꽂힘. next면 테이블로 돌아가지 않고 바로 다음 봉투를 집는다.
+func to_binder(next: bool = false) -> void:
 	if mode != "done":
 		return
 	mode = "busy"
 	set_tip("")
+	_next.visible = false
 	_banner_hide()
-	var book_pos := _book.global_position + Vector3(0, 0.5, 0)
+	next = next and not MetaSave.envelopes().is_empty()
+	var book_pos := _book.global_position + Vector3(0, 0.4, 0.2)
 	for i in _cards.size():
 		var c: Card3D = _cards[i]
 		var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
 		tw.tween_property(c, "global_position", book_pos, 0.6).set_delay(i * 0.12)
 		tw.tween_property(c, "scale", Vector3.ONE * 0.12, 0.6).set_delay(i * 0.12)
-		tw.tween_property(c, "rotation", Vector3(-PI / 2, -0.12, 0), 0.6).set_delay(i * 0.12)
-	_set_cam(CAM_MAIN, 1.0)
-	_dim_table(0.0, 0.8)
+		tw.tween_property(c, "rotation", _book_home.basis.get_euler() + Vector3(-PI / 2, 0, 0), 0.6).set_delay(i * 0.12)
+	if not next:
+		_set_cam(CAM_MAIN, 1.0)
+		_dim_table(0.0, 0.8)
 	await get_tree().create_timer(0.95).timeout
 	burst("spark_ally", screen_of(book_pos), 20, 60.0, 2.0, 120.0)
+	var by := _book_home.origin.y
 	var tb := create_tween()
-	tb.tween_property(_book, "position:y", 0.25, 0.12)
-	tb.tween_property(_book, "position:y", 0.0, 0.2).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
+	tb.tween_property(_book, "position:y", by + 0.22, 0.12)
+	tb.tween_property(_book, "position:y", by, 0.2).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
 	for c in _cards:
 		c.queue_free()
 	_cards.clear()
@@ -924,6 +1274,8 @@ func to_binder() -> void:
 	_play("coin")
 	mode = "main"
 	_main_tip()
+	if next:
+		start_open()
 
 
 # ------------------------------------------------------------------ 마도서
@@ -932,6 +1284,8 @@ func open_book() -> void:
 		return
 	mode = "book"
 	_book_tip()
+	for r in _book_rest:
+		r.visible = false
 	_set_cam(CAM_BOOK, 1.0)
 	var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
 	tw.tween_property(_book, "position", Vector3(0, 0.02, 0.45), 0.9)
@@ -939,9 +1293,6 @@ func open_book() -> void:
 	tw.tween_property(_book, "scale", Vector3.ONE, 0.9)
 	_dim_table(0.2, 0.8)
 	await tw.finished
-	var to := create_tween()
-	to.tween_method(_book.set_open, 0.0, 1.0, 1.1).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	await to.finished
 	burst("spark_ally", screen_of(Vector3(0, 0.4, 0.8)), 12, 200.0, 2.0, 40.0)
 
 
@@ -950,14 +1301,13 @@ func close_book() -> void:
 		return
 	mode = "busy"
 	set_tip("")
-	var to := create_tween()
-	to.tween_method(_book.set_open, 1.0, 0.0, 0.9).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	await to.finished
 	_set_cam(CAM_MAIN, 1.0)
 	var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
 	tw.tween_property(_book, "transform", _book_home, 0.9)
 	_dim_table(0.0, 0.8)
 	await tw.finished
+	for r in _book_rest:
+		r.visible = true
 	mode = "main"
 	_main_tip()
 
@@ -1013,16 +1363,14 @@ func open_vault() -> void:
 	_play("press")
 	_set_cam(CAM_OPEN, 0.9)
 	_dim_table(0.45, 0.8)
-	_banner.position.y = 40
-	_banner_sub.position.y = 98
-	_banner_show(Data.t("vip.vault"), Data.t("vip.vaultSub", {"n": MetaSave.chips()}))
-	_banner.position.y = 40
+	_banner_show(Data.t("vip.vault"), Data.t("vip.vaultSub", {"n": MetaSave.chips()}), 22.0)
 	for i in SUITS.size():
 		var suit: String = SUITS[i]
 		var n := Node3D.new()
-		var e := _envelope(suit)
+		var e: Env3D = Env3D.make(suit)
 		n.add_child(e)
-		e.rotation.x = PI / 2
+		e.scale = Vector3.ONE * 0.52
+		e.position.y = 0.3
 		var lb := Label3D.new()
 		lb.text = "%d" % MetaSave.price(suit)
 		lb.font = UI.FONT_NUM
@@ -1031,7 +1379,7 @@ func open_vault() -> void:
 		lb.modulate = Color(1.0, 0.84, 0.5)
 		lb.outline_size = 14
 		lb.outline_modulate = Color(0.05, 0.03, 0.02)
-		lb.position = Vector3(0, -1.35, 0.1)
+		lb.position = Vector3(0, -0.92, 0.1)
 		n.add_child(lb)
 		var nm := Label3D.new()
 		nm.text = MetaSave.rules()["envelope"]["label"][suit]
@@ -1041,17 +1389,17 @@ func open_vault() -> void:
 		nm.modulate = Color(0.9, 0.82, 0.66)
 		nm.outline_size = 10
 		nm.outline_modulate = Color(0.05, 0.03, 0.02)
-		nm.position = Vector3(0, -1.8, 0.1)
+		nm.position = Vector3(0, -1.38, 0.1)
 		n.add_child(nm)
-		var at := Vector3(-4.95 + i * 3.3, 2.4, 2.6)
+		var at := Vector3(-3.15 + i * 2.1, 1.55, 3.3)
 		_vp.add_child(n)
 		var home := Transform3D(_face_cam_basis(at, 0.0), at)
-		n.global_transform = Transform3D(Basis.from_euler(Vector3(-PI / 2, 0, 0)).scaled(Vector3.ONE * 0.2), STACK_AT + Vector3(0, 0.3, 0))
+		n.global_transform = Transform3D(Basis.from_euler(Vector3(-0.3, -0.4, 0)).scaled(Vector3.ONE * 0.2), SAFE_AT + Vector3(0, 1.2, 0.6))
 		var q0 := n.quaternion
 		var q1 := home.basis.get_rotation_quaternion()
 		var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		tw.tween_property(n, "position", at, 0.6).set_delay(0.1 + i * 0.08)
-		tw.tween_property(n, "scale", Vector3.ONE * 0.95, 0.6).set_delay(0.1 + i * 0.08)
+		tw.tween_property(n, "scale", Vector3.ONE * 0.86, 0.6).set_delay(0.1 + i * 0.08)
 		tw.tween_method(func(t: float) -> void: n.quaternion = q0.slerp(q1, t), 0.0, 1.0, 0.6).set_delay(0.1 + i * 0.08)
 		_vault.append([n, suit])
 	set_tip(Data.t("vip.tipVault", {"a": MetaSave.price("spade"), "b": MetaSave.price("heart")}))
@@ -1077,15 +1425,16 @@ func buy(i: int) -> void:
 	var p := screen_of(n.global_position)
 	burst("spark_ally", p, 12, 60.0, 2.0, 110.0)
 	# 산 봉투 한 장이 더미로 날아간다
-	var fly := _envelope(suit)
+	var fly: Env3D = Env3D.make(suit)
 	_vp.add_child(fly)
 	fly.global_transform = (n.get_child(0) as Node3D).global_transform
-	var top := STACK_AT + Vector3(0, 0.1 + mini(_stack.size(), 8) * 0.06, 0)
+	var home := _stack_pose(mini(_stack.size(), 4))
+	var top := home.origin
 	var q0 := fly.quaternion
-	var q1 := Quaternion(Basis.from_euler(Vector3(0, 0.05, 0)))
+	var q1 := home.basis.get_rotation_quaternion()
 	var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
 	tw.tween_property(fly, "global_position", top, 0.55)
-	tw.tween_property(fly, "scale", Vector3.ONE, 0.55)
+	tw.tween_property(fly, "scale", Vector3.ONE * ENV_SCALE, 0.55)
 	tw.tween_method(func(t: float) -> void: fly.quaternion = q0.slerp(q1, t), 0.0, 1.0, 0.55)
 	await tw.finished
 	fly.queue_free()
@@ -1101,7 +1450,7 @@ func close_vault() -> void:
 		var n: Node3D = v[0]
 		var tw := create_tween().set_parallel(true)
 		tw.tween_property(n, "scale", Vector3.ONE * 0.01, 0.35)
-		tw.tween_property(n, "position", STACK_AT + Vector3(0, 0.3, 0), 0.35)
+		tw.tween_property(n, "position", SAFE_AT + Vector3(0, 1.2, 0.6), 0.35)
 		tw.chain().tween_callback(n.queue_free)
 	_vault.clear()
 	_set_cam(CAM_MAIN, 0.9)
@@ -1123,7 +1472,8 @@ func open_all() -> void:
 		start_open()
 		await get_tree().create_timer(0.75).timeout
 		finish_cut()
-		await get_tree().create_timer(1.3).timeout
+		while not _dealt:
+			await get_tree().process_frame
 		for i in _cards.size():
 			if (_cards[i] as Card3D).rarity < 4:
 				flip(i)
@@ -1145,11 +1495,12 @@ func start_climb() -> void:
 	_play("contract")
 	var setup := {"perks": MetaSave.perks().duplicate(), "bans": MetaSave.bans().duplicate(), "pins": MetaSave.pins().duplicate()}
 	_banner_show(Data.t("vip.climb"), Data.t("vip.climbSub", {"p": _names(setup["perks"]), "b": _names(setup["bans"]), "f": _names(setup["pins"])}))
-	var pp := screen_of(Vector3(0, 0.2, 1.3))
+	var pp := screen_of(TOWER_AT + Vector3(0, 0.6, 1.9))
 	burst("spark_ally", pp, 24, 160.0, 2.0, 120.0)
 	burst("ember", pp, 14, 120.0, 3.0, 60.0)
-	_set_cam([Vector3(0, 5.5, 5.2), Vector3(0, 0, 1.3), 34.0], 1.3)
-	_dim_table(0.6, 1.2)
+	_eyes_flare(0.8)
+	_set_cam(CAM_CLIMB, 1.3, false)
+	_dim_table(0.45, 1.2)
 	await get_tree().create_timer(1.5).timeout
 	climb.emit(setup)
 	# 받는 쪽이 없으면(시안 단독 실행) 테이블로 돌아온다
@@ -1209,7 +1560,7 @@ func settle(stats: Dictionary) -> void:
 	_receipt_line(Data.t("vip.total"), "+%d" % int(res["chips"]), -1.95, true)
 	_play("chips")
 	var rp := screen_of(_receipt.global_position + _receipt.global_basis.y * -1.95)
-	var cp := screen_of(Vector3(5.0, 0.7, -3.0))
+	var cp := screen_of(VIP_AT + Vector3(0, 0.7, 0))
 	for k in mini(int(res["chips"]), 30):
 		fx("coin", rp + Vector2(randf_range(-40, 40), 0), 2.0, (cp - rp) * randf_range(0.8, 1.2), k * 0.04)
 	await get_tree().create_timer(0.8).timeout
@@ -1228,7 +1579,7 @@ func settle(stats: Dictionary) -> void:
 	var envs: Array = res["envelopes"]
 	if not envs.is_empty():
 		_rebuild_stack()
-		burst("spark_ally", screen_of(STACK_AT), 20, 80.0, 2.0, 100.0)
+		burst("spark_ally", screen_of(STACK_AT + Vector3(-0.8, 1.4, 0)), 20, 80.0, 2.0, 100.0)
 	_refresh_table()
 	set_tip((Data.t("vip.tipGotEnv", {"n": envs.size()}) if not envs.is_empty() else "") + Data.t("vip.tipToTable"))
 
@@ -1252,6 +1603,9 @@ func _reveal_unlock(u: Dictionary) -> void:
 		tw.tween_property(c, "scale", Vector3.ONE * 0.6, 0.6).set_delay(i * 0.12)
 	await get_tree().create_timer(0.5 + n * 0.12).timeout
 	_play("contract" if str(u.get("kind", "")) == "demon" else "jackpot")
+	if str(u.get("kind", "")) == "demon":   # 뒤에 선 실루엣들의 눈이 번뜩이고, 풀린 악마는 눈에 빛이 남는다
+		_light_eyes()
+		_eyes_flare(1.4)
 	for c in shown:
 		c.flip(0.5)
 		burst("spark_ally", screen_of(c.global_position), 10, 40.0, 2.0, 90.0)
@@ -1296,7 +1650,7 @@ func end_settle() -> void:
 	mode = "busy"
 	_banner_hide()
 	var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
-	tw.tween_property(_receipt, "global_position", Vector3(6.2, 0.05, -3.0), 0.6)
+	tw.tween_property(_receipt, "global_position", VIP_AT + Vector3(0.8, 0.3, 0), 0.6)
 	tw.tween_property(_receipt, "scale", Vector3.ONE * 0.1, 0.6)
 	_set_cam(CAM_MAIN, 1.0)
 	_dim_table(0.0, 0.8)
@@ -1318,36 +1672,49 @@ func _gui_input(ev: InputEvent) -> void:
 			return
 		if mb.button_index != MOUSE_BUTTON_LEFT:
 			return
+		_mouse = mb.position
 		if mb.pressed:
 			_press(mb.position)
 		else:
+			if _drag and mode == "slit" and _envelope_ready:
+				if _cut > Env3D.CRACK_AT and _drag_v > 1.6:   # 빠르게 끌어 올리다 놓으면 끝까지 젖혀진다
+					finish_cut()
+				elif _cut < 0.02 and mb.position.distance_to(_press_at) < 10.0 and screen_of(_envelope.global_position).distance_to(mb.position) < 190.0:
+					finish_cut()   # 끌지 않고 봉투를 그냥 누르면 즉시 개봉
 			_drag = false
 			release_card()
-	elif ev is InputEventMouseMotion and _drag and mode == "slit":
-		var e := _strip_ends()
-		var p := (ev as InputEventMouseMotion).position
-		var ab := e[1] - e[0]
-		var t := clampf((p - e[0]).dot(ab) / ab.length_squared(), 0.0, 1.0)
-		var near := (e[0] + ab * t).distance_to(p) < 46.0
-		if near and t <= _cut + 0.12:
-			set_cut(t)
+	elif ev is InputEventMouseMotion:
+		var mm := ev as InputEventMouseMotion
+		_mouse = mm.position
+		if mode == "main":
+			var z := _zone_at(mm.position)
+			_set_hot("" if z.is_empty() else str(z[0]), z)
+		elif _drag and mode == "slit" and _envelope_ready:
+			# 밀랍을 잡고 위로 끌어 올리는 만큼 열린다(길에서 조금 벗어나도 따라온다)
+			var e := _pull_ends()
+			var ab := e[1] - e[0]
+			var t := clampf((mm.position - e[0]).dot(ab) / ab.length_squared(), 0.0, 1.0)
+			var near := (e[0] + ab * t).distance_to(mm.position) < 110.0
+			if near and t <= _cut + 0.45 and t > _cut:
+				_drag_v = maxf(_drag_v, (t - _cut) / maxf(get_process_delta_time(), 0.004) * 0.25)
+				set_cut(t)
 
 
 func _press(p: Vector2) -> void:
 	match mode:
 		"main":
-			if _all_plaque.visible and screen_of(_all_plaque.global_position).distance_to(p) < 60:
-				open_all()
-			elif screen_of(STACK_AT).distance_to(p) < 120:
-				start_open()
-			elif screen_of(_book.global_position).distance_to(p) < 140:
-				open_book()
-			elif screen_of(Vector3(-5.8, 0, 3.3)).distance_to(p) < 80:
-				open_vault()
-			elif screen_of(Vector3(5.6, 0, 3.3)).distance_to(p) < 80:
-				open_book()
-			elif screen_of(Vector3(0, 0.17, 1.3)).distance_to(p) < 110:
-				start_climb()
+			var z := _zone_at(p)
+			match "" if z.is_empty() else str(z[0]):
+				"all":
+					open_all()
+				"open":
+					start_open()
+				"book":
+					open_book()
+				"vault":
+					open_vault()
+				"climb":
+					start_climb()
 		"vault":
 			for i in _vault.size():
 				if screen_of((_vault[i][0] as Node3D).global_position).distance_to(p) < 110:
@@ -1358,8 +1725,8 @@ func _press(p: Vector2) -> void:
 			end_settle()
 		"slit":
 			_drag = true
-			if screen_of(_env_node.global_position).distance_to(p) < 50:
-				finish_cut()
+			_drag_v = 0.0
+			_press_at = p
 		"flip":
 			for i in _cards.size():
 				if screen_of(_cards[i].global_position).distance_to(p) < 95:
@@ -1368,7 +1735,7 @@ func _press(p: Vector2) -> void:
 		"show":
 			end_showcase()
 		"done":
-			to_binder()
+			to_binder(_next.visible and Rect2(_next.position, _next.size).grow(8).has_point(p))
 		"book":
 			if _book.turning:
 				return
@@ -1389,7 +1756,9 @@ func _press(p: Vector2) -> void:
 
 
 func _unhandled_key_input(ev: InputEvent) -> void:
-	if ev.is_pressed() and (ev as InputEventKey).keycode == KEY_SPACE and mode == "flip":
+	if ev.is_pressed() and (ev as InputEventKey).keycode == KEY_SPACE and mode == "done":
+		to_binder(true)
+	elif ev.is_pressed() and (ev as InputEventKey).keycode == KEY_SPACE and mode == "flip" and _dealt:
 		for i in _cards.size():
 			if not _cards[i].face_up and _cards[i].rarity < 3:
 				flip(i)
