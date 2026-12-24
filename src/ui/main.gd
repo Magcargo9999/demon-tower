@@ -178,6 +178,19 @@ var _meter_metric := 0  # 딜 순위 지표(준 피해·받은 피해·회복). 
 var _score: Control
 var _score_ally: Label
 var _score_enemy: Label
+var _score_ally_lbl: Label
+var _score_enemy_lbl: Label
+var _board: Panel
+var _hud_left: Control
+var _enemy_back: ColorRect
+var _timer_back: ColorRect
+var _frenzy_mark: ColorRect
+var _frenzy_lbl: Label
+var _timer_w := 160.0
+const SCORE_Y := 10.0    # 위쪽 정보 줄(0~70) 안
+const SCORE_H := 52.0
+const SCORE_W := 400.0   # 넓을 때. 왼쪽 정보가 길면 핑 줄 앞까지 줄어든다
+const ENEMY_BAR_W := 84.0
 var _enemy_fill: ColorRect  # 퍼즐식: 남은 적 체력 합(진행 표시)
 var _time: Label
 var _lives: Label
@@ -473,37 +486,38 @@ func _build_game() -> void:
 	_pin_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_pin_label.clip_text = true
 
-	# 킬 점수와 시간(전투 중에만 보인다)
+	# 전투 점수판(전투 중에만 보인다): 아군 수 · 남은 시간 · 잔여 적.
+	# 위쪽 정보 줄 안(층·금화와 핑 줄 사이)에 얇게 넣어 전장 뒷줄과 보스를 가리지 않는다(2026-12-22 사용자 요청).
+	_hud_left = left
 	_score = Control.new()
 	_score.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_game.add_child(_score)
-	# HUD 줄 아래 점수판(와이어프레임 v0.3 S2): 아군 킬 · 남은 시간 · 적 킬
-	var board := Panel.new()
-	board.add_theme_stylebox_override("panel", T.box(Color(T.INK_2, 0.92), T.STONE_2))
-	board.position = Vector2(400, 80)
-	board.size = Vector2(480, 64)
-	board.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_score.add_child(board)
-	_score_ally = _label(_score, "0", T.FONT_TITLE, 34, T.GOLD_BRIGHT, Vector2(414, 84))
-	_score_ally.custom_minimum_size.x = 44
-	_label(_score, Data.t("battle.allyLeft" if bool(Data.balance()["battle"].get("puzzle", false)) else "battle.ally"), T.FONT_BODY, 12, T.BONE_DIM, Vector2(462, 104))
-	_score_enemy = _label(_score, "0", T.FONT_TITLE, 34, T.BLOOD_BRIGHT, Vector2(822, 84))
-	_score_enemy.custom_minimum_size.x = 44
-	_score_enemy.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	var el := _label(_score, Data.t("battle.enemyLeft" if bool(Data.balance()["battle"].get("puzzle", false)) else "battle.enemy"), T.FONT_BODY, 12, T.BONE_DIM, Vector2(760, 104))
-	el.custom_minimum_size.x = 56
-	el.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_rect(_score, T.STONE_2, Vector2(776, 132), Vector2(90, 4))
-	_enemy_fill = _rect(_score, T.BLOOD_BRIGHT, Vector2(776, 132), Vector2(90, 4))
-	_time = _label(_score, "", T.FONT_BODY_BOLD, 20, T.BONE, Vector2(520, 84))
-	_time.size = Vector2(240, 28)
+	_board = Panel.new()
+	_board.add_theme_stylebox_override("panel", T.box(Color(T.INK_2, 0.94), T.STONE_2))
+	_board.position = Vector2(470, SCORE_Y)
+	_board.size = Vector2(SCORE_W, SCORE_H)
+	_board.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_score.add_child(_board)
+	var puzzle := bool(Data.balance()["battle"].get("puzzle", false))
+	_score_ally = _label(_board, "0", T.FONT_TITLE, 30, T.GOLD_BRIGHT, Vector2(8, 2))
+	_score_ally.custom_minimum_size.x = 36
+	_score_ally.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_score_ally_lbl = _label(_board, Data.t("battle.allyLeft" if puzzle else "battle.ally"), T.FONT_BODY, 12, T.BONE_DIM, Vector2(46, 17))
+	_score_enemy = _label(_board, "0", T.FONT_TITLE, 30, T.BLOOD_BRIGHT)
+	_score_enemy.custom_minimum_size.x = 36
+	_score_enemy.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_score_enemy_lbl = _label(_board, Data.t("battle.enemyLeft" if puzzle else "battle.enemy"), T.FONT_BODY, 12, T.BONE_DIM)
+	_score_enemy_lbl.custom_minimum_size.x = 56
+	_score_enemy_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_enemy_back = _rect(_board, T.STONE_2, Vector2.ZERO, Vector2(ENEMY_BAR_W, 3))
+	_enemy_fill = _rect(_board, T.BLOOD_BRIGHT, Vector2.ZERO, Vector2(ENEMY_BAR_W, 3))
+	_time = _label(_board, "", T.FONT_BODY_BOLD, 18, T.BONE)
 	_time.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_rect(_score, T.STONE_2, Vector2(520, 116), Vector2(240, 6))
-	_timer_fill = _rect(_score, T.GOLD, Vector2(520, 116), Vector2(240, 6))
-	var b: Dictionary = Data.balance()["battle"]
-	var frenzy_w := 240.0 * float(b["frenzySec"]) / float(b["timeLimitSec"])
-	_rect(_score, T.BLOOD_BRIGHT, Vector2(520 + frenzy_w, 112), Vector2(2, 14))
-	_label(_score, Data.t("battle.frenzy", {"n": int(b["frenzySec"])}), T.FONT_BODY, 11, T.BLOOD_BRIGHT, Vector2(526 + frenzy_w, 124))
+	_timer_back = _rect(_board, T.STONE_2, Vector2.ZERO, Vector2(10, 6))
+	_timer_fill = _rect(_board, T.GOLD, Vector2.ZERO, Vector2(10, 6))
+	_frenzy_mark = _rect(_board, T.BLOOD_BRIGHT, Vector2.ZERO, Vector2(2, 12))
+	_frenzy_lbl = _label(_board, Data.t("battle.frenzy", {"n": int(Data.balance()["battle"]["frenzySec"])}), T.FONT_BODY, 10, T.BLOOD_BRIGHT)
+	_layout_score()
 
 	# 오른쪽 위 카드: 전투 중계(정비 때의 이번 층 정보는 정찰 탭으로 옮겼다)
 	_info = Panel.new()
@@ -1370,6 +1384,8 @@ func _refresh() -> void:
 	var yacht_on := run.phase == "yacht" or run.phase == "ritual"  # 둘 다 전장을 덮는 화면
 	_sfx.music("casino" if yacht_on else (_battle_track() if run.phase == "battle" else "calm"))
 	_score.visible = not deploy and not yacht_on
+	if _score.visible:
+		_layout_score()
 	_info.visible = not deploy and not yacht_on
 	if sel_inst >= run.installs.size():
 		sel_inst = -1
@@ -1509,7 +1525,7 @@ func _update_battle_hud() -> void:
 			_meter.size = _info.size
 		_meter.queue_redraw()
 	if bt.puzzle and emax > 0.0:
-		_enemy_fill.size.x = 90.0 * ehp / emax
+		_enemy_fill.size.x = ENEMY_BAR_W * ehp / emax
 	for pair: Array in [[_score_ally, shown[0]], [_score_enemy, shown[1]]]:
 		var lb: Label = pair[0]
 		if lb.text != str(pair[1]):
@@ -1519,13 +1535,42 @@ func _update_battle_hud() -> void:
 				lb.scale = Vector2(1.7, 1.7)
 				create_tween().tween_property(lb, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	_time.text = Data.t("battle.overtime") if bt.overtime else Data.t("battle.time", {"n": ceili(bt.time_left())})
-	_timer_fill.size.x = 240.0 * bt.time_left() / (float(bt.time_limit_ticks()) / float(Data.balance()["battle"]["tickRate"]))
+	_timer_fill.size.x = _timer_w * bt.time_left() / (float(bt.time_limit_ticks()) / float(Data.balance()["battle"]["tickRate"]))
 	_timer_fill.color = T.BLOOD_BRIGHT if bt.frenzy() else T.GOLD
 	for s in _st:
 		var u := bt.units[s["id"]]
 		(s["hp"] as ColorRect).size.x = float(s["w"]) * u.hp / u.max_hp
 		(s["txt"] as Label).text = "" if u.alive else (Data.t("battle.gone") if u.gone else (Data.t("battle.down") if bt.puzzle else Data.t("battle.respawn", {"n": ceili(maxf(0.0, u.respawn))})))
 		(s["card"] as Control).modulate.a = 1.0 if u.alive else 0.55
+
+
+## 점수판 자리: 화면 가운데에 두되, 왼쪽 정보(층·목숨·금화·정수·유물)와 오른쪽 핑 줄 사이에 끼워 넣는다.
+## 왼쪽이 길어지면 오른쪽으로 비켜 서고, 그래도 모자라면 시간 막대를 줄인다.
+func _layout_score() -> void:
+	var left_end := 32.0
+	if _hud_left != null:
+		left_end = _hud_left.position.x + _hud_left.get_combined_minimum_size().x
+	var right_end := _pin.position.x - 12.0
+	var x := maxf(640.0 - SCORE_W / 2.0, left_end + 18.0)
+	var w := minf(SCORE_W, right_end - x)
+	_board.position = Vector2(x, SCORE_Y)
+	_board.size = Vector2(w, SCORE_H)
+	_score_enemy.position = Vector2(w - 44.0, 2)
+	_score_enemy_lbl.position = Vector2(w - 104.0, 17)
+	_enemy_back.position = Vector2(w - 12.0 - ENEMY_BAR_W, 43)
+	_enemy_fill.position = _enemy_back.position
+	var cx := 96.0
+	var cw := w - 112.0 - cx
+	_time.position = Vector2(cx, 3)
+	_time.size = Vector2(cw, 24)
+	_timer_w = cw
+	_timer_back.position = Vector2(cx, 29)
+	_timer_back.size.x = cw
+	_timer_fill.position = _timer_back.position
+	var b: Dictionary = Data.balance()["battle"]
+	var fx := cx + cw * float(b["frenzySec"]) / float(b["timeLimitSec"])
+	_frenzy_mark.position = Vector2(fx, 26)
+	_frenzy_lbl.position = Vector2(fx + 5, 35)
 
 
 ## 결과 창의 전리품(이겼을 때만 카드 3장 중 1). 하나를 눌러 고른 뒤 아래 버튼으로 확정한다. 안 고르면 넘기기(골드).
